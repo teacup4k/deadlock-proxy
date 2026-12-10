@@ -19,6 +19,11 @@
     "CF_ACCOUNT_ID": "5d40247ef4cca717e52125f1bd3299b3"
   },
 
+  // Memories gallery: squad clips and pictures (secrets MEMORY_UPLOAD_KEY / MEMORY_ADMIN_KEY)
+  "r2_buckets": [
+    { "binding": "MEMORIES", "bucket_name": "fairfax-memories" }
+  ],
+
   "kv_namespaces": [
     // deadlock-cache
     { "binding": "DEADLOCK_KV", "id": "8236e98365f1488489cc0d93c7d8c38c" }
