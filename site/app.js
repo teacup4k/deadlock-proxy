@@ -892,91 +892,171 @@ function rankShow(p) {
     <span class="rs-pts">${r.points != null ? esc(t("{n} pts", { n: n(r.points) })) : ""}${r.subrank && r.subrank < 6 ? "" : ""}</span>
   </div>`;
 }
-// Phantom and up: the aura has cracked the plaque. Jagged glowing cracks run from the emblem
-// out through the frame, with shards of the plaque drifting off where they break through.
-// Seeded by tier so the same rank always cracks the same way.
+// Phantom and up: the aura has broken the plaque. Tapered cracks spread from the emblem to the
+// edge, where a chunk of the plaque is knocked out (the plate is clipped there) and floats away,
+// with light pouring through the gap. Seeded by tier, so the same rank always breaks the same way.
 function breakBox(el) {
   const svg = el.querySelector(".rs-cracks"), stage = el.querySelector(".rs-stage");
-  if (!svg || !stage) return;
-  const tier = +el.dataset.tier, W = el.offsetWidth, H = el.offsetHeight, P = 48;
+  if (!svg || !stage) return null;
+  el.querySelectorAll(".rs-plate,.rs-aura").forEach(x => x.remove());
+  const tier = +el.dataset.tier, W = el.offsetWidth, H = el.offsetHeight, P = 60;
   const sr = stage.getBoundingClientRect(), er = el.getBoundingClientRect();
-  const cx = sr.left - er.left + sr.width / 2 + P, cy = sr.top - er.top + sr.height / 2 + P;
-  let seed = tier * 9973 + 7;
+  const cx = sr.left - er.left + sr.width / 2, cy = sr.top - er.top + sr.height / 2;
+  let seed = tier * 7919 + 13;
   const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-  const inside = (x, y) => x > P && x < W + P && y > P && y < H + P;
-  const n = tier >= 11 ? 8 : tier >= 10 ? 6 : 4;
-  const paths = [], flares = [], shards = [];
-  const walk = (x, y, a, len, ext, main) => {
-    const pts = [[x, y]]; let out = 0, exit = null;
-    for (let i = 0; i < 60 && len > 0; i++) {
-      a += (rnd() - .5) * .55; const st = 10 + rnd() * 14;
-      x += Math.cos(a) * st; y += Math.sin(a) * st; len -= st; pts.push([x, y]);
-      if (!inside(x, y)) { if (!exit) exit = [x, y, a]; out += st; if (out > ext) break; }
-      if (main && i > 1 && rnd() < .2) paths.push({ d: walk(x, y, a + (rnd() < .5 ? -1 : 1) * (.5 + rnd() * .5), 26 + rnd() * 40, 10, false).d, w: .65 });
-    }
-    return { d: "M" + pts.map(p => p[0].toFixed(1) + " " + p[1].toFixed(1)).join("L"), exit };
+  const f = v => v.toFixed(1);
+  // where a ray from the emblem leaves the plate
+  const exitAt = a => {
+    const dx = Math.cos(a), dy = Math.sin(a); let tt = Infinity;
+    if (dx > 0) tt = Math.min(tt, (W - cx) / dx); if (dx < 0) tt = Math.min(tt, -cx / dx);
+    if (dy > 0) tt = Math.min(tt, (H - cy) / dy); if (dy < 0) tt = Math.min(tt, -cy / dy);
+    const x = cx + dx * tt, y = cy + dy * tt;
+    const side = Math.abs(x) < .5 ? "l" : Math.abs(x - W) < .5 ? "r" : Math.abs(y) < .5 ? "t" : "b";
+    return { x, y, side };
   };
-  for (let i = 0; i < n; i++) {
-    let a = -Math.PI / 2 + (i / n) * Math.PI * 2 + (rnd() - .5) * .5; const r0 = 72 + rnd() * 10;
-    const down = Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2));   // keep the name and points clear
-    if (Math.abs(down) < .75) a = Math.PI / 2 + Math.sign(down || 1) * .8;
-    const c = walk(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0, a, 900, 18 + rnd() * 26, true);
-    paths.push({ d: c.d, w: 1 });
-    if (c.exit) {
-      const [ex, ey, ea] = c.exit; flares.push([ex, ey]);
-      const k = 2 + (rnd() * 2 | 0);
-      for (let j = 0; j < k; j++) {
-        const da = ea + (rnd() - .5) * 1.1, dist = 12 + rnd() * 30, sx = ex + Math.cos(da) * dist, sy = ey + Math.sin(da) * dist, sz = 4 + rnd() * 7;
-        const pts = [0, 1, 2].map(m => { const aa = rnd() * 6.28 + m * 2.1; return `${(sx + Math.cos(aa) * sz).toFixed(1)},${(sy + Math.sin(aa) * sz * .8).toFixed(1)}`; }).join(" ");
-        shards.push(`<polygon class="rs-shard" points="${pts}" style="--dx:${(Math.cos(da) * (8 + rnd() * 14)).toFixed(1)}px;--dy:${(Math.sin(da) * (8 + rnd() * 14) - 6).toFixed(1)}px;--rot:${((rnd() - .5) * 70).toFixed(0)}deg;--d:${(2.6 + rnd() * 2.4).toFixed(2)}s;--del:${(-rnd() * 4).toFixed(2)}s"/>`);
-      }
+  const per = (x, y, side) => side === "t" ? x : side === "r" ? W + y : side === "b" ? W + H + (W - x) : 2 * W + H + (H - y);
+  const n = tier >= 11 ? 5 : tier >= 10 ? 4 : 3;
+  const angs = [-2.25, -0.85, 0.35, 2.55, -1.55, 1.15].slice(0, n).map(a => a + (rnd() - .5) * .3);
+  const notches = angs.map(a => {
+    let e = exitAt(a);
+    // keep breaks away from the rounded corners
+    const clampE = () => { if (e.side === "t" || e.side === "b") e.x = Math.max(34, Math.min(W - 34, e.x)); else e.y = Math.max(34, Math.min(H - 34, e.y)); };
+    clampE();
+    const nx = e.side === "l" ? -1 : e.side === "r" ? 1 : 0, ny = e.side === "t" ? -1 : e.side === "b" ? 1 : 0;
+    const tx = -ny, ty = nx;                               // along the edge
+    const w = 13 + rnd() * 12, d = 13 + rnd() * 13;
+    const a1 = { x: e.x - tx * w, y: e.y - ty * w }, a2 = { x: e.x + tx * w, y: e.y + ty * w };
+    const tip = { x: e.x - nx * d + tx * (rnd() - .5) * w * .6, y: e.y - ny * d + ty * (rnd() - .5) * w * .6 };
+    const mid1 = { x: (a1.x + tip.x) / 2 - nx * (rnd() * 4) + tx * (rnd() - .5) * 5, y: (a1.y + tip.y) / 2 - ny * (rnd() * 4) + ty * (rnd() - .5) * 5 };
+    const mid2 = { x: (a2.x + tip.x) / 2 - nx * (rnd() * 4) + tx * (rnd() - .5) * 5, y: (a2.y + tip.y) / 2 - ny * (rnd() * 4) + ty * (rnd() - .5) * 5 };
+    return { ...e, nx, ny, a: Math.atan2(e.y - cy, e.x - cx), pts: [a1, mid1, tip, mid2, a2], tip, s: per(e.x, e.y, e.side) - w, drift: 18 + rnd() * 18, rot: (rnd() - .5) * 40 };
+  }).sort((p, q) => p.s - q.s);
+  // the plate outline, clockwise, with rounded corners and the notches cut in
+  const R = 14, corner = (x, y, a0) => [0, 1, 2, 3].map(i => { const a = a0 + i * Math.PI / 6; return { x: x + Math.cos(a) * R, y: y + Math.sin(a) * R }; });
+  const perim = [
+    ...corner(R, R, Math.PI), { s: R, x: R, y: 0 }, { s: W - R, x: W - R, y: 0 },
+    ...corner(W - R, R, -Math.PI / 2), { s: W + R, x: W, y: R }, { s: W + H - R, x: W, y: H - R },
+    ...corner(W - R, H - R, 0), { s: W + H + R, x: W - R, y: H }, { s: 2 * W + H - R, x: R, y: H },
+    ...corner(R, H - R, Math.PI / 2), { s: 2 * W + H + R, x: 0, y: H - R }, { s: 2 * W + 2 * H - R, x: 0, y: R }];
+  const outline = [];
+  let lastS = -1;
+  for (const pt of perim) {
+    if (pt.s != null) { for (const nt of notches) if (nt.s > lastS && nt.s <= pt.s) outline.push(...(nt.side === "t" || nt.side === "r" ? nt.pts : nt.pts)); lastS = pt.s; }
+    outline.push(pt);
+  }
+  const clip = `polygon(${outline.map(p => `${f(p.x)}px ${f(p.y)}px`).join(",")})`;
+  el.insertAdjacentHTML("afterbegin", `<div class="rs-aura" aria-hidden="true"></div><div class="rs-plate" aria-hidden="true" style="clip-path:${clip}"></div>`);
+  // tapered crack as a filled shape: wide where it starts, a hairline where it ends
+  const taper = (pts, w0, w1) => {
+    const L = [], Rr = [];
+    pts.forEach((p, i) => {
+      const q = pts[Math.min(pts.length - 1, i + 1)], o = pts[Math.max(0, i - 1)];
+      let dx = q.x - o.x, dy = q.y - o.y; const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
+      const w = (w0 + (w1 - w0) * (i / (pts.length - 1))) / 2;
+      L.push(`${f(p.x - dy * w + P)},${f(p.y + dx * w + P)}`); Rr.push(`${f(p.x + dy * w + P)},${f(p.y - dx * w + P)}`);
+    });
+    return `M${L.join("L")}L${Rr.reverse().join("L")}Z`;
+  };
+  const jag = (x0, y0, x1, y1, step, amp) => {
+    const len = Math.hypot(x1 - x0, y1 - y0), k = Math.max(2, Math.round(len / step)), nx = -(y1 - y0) / len, ny = (x1 - x0) / len, out = [];
+    for (let i = 0; i <= k; i++) { const tt = i / k, j = i === 0 || i === k ? 0 : (rnd() - .5) * 2 * amp; out.push({ x: x0 + (x1 - x0) * tt + nx * j, y: y0 + (y1 - y0) * tt + ny * j }); }
+    return out;
+  };
+  const cracks = [];
+  const R0 = 86;
+  for (const nt of notches) {
+    const a = Math.atan2(nt.tip.y - cy, nt.tip.x - cx);
+    const main = jag(cx + Math.cos(a) * R0, cy + Math.sin(a) * R0, nt.tip.x, nt.tip.y, 11, 3.2);
+    cracks.push({ d: taper(main, 3.6, 1.6), big: 1 });
+    const branches = 1 + (rnd() * 2 | 0);
+    for (let b = 0; b < branches; b++) {
+      const at = main[Math.max(1, Math.min(main.length - 2, Math.round(main.length * (.25 + rnd() * .45))))];
+      const ba = a + (rnd() < .5 ? -1 : 1) * (.45 + rnd() * .5), bl = 16 + rnd() * 30;
+      cracks.push({ d: taper(jag(at.x, at.y, at.x + Math.cos(ba) * bl, at.y + Math.sin(ba) * bl, 8, 2), 2, .2), big: 0 });
     }
+  }
+  for (let i = 0; i < n + 1; i++) {                       // short fractures around the emblem that stop short
+    const a = rnd() * Math.PI * 2, l = 18 + rnd() * 34;
+    cracks.push({ d: taper(jag(cx + Math.cos(a) * R0, cy + Math.sin(a) * R0, cx + Math.cos(a) * (R0 + l), cy + Math.sin(a) * (R0 + l), 8, 2.2), 2.4, .2), big: 0 });
   }
   svg.setAttribute("viewBox", `0 0 ${W + 2 * P} ${H + 2 * P}`);
   svg.style.cssText = `left:${-P}px;top:${-P}px;width:${W + 2 * P}px;height:${H + 2 * P}px`;
-  svg.innerHTML = `<g class="rs-crack-ink">${paths.map(p => `<path d="${p.d}" stroke-width="${(3.6 * p.w).toFixed(2)}"/>`).join("")}</g>
-    <g class="rs-crack-glow">${paths.map((p, i) => `<path d="${p.d}" pathLength="1" style="--i:${i}" stroke-width="${(3.2 * p.w).toFixed(2)}"/>`).join("")}</g>
-    <g class="rs-crack-core">${paths.map((p, i) => `<path d="${p.d}" pathLength="1" style="--i:${i}" stroke-width="${(1.1 * p.w).toFixed(2)}"/>`).join("")}</g>
-    ${flares.map(([x, y], i) => `<circle class="rs-flare" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="13" style="--i:${i}"/>`).join("")}
-    <g class="rs-shards">${shards.join("")}</g>`;
+  const uid = `rs${tier}${Math.random().toString(36).slice(2, 7)}`;
+  svg.innerHTML = `<defs>${notches.map((nt, i) => `<linearGradient id="${uid}b${i}" gradientUnits="userSpaceOnUse" x1="${f(nt.x + P)}" y1="${f(nt.y + P)}" x2="${f(nt.x + nt.nx * 70 + P)}" y2="${f(nt.y + nt.ny * 70 + P)}"><stop offset="0" stop-color="var(--rc)" stop-opacity=".75"/><stop offset="1" stop-color="var(--rc)" stop-opacity="0"/></linearGradient>`).join("")}</defs>
+    <g class="rs-beams">${notches.map((nt, i) => { const [p1, , , , p2] = nt.pts; return `<path d="M${f(p1.x + P)},${f(p1.y + P)}L${f(p2.x + P)},${f(p2.y + P)}L${f(p2.x + nt.nx * 66 + (p2.x - nt.x) * 1.8 + P)},${f(p2.y + nt.ny * 66 + (p2.y - nt.y) * 1.8 + P)}L${f(p1.x + nt.nx * 66 + (p1.x - nt.x) * 1.8 + P)},${f(p1.y + nt.ny * 66 + (p1.y - nt.y) * 1.8 + P)}Z" fill="url(#${uid}b${i})" style="--i:${i}"/>`; }).join("")}</g>
+    <g class="rs-crack-ink">${cracks.map(c => `<path d="${c.d}"/>`).join("")}</g>
+    <g class="rs-crack-glow">${cracks.map((c, i) => `<path d="${c.d}" style="--i:${i}"/>`).join("")}</g>
+    <g class="rs-crack-core">${cracks.filter(c => c.big).map((c, i) => `<path d="${c.d}" style="--i:${i}"/>`).join("")}</g>
+    ${notches.map((nt, i) => `<circle class="rs-flare" cx="${f(nt.x + P)}" cy="${f(nt.y + P)}" r="16" style="--i:${i}"/>`).join("")}
+    <g class="rs-chunks">${notches.map((nt, i) => `<g class="rs-chunk" style="--dx:${f(nt.nx * nt.drift + (rnd() - .5) * 8)}px;--dy:${f(nt.ny * nt.drift + (rnd() - .5) * 8 - 4)}px;--rot:${f(nt.rot)}deg;--d:${(3.2 + rnd() * 1.8).toFixed(2)}s;--i:${i}">
+        <polygon points="${nt.pts.map(p => `${f(p.x + P)},${f(p.y + P)}`).join(" ")}"/>
+        <polyline points="${f(nt.pts[0].x + P)},${f(nt.pts[0].y + P)} ${f(nt.pts[4].x + P)},${f(nt.pts[4].y + P)}" class="rim"/></g>`).join("")}</g>`;
+  return { notches, cx, cy, W, H };
 }
 function startRankFx(el) {
   if (!el) return;
   const cv = el.querySelector(".rs-fx"), tier = +el.dataset.tier;
   if (tier < 9) return;                      // below Phantom the plaque stays still
-  breakBox(el);
-  const count = Math.round(Math.pow(tier / 11, 1.4) * 80) + 6;
-  if (!cv || !count || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const broken = breakBox(el);
+  if (!cv || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const ctx = cv.getContext("2d"), dpr = Math.min(2, devicePixelRatio || 1);
   const col = getComputedStyle(el).getPropertyValue("--rc").trim() || "#D9B866";
-  let W = 0, H = 0, CX = 0, CY = 0, hot = false, last = performance.now();
-  const size = () => { const b = cv.getBoundingClientRect(), s = el.querySelector(".rs-stage").getBoundingClientRect(); W = b.width; H = b.height; CX = s.left - b.left + s.width / 2; CY = s.top - b.top + s.height / 2; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  const rgb = (() => { const h = col.replace("#", ""); const v = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16); return [v >> 16 & 255, v >> 8 & 255, v & 255]; })();
+  const power = tier - 8;                    // 1 Phantom, 2 Ascendant, 3 Eternus
+  let W = 0, H = 0, OX = 0, OY = 0, CX = 0, CY = 0, PW = 0, PH = 0, hot = false, last = performance.now();
+  const size = () => {
+    const b = cv.getBoundingClientRect(), e = el.getBoundingClientRect(), s = el.querySelector(".rs-stage").getBoundingClientRect();
+    W = b.width; H = b.height; OX = e.left - b.left; OY = e.top - b.top; PW = e.width; PH = e.height;
+    CX = s.left - b.left + s.width / 2; CY = s.top - b.top + s.height / 2;
+    cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
   size();
-  const spawn = (p, fresh) => { const a = Math.random() * Math.PI * 2, r0 = 46 + Math.random() * 60;
-    p.x = CX + Math.cos(a) * r0; p.y = CY + Math.sin(a) * r0 * .8 + (fresh ? 0 : Math.random() * 30);
-    p.vx = (Math.random() - .5) * 14; p.vy = -(14 + Math.random() * 26) * (.7 + tier / 16); p.life = 0; p.max = 1.4 + Math.random() * 1.8;
-    p.r = (.9 + Math.random() * 1.9) * (tier >= 10 ? 1.3 : 1); p.tw = Math.random() * 6; return p; };
-  const ps = Array.from({ length: count }, () => { const p = spawn({}, false); p.life = Math.random() * p.max; return p; });
+  // aura: soft coloured smoke that rolls up off the plate's edges and out of the breaks
+  const smoke = Array.from({ length: 16 + power * 8 }, () => ({}));
+  const spawnSmoke = (p, fresh) => {
+    const notch = broken?.notches?.length && Math.random() < .35 ? broken.notches[Math.random() * broken.notches.length | 0] : null;
+    if (notch) { p.x = OX + notch.x; p.y = OY + notch.y; p.vx = notch.nx * 22 + (Math.random() - .5) * 10; p.vy = notch.ny * 22 - 18; }
+    else { const side = Math.random(); if (side < .5) { p.x = OX + Math.random() * PW; p.y = OY + 4; } else { p.x = OX + (side < .75 ? 2 : PW - 2); p.y = OY + Math.random() * PH * .8; } p.vx = (p.x - (OX + PW / 2)) / PW * 18 + (Math.random() - .5) * 8; p.vy = -(16 + Math.random() * 22); }
+    p.r = 14 + Math.random() * 22; p.grow = 10 + Math.random() * 16; p.life = fresh ? 0 : Math.random() * 3; p.max = 2.2 + Math.random() * 1.8; p.a = .1 + Math.random() * .12 + power * .025; return p;
+  };
+  smoke.forEach(p => spawnSmoke(p, false));
+  // embers: bright sparks rising round the emblem and spitting out of the breaks
+  const embers = Array.from({ length: 30 + power * 22 }, () => ({}));
+  const spawnEmber = (p, fresh) => {
+    const notch = broken?.notches?.length && Math.random() < .3 ? broken.notches[Math.random() * broken.notches.length | 0] : null;
+    if (notch) { p.x = OX + notch.x; p.y = OY + notch.y; const sp = 40 + Math.random() * 70; p.vx = notch.nx * sp + (Math.random() - .5) * 30; p.vy = notch.ny * sp + (Math.random() - .5) * 30 - 20; }
+    else { const a = Math.random() * Math.PI * 2, r0 = 60 + Math.random() * 50; p.x = CX + Math.cos(a) * r0; p.y = CY + Math.sin(a) * r0 * .85; p.vx = (Math.random() - .5) * 16; p.vy = -(18 + Math.random() * 30) * (.8 + power * .15); }
+    p.life = fresh ? 0 : Math.random() * 2; p.max = 1 + Math.random() * 1.6; p.r = .8 + Math.random() * 1.6 + power * .25; p.tw = Math.random() * 6; return p;
+  };
+  embers.forEach(p => spawnEmber(p, false));
   el.addEventListener("pointerenter", () => { hot = true; });
   el.addEventListener("pointerleave", () => { hot = false; });
   el.addEventListener("focus", () => { hot = true; }); el.addEventListener("blur", () => { hot = false; });
+  const [r, g, b] = rgb;
   const frame = now => {
     if (!el.isConnected) return;
-    const dt = Math.min(.05, (now - last) / 1000) * (hot ? 2.1 : 1); last = now;
+    const dt = Math.min(.05, (now - last) / 1000) * (hot ? 1.8 : 1); last = now;
     if (cv.width !== Math.round(cv.getBoundingClientRect().width * dpr)) size();
     ctx.clearRect(0, 0, W, H);
-    ctx.globalCompositeOperation = "lighter";
-    for (const p of ps) {
-      p.life += dt; if (p.life > p.max) spawn(p, true);
-      p.x += p.vx * dt + Math.sin((p.life + p.tw) * 3) * .25; p.y += p.vy * dt;
-      const k = p.life / p.max, a = Math.sin(Math.PI * k) * (hot ? 1 : .8);
-      const tw = tier >= 10 ? .6 + .4 * Math.sin(now / 90 + p.tw * 10) : 1;
-      ctx.globalAlpha = Math.max(0, a * tw);
-      const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 4);
-      g.addColorStop(0, "#FFF8E6"); g.addColorStop(.25, col); g.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 4, 0, Math.PI * 2); ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+    for (const p of smoke) {
+      p.life += dt; if (p.life > p.max) spawnSmoke(p, true);
+      p.x += p.vx * dt + Math.sin(now / 700 + p.r) * .3; p.y += p.vy * dt; p.vx *= .995;
+      const k = p.life / p.max, rad = p.r + p.grow * k, al = Math.sin(Math.PI * k) * p.a * (hot ? 1.5 : 1);
+      const gr = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
+      gr.addColorStop(0, `rgba(${r},${g},${b},${al})`); gr.addColorStop(.6, `rgba(${r},${g},${b},${al * .35})`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, Math.PI * 2); ctx.fill();
     }
-    ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+    ctx.globalCompositeOperation = "lighter";
+    for (const p of embers) {
+      p.life += dt; if (p.life > p.max) spawnEmber(p, true);
+      p.vy -= 12 * dt; p.x += p.vx * dt + Math.sin((p.life + p.tw) * 4) * .3; p.y += p.vy * dt; p.vx *= .985;
+      const k = p.life / p.max, a = Math.sin(Math.PI * k) * (.65 + .35 * Math.sin(now / 80 + p.tw * 9));
+      const rad = p.r * 3.2, gr = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
+      gr.addColorStop(0, `rgba(255,250,235,${a})`); gr.addColorStop(.3, `rgba(${r},${g},${b},${a * .9})`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalCompositeOperation = "source-over";
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

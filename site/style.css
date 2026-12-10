@@ -239,25 +239,40 @@ h3{font:600 20px/1.25 var(--cond);letter-spacing:.3px}
   .rank-show.hi .rs-halo{animation:rs-breathe calc(5s - var(--lvl) * 2.4s) ease-in-out infinite}
   .rank-show.hi .rs-emblem{animation:rs-float 4.2s ease-in-out infinite}
   .rank-show.hi:hover .rs-emblem{animation-duration:1.6s}
-  .rs-crack-glow path,.rs-crack-core path{stroke-dasharray:1;stroke-dashoffset:1;animation:rs-draw .9s cubic-bezier(.6,0,.3,1) calc(.25s + var(--i) * .06s) forwards,rs-pulse 2.6s ease-in-out calc(1.4s + var(--i) * .17s) infinite}
-  .rs-flare{animation:rs-flare 2.6s ease-in-out calc(1.2s + var(--i) * .3s) infinite}
-  .rs-shard{animation:rs-drift var(--d) ease-in-out var(--del) infinite alternate}
-  .rank-show.hi:hover .rs-crack-glow{filter:drop-shadow(0 0 7px var(--rc)) drop-shadow(0 0 16px var(--rc)) brightness(1.3)}
+  .rs-crack-glow path{animation:rs-pulse 2.4s ease-in-out calc(var(--i) * -.37s) infinite}
+  .rs-crack-core path{animation:rs-pulse 2.4s ease-in-out calc(var(--i) * -.37s) infinite}
+  .rs-flare{animation:rs-flare 2.2s ease-in-out calc(var(--i) * -.6s) infinite}
+  .rs-beams path{animation:rs-beam 3s ease-in-out calc(var(--i) * -.8s) infinite}
+  .rs-chunk{animation:rs-float-off var(--d) ease-in-out calc(var(--i) * -1.1s) infinite alternate}
+  .rs-aura{animation:rs-aura 3.2s ease-in-out infinite}
+  .rank-show.hi:hover .rs-crack-glow{filter:drop-shadow(0 0 5px var(--rc)) drop-shadow(0 0 14px var(--rc)) drop-shadow(0 0 26px var(--rc))}
+  .rank-show.hi:hover .rs-aura{animation-duration:1.4s}
 }
 @keyframes rs-spin{to{transform:rotate(360deg)}}
-@keyframes rs-draw{to{stroke-dashoffset:0}}
-@keyframes rs-pulse{50%{opacity:.55}}
-@keyframes rs-flare{50%{opacity:.45;transform:scale(.7)}}
-@keyframes rs-drift{from{transform:translate(0,0) rotate(0)}to{transform:translate(var(--dx),var(--dy)) rotate(var(--rot))}}
+@keyframes rs-pulse{50%{opacity:.6}}
+@keyframes rs-flare{50%{opacity:.5;transform:scale(.75)}}
+@keyframes rs-beam{50%{opacity:.45}}
+@keyframes rs-aura{50%{opacity:.7;transform:scale(1.015)}}
+@keyframes rs-float-off{from{transform:translate(calc(var(--dx) * .55),calc(var(--dy) * .55)) rotate(calc(var(--rot) * .5))}to{transform:translate(var(--dx),var(--dy)) rotate(var(--rot))}}
 .rank-show.hi{overflow:visible}
 .rank-show.hi .rs-fx{inset:auto;left:-60px;top:-70px;width:calc(100% + 120px);height:calc(100% + 140px)}
-.rs-cracks{position:absolute;z-index:1;pointer-events:none;overflow:visible;fill:none;stroke-linecap:round;stroke-linejoin:round}
-.rs-crack-ink path{stroke:#120B06;opacity:.85}
-.rs-crack-glow{filter:drop-shadow(0 0 4px var(--rc)) drop-shadow(0 0 10px var(--rc));transition:filter .4s}
-.rs-crack-glow path{stroke:var(--rc)}
-.rs-crack-core path{stroke:#FFFBEF}
-.rs-flare{fill:var(--rc);opacity:.85;filter:blur(5px);transform-box:fill-box;transform-origin:center}
-.rs-shard{fill:#1F150E;stroke:var(--rc);stroke-width:1.2;filter:drop-shadow(0 0 4px var(--rc));transform-box:fill-box;transform-origin:center}
+/* Phantom+: the plate is its own clipped layer so chunks can be knocked out of the frame */
+.rank-show.hi{background:none;box-shadow:none}
+.rs-plate{position:absolute;inset:0;z-index:-1;border-radius:14px;
+  background:radial-gradient(120% 80% at 50% 32%,color-mix(in srgb,var(--rc) calc(8% + var(--lvl) * 34%),#2A1C13),#140D08 80%);
+  box-shadow:inset 0 0 0 1.5px rgba(217,184,102,.55),inset 0 0 0 6px #1F150E,inset 0 0 0 7px rgba(217,184,102,.25),inset 0 0 40px color-mix(in srgb,var(--rc) 25%,transparent)}
+.rs-aura{position:absolute;inset:0;z-index:-2;border-radius:14px;pointer-events:none;
+  box-shadow:0 0 18px 2px color-mix(in srgb,var(--rc) 75%,transparent),0 0 46px 10px color-mix(in srgb,var(--rc) 45%,transparent),0 0 90px 26px color-mix(in srgb,var(--rc) 22%,transparent),0 16px 34px rgba(28,20,13,.4)}
+.rs-cracks{position:absolute;z-index:1;pointer-events:none;overflow:visible}
+.rs-crack-ink path{fill:#0A0604;stroke:#0A0604;stroke-width:2.4;stroke-linejoin:round;opacity:.9}
+.rs-crack-glow{filter:drop-shadow(0 0 3px var(--rc)) drop-shadow(0 0 9px var(--rc));transition:filter .4s}
+.rs-crack-glow path{fill:var(--rc);stroke:var(--rc);stroke-width:1;stroke-linejoin:round}
+.rs-crack-core path{fill:#FFF9EA;opacity:.95}
+.rs-flare{fill:var(--rc);opacity:.9;filter:blur(7px);transform-box:fill-box;transform-origin:center}
+.rs-beams{filter:blur(3px)}
+.rs-chunk{transform:translate(var(--dx),var(--dy)) rotate(var(--rot));transform-box:fill-box;transform-origin:center}
+.rs-chunk polygon{fill:color-mix(in srgb,var(--rc) 34%,#22170F);stroke:color-mix(in srgb,var(--rc) 65%,#fff);stroke-width:1.6;stroke-linejoin:round;filter:drop-shadow(0 0 4px var(--rc)) drop-shadow(0 0 10px var(--rc)) drop-shadow(0 5px 5px rgba(0,0,0,.35))}
+.rs-chunk .rim{fill:none;stroke:rgba(217,184,102,.75);stroke-width:1.6}
 @media (max-width:720px){.sheet{overflow-x:clip}}
 @keyframes rs-breathe{50%{transform:scale(1.07);opacity:.85}}
 @keyframes rs-float{0%,100%{translate:0 2px;rotate:-2deg}50%{translate:0 -9px;rotate:2.5deg}}
