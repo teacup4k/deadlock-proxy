@@ -5410,6 +5410,9 @@ async function buildMatchScoreboard(matchId, env, ctx, skipAccolades = false) {
     for (const sp of scored) { sp.death_times = []; sp.kill_times = []; sp.death_events = []; sp.kill_events = []; }
     players.forEach((pl, i) => {
       const victim = scored[i];
+      // souls over time (one point per periodic snapshot) for the match page's per-player curve
+      victim.nw_timeline = (Array.isArray(pl.raw?.stats) ? [...pl.raw.stats] : []).sort((a, b) => a.time_stamp_s - b.time_stamp_s)
+        .map(x => [Math.round(Number(x.time_stamp_s) || 0), Math.round(Number(x.net_worth) || 0)]);
       for (const d of (Array.isArray(pl.raw?.death_details) ? pl.raw.death_details : [])) {
         const t = Number(d.game_time_s);
         if (!Number.isFinite(t)) continue;
@@ -9415,7 +9418,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "12";
+const SITE_BUILD = "13";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9587,6 +9590,14 @@ function siteMatchData(sb) {
     mvp: !!p.is_official_mvp, mvp_rank: p.official_mvp_rank ?? null, lane_souls_10: p.lane_10m?.souls ?? null,
     nemesis: p.nemesis?.hero ? { hero: p.nemesis.hero, name: p.nemesis.nickname || null, count: num(p.nemesis.count) } : null,
     badges: (p.badges_earned || []).map(b => ({ id: b.id, name: b.name, tier: b.tier })),
+    steam: p.player_name || null, rank_name: p.rank_name || null, rank_tier: p.rank_badge ? Math.floor(p.rank_badge / 10) : null,
+    rank_img: p.rank_badge ? (RANK_BADGE_IMAGES[Math.floor(p.rank_badge / 10)] || null) : null,
+    taken: num(p.damage_taken), absorbed: num(p.damage_absorbed), mate_heal: num(p.teammate_healing), lane_lead: p.lane_lead_10 ?? null,
+    kb: p.kill_breakdown ? { bullet: num(p.kill_breakdown.bullet), melee: num(p.kill_breakdown.melee), ability: num(p.kill_breakdown.ability), headshot: num(p.kill_breakdown.headshot) } : null,
+    gold: (p.gold_breakdown || []).map(g => ({ label: g.label, gold: num(g.gold) })),
+    kills_at: (p.kill_events || []).map(e => [Math.round(e.t), e.victim_hero_id ?? null]),
+    deaths_at: (p.death_events || []).map(e => [Math.round(e.t), e.by_hero_id ?? null]),
+    nw: p.nw_timeline || [],
     items: (p.items || []).filter(it => slotOrder[it.item_slot] != null)
       .sort((a, b) => slotOrder[a.item_slot] - slotOrder[b.item_slot] || num(b.item_tier) - num(a.item_tier))
       .map(it => ({ name: it.item_name, image: it.item_image_png || it.item_image || null, slot: it.item_slot, tier: it.item_tier ?? null, at: it.bought_at_formatted || null }))
@@ -9597,7 +9608,12 @@ function siteMatchData(sb) {
     winning_team: sb.winning_team, teams: [0, 1].map(t => ({ team: t, name: TEAM_NAMES[t], won: sb.winning_team === t, objectives: objs(t),
       souls: players.filter(p => p.team === t).reduce((n, p) => n + p.souls, 0), kills: players.filter(p => p.team === t).reduce((n, p) => n + p.k, 0) })),
     soul_lead: (sb.soul_timeline?.points || []).map(x => ({ t: num(x.time_s), lead: num(x.team0_souls) - num(x.team1_souls) })),
-    lanes: (sb.lane_winners || []).map(l => ({ lane: SITE_LANES[l.lane] || `Lane ${l.lane}`, draw: !!l.is_draw, team: l.winning_team, margin: num(l.margin) })),
+    lanes: (sb.lane_winners || []).map(l => ({ lane: SITE_LANES[l.lane] || `Lane ${l.lane}`, draw: !!l.is_draw, team: l.winning_team, margin: num(l.margin),
+      sides: (l.teams || []).map(x => ({ team: x.team, souls: num(x.total_net_worth_at_10min), dmg: num(x.total_damage_at_10min), deaths: num(x.total_deaths_at_10min),
+        heroes: (x.players || []).map(q => ({ hero_id: q.hero_id, id: String(q.account_id ?? ""), souls: num(q.net_worth_at_10min) })) })) })),
+    events: [...(sb.midboss_kills || []).map(e => ({ kind: "midboss", team: e.team, t: num(e.window_end_s), from: num(e.window_start_s) })),
+      ...(sb.urn_events || []).map(e => ({ kind: "urn", team: e.team, t: num(e.window_end_s), from: num(e.window_start_s) }))].sort((a, b) => a.t - b.t),
+    avg_rank: sb.average_rank_match || null, secs: num(sb.match_duration_s),
     notes: [sb.midboss_summary?.text, sb.urn_summary?.text].filter(Boolean),
     banned: (sb.banned_heroes || []).map(b => b?.hero || b?.name || null).filter(Boolean),
     image: gameImageUrls(sb.match_id).image,

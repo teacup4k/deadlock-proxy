@@ -1,184 +1,6 @@
 
 (() => {
 "use strict";
-// ---------- Arabic ----------
-// UI text is written in English and looked up here. Anything missing simply stays in English.
-const AR = {
-  "Every soul accounted for": "كلّ روحٍ في الحساب",
-  "Opening the ledger…": "جارٍ فتح السجل…",
-  "Solo": "منفرد", "Duo": "ثنائي", "Squad of {n}": "فرقة من {n}", "Full squad": "الفرقة كاملة", "Everyone": "الجميع", "Wins": "انتصارات", "Losses": "خسائر",
-  "Today": "اليوم", "Yesterday": "أمس", "{w}–{l} that day": "{w}–{l} في ذلك اليوم", "No games match this filter.": "لا توجد مباريات تطابق هذا الاختيار.",
-  "Show games with": "اعرض مباريات", "Result": "النتيجة", "Rating {r}": "التقييم {r}", "Show all {n} games": "اعرض كل المباريات ({n})",
-  "Rank: {r}": "الرتبة: {r}",
-  "Friday edition": "عدد الجمعة", "Late edition": "طبعة متأخرة", "No. {n}": "العدد {n}", "Price: one rank point": "السعر: نقطة رتبة واحدة",
-  "Weeks run Friday to Friday": "الأسبوع من الجمعة إلى الجمعة", "Player of the Week": "لاعب الأسبوع", "Stop press · the week so far": "عاجل · الأسبوع حتى الآن", "The week in review": "حصاد الأسبوع",
-  "{name} leads a {rec} rampage": "{name} يقود الفرقة إلى {rec}", "{name} carries the squad to {rec}": "{name} يحمل الفرقة إلى {rec}",
-  "A coin-flip week: {rec}": "أسبوع متقلّب: {rec}", "Rough week at Fairfax: {rec}": "أسبوع صعب في فيرفاكس: {rec}", "Rough start to the week: {rec}": "بداية صعبة للأسبوع: {rec}",
-  "{name} averaged {avg} over {n} games ({rec}).": "{name} حقّق متوسط {avg} في {n} مباراة ({rec}).", "{name} climbed {rp} rank points.": "{name} صعد {rp} نقطة رتبة.",
-  "The squad logged {n} games and {h} hours, {k} kills in all.": "سجّلت الفرقة {n} مباراة و{h} ساعة، و{k} قتلة إجمالًا.",
-  "Player of the Week: {name}, {avg} average": "لاعب الأسبوع: {name}، بمتوسط {avg}", "By the numbers": "بالأرقام", "The honours list": "قائمة الشرف",
-  "Overheard in the squad this week.": "ما قيل في الفرقة هذا الأسبوع.", "Shame": "عار", "Fame": "مجد", "Box score": "جدول النتائج",
-  "Game of the week belonged to {name}: {big} on {detail}.": "مباراة الأسبوع كانت لـ{name}: {big} على {detail}.", "{name} climbed {big} rank points.": "{name} صعد {big} نقطة رتبة.",
-  "{name} won {num} games in a row.": "فاز {name} في {num} مباريات متتالية.", "The pair to queue with was {name}: {big} together.": "الثنائي الأفضل كان {name}: {big} معًا.",
-  "Valve's end-of-game MVP went to {name} {big} times.": "حصل {name} على لقب أفضل لاعب من Valve {big} مرات.", "{name} unlocked {big} new medals.": "فتح {name} {big} أوسمة جديدة.",
-  "{name} kept everyone standing with {big} healing.": "أبقى {name} الجميع صامدين بـ{big} علاج.", "{name} knocked down {big} objective damage.": "ألحق {name} {big} ضررًا بالأهداف.",
-  "{name} spent {big} in game, more than anyone.": "قضى {name} {big} في اللعب، أكثر من أي أحد.",
-  "Memories": "الذكريات",
-  "Test bench": "منصة الاختبار",
-  "The squad's clips and screenshots: the plays, the throws and the nights worth keeping.": "مقاطع الفرقة ولقطاتها: اللعبات والسقطات والليالي التي تستحق الحفظ.",
-  "Add a memory": "أضف ذكرى",
-  "Close the form": "أغلق النموذج",
-  "The gallery's storage isn't connected yet. Once the R2 bucket is linked, uploads open here.": "لم يُربط تخزين المعرض بعد. بعد ربط حاوية R2 يفتح الرفع هنا.",
-  "Uploads aren't switched on yet: the upload password hasn't been set.": "الرفع غير مفعّل بعد: لم تُضبط كلمة مرور الرفع.",
-  "Nothing here yet": "لا شيء هنا بعد",
-  "Post the first clip: a clutch, a team wipe, a disaster. It all counts.": "انشر أول مقطع: إنقاذ، إبادة فريق، كارثة. كلها تُحسب.",
-  "{a} of {b} used": "استُخدم {a} من {b}",
-  "Manage posts": "إدارة المنشورات",
-  "Stop managing": "إيقاف الإدارة",
-  "Admin password": "كلمة مرور المشرف",
-  "Unlock": "فتح",
-  "That admin password isn't right.": "كلمة مرور المشرف غير صحيحة.",
-  "Choose a clip or picture": "اختر مقطعًا أو صورة",
-  "or drop it here · MP4, WebM, MOV, JPG, PNG, WebP or GIF · up to {n}": "أو أفلته هنا · MP4 أو WebM أو MOV أو JPG أو PNG أو WebP أو GIF · حتى {n}",
-  "Title": "العنوان",
-  "What happened?": "ماذا حدث؟",
-  "Date": "التاريخ",
-  "Posted by": "نشره",
-  "Who's in it": "من فيه",
-  "Upload password": "كلمة مرور الرفع",
-  "Post it": "انشره",
-  "Pick a clip or picture first.": "اختر مقطعًا أو صورة أولًا.",
-  "Enter the upload password.": "أدخل كلمة مرور الرفع.",
-  "Only videos (MP4, WebM, MOV) and pictures (JPG, PNG, WebP, GIF) can be added.": "يمكن إضافة الفيديو (MP4 وWebM وMOV) والصور (JPG وPNG وWebP وGIF) فقط.",
-  "That's {s}: over the 95 MB limit. Trim or compress it first.": "حجمه {s}: أكبر من حد 95 ميغابايت. قصّه أو اضغطه أولًا.",
-  "Getting it ready…": "جارٍ التجهيز…",
-  "Uploading…": "جارٍ الرفع…",
-  "Uploading… {p}%": "جارٍ الرفع… {p}%",
-  "Saving the cover…": "جارٍ حفظ الغلاف…",
-  "The upload stopped. Check your connection and try again.": "توقف الرفع. تحقق من اتصالك وحاول مجددًا.",
-  "Delete": "حذف",
-  "Sure? Delete for good": "متأكد؟ احذف نهائيًا",
-  "Deleting…": "جارٍ الحذف…",
-  "Download": "تنزيل",
-  "Play clip": "شغّل المقطع",
-  "Open picture": "افتح الصورة",
-  "Clip": "مقطع",
-  "Untitled clip": "مقطع بلا عنوان",
-  "Untitled picture": "صورة بلا عنوان",
-  "Posted by {name}": "نشره {name}",
-  "That upload password isn't right.": "كلمة مرور الرفع غير صحيحة.",
-  "Only the admin password can delete posts.": "لا يحذف المنشورات إلا المشرف.",
-  "Every rank plaque, game slip and medal state in one place. The ranks here are made up; nothing on this page changes real data.": "كل لوحات الرتب وبطاقات المباريات وحالات الأوسمة في مكان واحد. الرتب هنا وهمية، ولا شيء في هذه الصفحة يغيّر البيانات الحقيقية.",
-  "Rank plaques": "لوحات الرتب",
-  "Sub-rank": "الرتبة الفرعية",
-  "Sub-rank {n}": "الرتبة الفرعية {n}",
-  "Phantom and up move and crack the box; everything below stays still. Open any rank inside {name}'s real profile to see it in place.": "من الشبح وما فوق تتحرك وتكسر الإطار، وما دونها ثابت. افتح أي رتبة داخل ملف {name} الحقيقي لتراها في مكانها.",
-  "In {name}'s profile": "في ملف {name}",
-  "Squad game slips": "بطاقات مباريات الفرقة",
-  "A recent win, a recent loss and the biggest squad game, full size and compact.": "فوز حديث وخسارة حديثة وأكبر مباراة للفرقة، بالحجم الكامل والمصغّر.",
-  "One medal {name} has and one they don't, for each tier.": "وسام يملكه {name} وآخر لا يملكه، لكل فئة.",
-  "Other pages": "صفحات أخرى",
-  "The Weekly (newspaper)": "الأسبوعية (الجريدة)",
-  "Test preview: {name} shown as {rank}. Nothing is saved.": "معاينة اختبار: {name} برتبة {rank}. لا يُحفظ شيء.",
-  "Back to the test bench": "العودة إلى منصة الاختبار",
-  "Real profile": "الملف الحقيقي",
-  "Squad": "الفرقة", "Squad games": "مباريات الفرقة", "Medals": "الأوسمة", "Weekly": "الأسبوعية", "Boards": "لوحات الترتيب",
-  "Open full size": "افتح بالحجم الكامل", "Close": "إغلاق",
-  "Newest squad game {t}": "آخر مباراة للفرقة {t}", "No squad games found yet": "لا توجد مباريات للفرقة بعد",
-  "That didn't load.": "لم يتم التحميل.", "Try again": "حاول مرة أخرى",
-  "The ledger couldn't be reached. Check your connection and try again.": "تعذّر الوصول إلى السجل. تحقق من اتصالك وحاول مرة أخرى.",
-  "Drawing the picture… the first open can take a few seconds.": "جارٍ رسم الصورة… أول فتح قد يستغرق بضع ثوانٍ.",
-  "This picture didn't load. Use “Open full size” to try it directly.": "لم تُحمَّل الصورة. استخدم «افتح بالحجم الكامل» لتجربتها مباشرة.",
-  "Drawing…": "جارٍ الرسم…", "Link": "الرابط",
-  // home
-  "The operatives": "العملاء",
-  "Ranked by their current standing. Pick someone to open their file: match history, medals and their week.": "مرتّبون حسب رتبهم الحالية. اختر أحدهم لفتح ملفه: سجل المباريات والأوسمة وأسبوعه.",
-  "Unranked": "بلا رتبة", "{n} pts": "{n} نقطة", "No recent squad game": "لا توجد مباراة حديثة",
-  "Latest squad games": "آخر مباريات الفرقة", "All {n} games": "كل المباريات ({n})",
-  "No squad games in the ledger yet. New games appear here within about ten minutes of ending.": "لا توجد مباريات في السجل بعد. تظهر المباريات الجديدة هنا خلال عشر دقائق تقريبًا من انتهائها.",
-  "This week so far": "هذا الأسبوع حتى الآن", "Games": "المباريات", "Record": "النتيجة", "Win rate": "نسبة الفوز", "Hours played": "ساعات اللعب",
-  "The week's numbers aren't ready yet.": "أرقام الأسبوع ليست جاهزة بعد.", "Leading the week": "متصدّر الأسبوع",
-  "avg {r} over {n} games": "متوسط {r} في {n} مباراة", "Open the weekly report": "افتح التقرير الأسبوعي",
-  "Win": "فوز", "Loss": "خسارة", "W": "ف", "L": "خ", "VS": "ضد بعض", "Squad vs squad": "الفرقة ضد بعضها", "best {r}": "الأفضل {r}",
-  "Open the scoreboard: {who}, {res}": "افتح لوحة النتائج: {who}، {res}",
-  // games
-  "Every recent game with at least one of the five in it, newest first. Open one for its full scoreboard.": "كل مباراة حديثة شارك فيها أحد الخمسة، الأحدث أولًا. افتح أي مباراة لترى لوحة نتائجها كاملة.",
-  "No squad games in the ledger yet.": "لا توجد مباريات في السجل بعد.",
-  "The last {n} squad games are kept here. For older games, open a player's match history.": "يُحفظ هنا آخر {n} مباراة للفرقة. للمباريات الأقدم افتح سجل مباريات اللاعب.",
-  // match
-  "Scoreboard": "لوحة النتائج", "Back": "رجوع", "Back to {name}'s history": "العودة إلى سجل {name}", "Back to squad games": "العودة إلى مباريات الفرقة",
-  "{team} won": "فاز {team}", "Match": "مباراة", "match {id}": "مباراة {id}", "Discord picture": "صورة ديسكورد",
-  "#{p} of 12": "المركز {p} من 12", "{n} souls": "{n} روح", "Kills": "القتلات", "Souls": "الأرواح", "Objectives taken": "الأهداف المدمّرة",
-  "Won": "فاز", "Lost": "خسر", "{team} ahead": "{team} متقدّم", "Soul lead over the game · biggest {x}": "فارق الأرواح خلال المباراة · الأكبر {x}",
-  "Player": "اللاعب", "Damage": "الضرر", "Objectives": "الأهداف", "Healing": "العلاج", "Last hits": "الضربات الأخيرة", "Rating": "التقييم", "Build": "العتاد",
-  "Place out of 12 by rating": "المركز من 12 حسب التقييم", "Valve's MVP for this match": "أفضل لاعب في المباراة حسب Valve", "Valve's key player": "لاعب مؤثّر حسب Valve",
-  "{lane} lane": "المسار {lane}", "level {n}": "المستوى {n}", "bought {t}": "اشتُري عند {t}",
-  "Rating compares each player to this lobby (0–100). The coloured edge on each row is their lane. Gold rows are the squad.": "التقييم يقارن كل لاعب ببقية لاعبي المباراة (0–100). الحافة الملوّنة في كل صف هي مسار اللاعب، والصفوف الذهبية للفرقة.",
-  "Lanes at 10:00": "المسارات عند الدقيقة 10", "{lane}: {team} by {x} souls": "{lane}: {team} بفارق {x} روح", "{lane}: even": "{lane}: متعادل",
-  "Medals earned": "الأوسمة المكتسبة", "Match {id} for Discord": "المباراة {id} لديسكورد",
-  "This match's full report isn't ready yet. Deadlock's servers usually finish it within a few minutes of the game ending.": "التقرير الكامل لهذه المباراة لم يجهز بعد. خوادم Deadlock تنهيه عادةً خلال دقائق من نهاية المباراة.",
-  // player
-  "No file for “{name}”": "لا يوجد ملف باسم “{name}”", "That name isn't in the squad. Pick one of the five:": "هذا الاسم ليس في الفرقة. اختر واحدًا من الخمسة:",
-  "Operative file · plays {hero}": "ملف العميل · يلعب {hero}", "Season peak {x}": "أعلى رتبة هذا الموسم {x}", "{n} wins in a row": "{n} انتصارات متتالية",
-  "Legendary": "أسطوري", "This week": "هذا الأسبوع", "Week avg rating": "متوسط تقييم الأسبوع", "Last squad game": "آخر مباراة للفرقة",
-  "Match history": "سجل المباريات", "Their week": "أسبوعه", "Pictures": "الصور",
-  "Game": "المباراة", "Hero": "البطل", "Souls · time": "الأرواح · المدة", "Result": "النتيجة", "not rated": "غير مقيّم",
-  "First": "الأولى", "Newer": "الأحدث", "Older": "الأقدم", "Last": "الأخيرة", "First page": "الصفحة الأولى", "Last page": "الصفحة الأخيرة",
-  "Page {p} of {n}": "صفحة {p} من {n}", "Page number": "رقم الصفحة", "Go": "اذهب",
-  "{n} games on record. Pick a game to open its scoreboard.": "{n} مباراة مسجّلة. اختر مباراة لفتح لوحة نتائجها.",
-  "No games on record for {name} yet.": "لا توجد مباريات مسجّلة لـ{name} بعد.",
-  // medals
-  "Who in the squad holds each medal and how many times, and who's closest to the ones nobody has yet.": "من يملك كل وسام في الفرقة وكم مرة، ومن الأقرب إلى الأوسمة التي لم يحققها أحد بعد.", "_old_medal_lede": "من يملك كل وسام في الفرقة. الوجوه المضيئة تملكه، والرقم الصغير عدد المرات.",
-  "Rare": "نادر", "Uncommon": "غير شائع", "Common": "شائع",
-  "{a} of {b} claimed": "{a} من {b} محقّقة", "{a} of {b} unlocked": "{a} من {b} مفتوحة",
-  "All": "الكل", "Claimed": "محقّقة", "Nobody has it": "لم يحقّقه أحد", "Unlocked": "مفتوحة", "Still to get": "لم تُفتح بعد",
-  "Closest: {name} · {best} of {goal}": "الأقرب: {name} · {best} من {goal}", "Nobody has come close yet.": "لم يقترب أحد بعد.",
-  "Nothing to show with this filter.": "لا شيء لعرضه بهذا الفلتر.", "First on {d}": "أول مرة {d}", "Only one in the squad": "الوحيد في الفرقة",
-  "{n} of 5 have it": "{n} من 5 يملكونه", "Best so far {a} of {b}": "أفضل نتيجة {a} من {b}", "{n} of the squad has it": "{n} من الفرقة يملكه",
-  "{n} of the squad have it": "{n} من الفرقة يملكونه", "Nobody has it yet": "لا أحد يملكه بعد", "{n}% of the way": "{n}٪ من الطريق",
-  "{name}: earned {n}×": "{name}: حقّقه {n} مرة", "{name}: best {a} of {b}": "{name}: أفضل نتيجة {a} من {b}", "{name}: not yet": "{name}: ليس بعد",
-  "{n} of {m} medals": "{n} من {m} وسامًا", "Medals collected": "الأوسمة المجموعة", "Medal tier": "فئة الوسام", "Show": "عرض",
-  // week
-  "Last week": "الأسبوع الماضي", "Avg rating": "متوسط التقييم", "Kills / deaths / assists": "قتل / موت / مساعدة", "Hours": "الساعات",
-  "Rank points": "نقاط الرتبة", "Valve MVPs": "أفضل لاعب من Valve", "Awards this week": "جوائز هذا الأسبوع", "Week picture for Discord": "صورة الأسبوع لديسكورد",
-  "{name} hasn't played a game since Friday.": "{name} لم يلعب أي مباراة منذ الجمعة.", "{name} didn't play a game that week.": "{name} لم يلعب أي مباراة في ذلك الأسبوع.",
-  "{name}'s week": "أسبوع {name}",
-  // pictures
-  "The pictures the Discord bot posts. Use “Link” to copy one into a message.": "الصور التي ينشرها بوت ديسكورد. استخدم «الرابط» لنسخ إحداها في رسالة.",
-  "{name}'s card": "بطاقة {name}", "Medal case: Legendary and Rare": "خزانة الأوسمة: الأسطورية والنادرة", "Medal case: Uncommon and Common": "خزانة الأوسمة: غير الشائعة والشائعة",
-  "Match history, page 1": "سجل المباريات، الصفحة 1", "Open {x}": "افتح {x}",
-  // weekly
-  "The Fairfax Weekly": "نشرة فيرفاكس الأسبوعية", "{period} · weeks run Friday to Friday": "{period} · الأسبوع من الجمعة إلى الجمعة",
-  "still filling in older games": "ما زال يُكمل المباريات الأقدم", "Which week": "أي أسبوع", "New medals": "أوسمة جديدة",
-  "Hall of Fame & Shame": "قاعة المجد والعار", "The squad this week": "الفرقة هذا الأسبوع", "KDA": "KDA", "Rank pts": "نقاط الرتبة", "Heroes": "الأبطال",
-  "Pictures for Discord": "صور لديسكورد", "The weekly report": "التقرير الأسبوعي",
-  "No squad games since Friday yet. The first game of the week will show up here.": "لا توجد مباريات منذ الجمعة. ستظهر هنا أول مباراة في الأسبوع.",
-  "No squad games were played that week.": "لم تُلعب أي مباراة للفرقة في ذلك الأسبوع.",
-  // boards
-  "The squad's leaderboards, with the numbers behind the bot's pictures.": "لوحات ترتيب الفرقة، بالأرقام نفسها التي تظهر في صور البوت.",
-  "Standings": "الترتيب", "Records": "الأرقام القياسية", "Together": "معًا",
-  "Picture for Discord": "صورة لديسكورد", "No numbers for this board yet. They fill in as games are played.": "لا توجد أرقام لهذه اللوحة بعد. تمتلئ مع لعب المباريات.",
-  "{w}–{l} together": "{w}–{l} معًا", "win rate": "نسبة الفوز",
-  "Sections": "الأقسام", "Language": "اللغة", "Picture": "صورة"
-};
-const AR_BOARD = {
-  squad: ["الفرقة", "الرتبة ومتوسط التقييم والأوسمة وأفضل مباراة هذا الأسبوع"],
-  rank: ["ترتيب الرتب", "الرتبة الحالية هذا الموسم"],
-  peak: ["أعلى رتبة في الموسم", "أعلى رتبة وصل إليها كل لاعب هذا الموسم"],
-  movement: ["تحرّك الرتبة", "نقاط الرتبة المكتسبة أو المفقودة في آخر 7 أيام"],
-  best_game: ["أفضل مباراة على الإطلاق", "أعلى مباراة تقييمًا في السجل"],
-  kill_record: ["أكثر قتلات في مباراة", "أكبر عدد قتلات في مباراة واحدة"],
-  assist_record: ["أكثر مساعدات في مباراة", "أكبر عدد مساعدات في مباراة واحدة"],
-  stats: ["الأرقام مدى الحياة", "أرقام اللاعب كلها، مرتبة حسب أكثر قتلات في مباراة"],
-  commends: ["جوائز أفضل لاعب", "جوائز أفضل لاعب من Valve في نهاية المباريات، على الإطلاق"],
-  weekly_stats: ["آخر 7 أيام", "آخر سبعة أيام متتالية"],
-  weekly_recap: ["ملخّص الأسبوع", "من الجمعة الماضية إلى الجمعة"],
-  squad_carry: ["حامل الفرقة", "أفضل لاعب في انتصارات الفرقة هذا الأسبوع"],
-  weekly_moments: ["لحظات الأسبوع", "المباريات التي تستحق التذكّر منذ الجمعة"],
-  lineup: ["أفضل التشكيلات", "مجموعات من 3 أو أكثر لعبوا معًا، حسب نسبة الفوز"],
-  synergy: ["أفضل ثنائيات الأبطال", "اثنان منكم، كل واحد ببطل، حسب نسبة الفوز"],
-  badges: ["نقاط الأوسمة", "نقاط الأوسمة: أسطوري 50، نادر 15، غير شائع 5، شائع 1"]
-};
 const EN_BOARD = {
   squad: ["The squad", "Rank, average rating, medals and best game this week"],
   rank: ["Rank standings", "Current rank this season"],
@@ -198,75 +20,6 @@ const EN_BOARD = {
   badges: ["Medal points", "Medal points: Legendary 50, Rare 15, Uncommon 5, Common 1"]
 };
 // words that arrive from the worker inside data
-const AR_DATA = {
-  "Ranked": "مصنّفة", "Unranked": "غير مصنّفة", "Normal": "عادية", "Street Brawl": "عراك الشوارع", "Placement": "تحديد المستوى", "Bot Match": "ضد البوتات", "Private Lobby": "ردهة خاصة",
-  "The Hidden King": "الملك الخفي", "The Archmother": "الأم العليا", "Yellow": "الأصفر", "Blue": "الأزرق", "Green": "الأخضر",
-  "Victory": "فوز", "Defeat": "خسارة", "No data yet": "لا توجد بيانات بعد",
-  // board labels
-  "Current rank": "الرتبة الحالية", "Rank": "الرتبة", "Season peak": "أعلى رتبة", "Rank points": "نقاط الرتبة", "Win streak": "سلسلة الفوز", "To next": "للرتبة التالية",
-  "Peak": "الأعلى", "Reached": "تاريخ الوصول", "From": "من", "Now": "الآن", "Most kills, one game": "أكثر قتلات في مباراة", "MVP awards": "جوائز أفضل لاعب",
-  "Win rate": "نسبة الفوز", "KDA": "KDA", "Games": "المباريات", "Kills": "القتلات", "Top 3": "ضمن أفضل 3", "MVP rate": "نسبة أفضل لاعب", "Hero": "البطل",
-  "Result": "النتيجة", "Assists": "المساعدات", "Record": "النتيجة", "Damage": "الضرر", "Rank pts": "نقاط الرتبة", "Carries": "مرات الحمل", "Squad games": "مباريات الفرقة",
-  "Squad wins": "انتصارات الفرقة", "Medal points": "نقاط الأوسمة", "Best rating": "أفضل تقييم", "K/D/A": "K/D/A", "Average": "المتوسط", "Avg rating": "متوسط التقييم",
-  "Medals": "الأوسمة", "Week best": "أفضل مباراة بالأسبوع",
-  // weekly moments
-  "Bloodbath": "حمّام الدم", "Marathon": "الماراثون", "Speedrun": "الأسرع", "Power Duo": "الثنائي القوي", "One Trick": "بطل واحد", "Explorer": "المستكشف",
-  "Int of the week": "المُفرِّط في الأسبوع", "Coin Flip": "رمية العملة", "Stat Padder": "منفّخ الأرقام",
-  // awards
-  "Player of the Week": "لاعب الأسبوع", "Game of the Week": "مباراة الأسبوع", "The Climber": "المتسلّق", "On Fire": "مشتعل", "Dream Team": "الثنائي الحلم",
-  "Valve's Favourite": "مفضّل Valve", "Badge Hunter": "صائد الأوسمة", "Lifeguard": "المنقذ", "Demolition Crew": "فريق الهدم", "No Life": "بلا حياة",
-  "Respawn Enthusiast": "عاشق الإحياء", "Did Everything, Still Lost": "فعل كل شيء وخسر", "Throw of the Week": "تفريط الأسبوع", "Back From the Dead": "عائد من الموت",
-  "Rich & Useless": "غني بلا فائدة", "Night Owl": "بومة الليل", "Ice Cold": "بارد كالثلج", "Identity Crisis": "أزمة هوية",
-  "Street Brawl Addict": "مدمن عراك الشوارع", "The Passenger": "الراكب"
-};
-// longer generated phrases from the worker: [pattern, Arabic]
-const AR_RULES = [
-  [/^(.+) \(solo\)$/, "$1 (منفرد)"], [/ vs /g, " ضد "], [/ & /g, " و "], [/, /g, "، "],
-  [/^avg rating · (\d+) games · (.+)$/, "متوسط التقييم · $1 مباراة · $2"], [/^rank points · (\d+) ranked games$/, "نقاط رتبة · $1 مباراة مصنّفة"],
-  [/^wins in a row$/, "انتصارات متتالية"], [/^together · (\d+)% wins$/, "معًا · فوز بنسبة $1٪"], [/^official MVPs · (\d+) games$/, "أفضل لاعب رسميًا · $1 مباراة"],
-  [/^new badges unlocked$/, "أوسمة جديدة"], [/^healing done this week$/, "علاج هذا الأسبوع"], [/^objective damage$/, "ضرر على الأهداف"],
-  [/^in game · (\d+) games$/, "داخل اللعبة · $1 مباراة"], [/^deaths · one every (\d+) min$/, "موت · مرة كل $1 دقيقة"], [/^rating in a loss · (.+)$/, "تقييم في خسارة · $1"],
-  [/^soul lead · still lost$/, "تقدّم بالأرواح · وخسروا"], [/^souls behind · still won$/, "متأخرون بالأرواح · وفازوا"], [/^kills in a loss · (.+)$/, "قتلات في خسارة · $1"],
-  [/^souls in a loss · (.+)$/, "أرواح في خسارة · $1"], [/^started a game · (.+)$/, "بدأ مباراة · $1"], [/^longest game$/, "أطول مباراة"], [/^fastest win$/, "أسرع فوز"],
-  [/^losses in a row$/, "خسائر متتالية"], [/^games on (.+)$/, "مباريات بـ$1"], [/^different heroes$/, "أبطال مختلفون"], [/^Street Brawl games$/, "مباريات عراك الشوارع"],
-  [/^avg rating · (\d+) wins anyway$/, "متوسط التقييم · $1 انتصارات رغم ذلك"], [/^avg rating$/, "متوسط التقييم"],
-  [/^most kills in one game · (.+)$/, "أكثر قتلات في مباراة · $1"], [/^longest game · (.+)$/, "أطول مباراة · $1"], [/^fastest win · (.+)$/, "أسرع فوز · $1"],
-  [/^most wins together$/, "أكثر انتصارات معًا"], [/^different heroes played$/, "أبطال مختلفون لُعبوا"], [/^worst KDA game · (.+)$/, "أسوأ مباراة KDA · $1"],
-  [/^kills swing game to game · (\d+) games$/, "تذبذب القتلات بين المباريات · $1 مباراة"], [/^souls per kill$/, "أرواح لكل قتلة"],
-  [/^no games this week$/, "لا مباريات هذا الأسبوع"], [/^no wins this week$/, "لا انتصارات هذا الأسبوع"],
-  [/^main: (.+)$/, "البطل الأساسي: $1"], [/^no data yet$/, "لا توجد بيانات بعد"], [/^no games$/, "لا مباريات"], [/^not rated yet$/, "لم يُقيَّم بعد"],
-  [/^(\d+) games · (.+) souls$/, "$1 مباراة · $2 روح"], [/^(\d+) of (\d+) medals$/, "$1 من $2 وسامًا"], [/^best this week: (.+)$/, "الأفضل هذا الأسبوع: $1"],
-  [/^(\d)-stack$/, "مجموعة من $1"], [/^Rejuvenators: none$/, "المُجدِّدات: لا شيء"], [/^Rejuvenators: (.+)$/, "المُجدِّدات: $1"], [/^Soul Urn: (.+)$/, "جرّة الأرواح: $1"],
-  [/^Mid-Boss: (.+)$/, "الزعيم الأوسط: $1"], [/The Hidden King/g, "الملك الخفي"], [/The Archmother/g, "الأم العليا"]
-];
-// medal names and how to get them
-const AR_MEDAL = {
-  bloodbath: ["حمّام الدم", "40 قتلة أو أكثر"], ace: ["الآس", "6 قتلات خلال 20 ثانية"], one_man_army: ["جيش من رجل واحد", "60 قتلة ومساعدة أو أكثر"],
-  whole_show: ["العرض كله", "50 مساعدة أو أكثر"], ghost: ["الشبح", "فوز بدون موت مع 30 قتلة أو أكثر"], wrecking_ball: ["كرة الهدم", "150 ألف ضرر"],
-  artillery: ["المدفعية", "3 آلاف ضرر في الدقيقة"], flawless_contract: ["عقد بلا عيوب", "تقييم 99.5 أو أكثر"], unpaid_overtime: ["عمل إضافي بلا أجر", "تقييم 92 أو أكثر في خسارة"],
-  demolition_man: ["رجل الهدم", "45 ألف ضرر على الأهداف"], whale: ["الحوت", "100 ألف روح"], the_mint: ["دار السكّ", "ألفا روح في الدقيقة"],
-  harvest_moon: ["قمر الحصاد", "500 ضربة أخيرة"], iron_curtain: ["الستار الحديدي", "30 حرمانًا"], lane_executioner: ["جلّاد المسار", "تقدّم 10 آلاف روح في المسار عند الدقيقة 10"],
-  saint: ["القدّيس", "65 ألف علاج"], immovable: ["الثابت", "80 ألف ضرر مخفَّف"], miracle: ["المعجزة", "فوز بعد تأخر 60 ألف روح"], endurance: ["التحمّل", "فوز في مباراة 70 دقيقة أو أكثر"],
-  rampage: ["الهيجان", "30 قتلة أو أكثر"], double_duty: ["مهمة مزدوجة", "50 قتلة ومساعدة أو أكثر"], chain_reaction: ["تفاعل متسلسل", "5 قتلات خلال 20 ثانية"],
-  untouchable: ["لا يُمسّ", "فوز بدون موت مع 12 قتلة أو أكثر"], surgeon: ["الجرّاح", "20 قتلة أو أكثر مع موتتين أو أقل"], heavy_hitter: ["الضارب الثقيل", "110 آلاف ضرر"],
-  firing_line: ["خط النار", "2.5 ألف ضرر في الدقيقة"], spotless_ledger: ["سجل نظيف", "تقييم 96.6 أو أكثر"], lone_wolf: ["الذئب الوحيد", "المركز الأول من 12 في خسارة"],
-  everywhere_at_once: ["في كل مكان", "مشاركة في 90٪ أو أكثر من قتلات الفريق"], siege_engine: ["آلة الحصار", "30 ألف ضرر على الأهداف"], monopoly: ["الاحتكار", "كل المُجدِّدات و4 زعماء أو أكثر"],
-  tycoon: ["قطب المال", "85 ألف روح"], harvester: ["الحاصد", "400 ضربة أخيرة"], all_in: ["كل شيء", "50 ألفًا في نوع عتاد واحد"], gatekeeper: ["حارس البوابة", "20 حرمانًا"],
-  field_medic: ["مسعف الميدان", "30 ألف علاج"], bulwark: ["الحصن", "70 ألف ضرر مخفَّف"], blitz: ["الخاطف", "فوز في أقل من 12 دقيقة"],
-  killing_spree: ["سلسلة قتل", "20 قتلة أو أكثر"], team_player: ["لاعب فريق", "45 قتلة ومساعدة أو أكثر"], ringleader: ["زعيم العصابة", "35 مساعدة أو أكثر"],
-  s_class: ["الفئة S", "تقييم 93.3 أو أكثر"], suppressing_fire: ["نيران كابحة", "2.1 ألف ضرر في الدقيقة"], thick_of_it: ["في قلب المعركة", "مشاركة في 80٪ أو أكثر من قتلات الفريق"],
-  shock_absorber: ["ممتص الصدمات", "60 ألف ضرر مخفَّف"], money_printer: ["آلة طباعة النقود", "1.7 ألف روح في الدقيقة"], comeback_kid: ["فتى العودة", "فوز بعد تأخر 50 ألف روح"],
-  bruiser: ["المشاكس", "90 ألف ضرر"], wrecker: ["المخرّب", "20 ألف ضرر على الأهداف"], patch_up: ["الترقيع", "5 آلاف علاج"], clean_sheet: ["شباك نظيفة", "فوز بدون موت"],
-  lane_lead: ["تقدّم المسار", "تقدّم 5 آلاف روح في المسار عند الدقيقة 10"], lane_bully: ["متنمّر المسار", "تقدّم 8 آلاف روح في المسار عند الدقيقة 10"],
-  hoarder: ["المكتنز", "كل المُجدِّدات و3 زعماء أو أكثر"], stacked: ["مكدّس", "40 ألفًا في نوع عتاد واحد"],
-  double_digits: ["رقمان", "10 قتلات أو أكثر"], helping_hand: ["يد العون", "20 مساعدة أو أكثر"], busy_night: ["ليلة مزدحمة", "30 قتلة ومساعدة أو أكثر"],
-  good_work: ["عمل جيد", "تقييم 75 أو أكثر"], top_of_team: ["الأول في الفريق", "المركز الأول في فريقك"], top_of_ledger: ["الأول في السجل", "المركز الأول من 12"],
-  triple_threat: ["تهديد ثلاثي", "3 قتلات خلال 20 ثانية"], farmer: ["المزارع", "250 ضربة أخيرة"], long_shift: ["وردية طويلة", "فوز في مباراة 50 دقيقة أو أكثر"],
-  full_squad: ["الفرقة كاملة", "فوز كمجموعة من 5"], lane_won: ["مسار محسوم", "تقدّم 3 آلاف روح في المسار عند الدقيقة 10"], careful: ["الحذِر", "فوز مع 3 موتات أو أقل"],
-  big_spender: ["المسرف", "30 ألفًا في نوع عتاد واحد"], rejuv_run: ["جولة المُجدِّد", "كل المُجدِّدات وزعيمان أو أكثر"], squad_night: ["ليلة الفرقة", "فوز مع 3 من الفرقة أو أكثر"],
-  first_blood: ["الدم الأول", "أول قتلة في المباراة"], pickpocket: ["النشّال", "سرقة مُجدِّد"]
-};
-
 const $ = (s, el = document) => el.querySelector(s);
 const view = $("#view");
 const TIERS = ["legendary", "rare", "uncommon", "common"];
@@ -277,46 +30,33 @@ const LANE_COLOR = { Yellow: "#C9A227", Blue: "#2B6FA8", Green: "#3D8B4F" };
 const LIGHT_SEALS = ["#A8A8A8", "#F2B705", "#18C8F0"];
 
 // ---------- language ----------
-let LANG = "en";
-try { LANG = localStorage.getItem("ffx-lang") === "ar" ? "ar" : "en"; } catch (e) {}
-const AR_ON = () => LANG === "ar";
+const LANG = "en";
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
-const t = (s, v = {}) => fill((AR_ON() && AR[s]) || s, v);                       // interface text
-const rules = s => { let o = s; for (const [re, rep] of AR_RULES) o = o.replace(re, rep); return o; };
-const tx = s => s == null ? s : AR_ON() ? (AR_DATA[s] ?? rules(String(s))) : s;  // words that come with the data
-const medalName = (id, en) => AR_ON() && AR_MEDAL[id] ? AR_MEDAL[id][0] : en;
-const medalHow = (id, en) => AR_ON() && AR_MEDAL[id] ? AR_MEDAL[id][1] : en;
-const boardText = key => (AR_ON() ? AR_BOARD : EN_BOARD)[key] || [key, ""];
-const arCount = (n, forms) => n === 1 ? forms[0] : n === 2 ? forms[1] : n >= 3 && n <= 10 ? `${n} ${forms[2]}` : `${n} ${forms[3]}`;
+const t = (s, v = {}) => fill(s, v);                                               // interface text
+const tx = s => s;                                                                 // words that come with the data
+const medalName = (id, en) => en;
+const medalHow = (id, en) => en;
+const boardText = key => EN_BOARD[key] || [key, ""];
 function applyLang() {
   document.documentElement.lang = LANG;
-  document.documentElement.dir = AR_ON() ? "rtl" : "ltr";
+  document.documentElement.dir = "ltr";
   document.querySelectorAll("[data-t]").forEach(el => { el.textContent = t(el.dataset.t); });
-  document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === LANG)));
   $(".tabs").setAttribute("aria-label", t("Sections"));
-  $(".lang").setAttribute("aria-label", t("Language"));
-  $("#foot-src").innerHTML = AR_ON()
-    ? `بيانات المباريات من <a href="https://deadlock-api.com" rel="noopener">deadlock-api.com</a>. التقييمات والأوسمة يحسبها هذا السجل.`
-    : `Match data from <a href="https://deadlock-api.com" rel="noopener">deadlock-api.com</a>. Ratings and medals are worked out by this ledger.`;
+  $("#foot-src").innerHTML = `Match data from <a href="https://deadlock-api.com" rel="noopener">deadlock-api.com</a>. Ratings and medals are worked out by this ledger.`;
 }
 
 // ---------- helpers ----------
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const L = s => `<bdi dir="ltr">${s}</bdi>`;              // keeps "9 / 4 / 6", "+120", "32–16" in the right order inside Arabic
+const L = s => `<bdi dir="ltr">${s}</bdi>`;              // numbers like "9 / 4 / 6" kept together
 const n = v => Number(v ?? 0).toLocaleString("en-US");
 const k = v => { v = Number(v || 0); return v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e4 ? `${(v / 1e3).toFixed(1)}k` : n(v); };
 const signed = v => `${v > 0 ? "+" : ""}${v}`;
 const thumb = (u, w, h) => u ? `https://wsrv.nl/?url=${encodeURIComponent(u)}&w=${w}${h ? `&h=${h}&fit=cover&a=top` : ""}&output=webp&q=82` : "";
-const day = t0 => new Date(t0 * 1000).toLocaleDateString(AR_ON() ? "ar-u-nu-latn" : "en-GB", { day: "numeric", month: "short", year: "numeric" });
+const day = t0 => new Date(t0 * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const ago = t0 => {
   if (!t0) return "";
   const s = Math.max(0, Date.now() / 1000 - t0);
   const m = Math.max(1, Math.round(s / 60)), h = Math.round(s / 3600), d = Math.round(s / 86400);
-  if (AR_ON()) {
-    if (s < 3600) return `قبل ${arCount(m, ["دقيقة", "دقيقتين", "دقائق", "دقيقة"])}`;
-    if (s < 86400) return `قبل ${arCount(h, ["ساعة", "ساعتين", "ساعات", "ساعة"])}`;
-    return d < 31 ? `قبل ${arCount(d, ["يوم", "يومين", "أيام", "يومًا"])}` : day(t0);
-  }
   if (s < 3600) return `${m} min ago`;
   if (s < 86400) return `${h} h ago`;
   return d < 31 ? `${d} day${d === 1 ? "" : "s"} ago` : day(t0);
@@ -415,7 +155,7 @@ function gameSlip(g, compact = false) {
 }
 const gameRow = g => gameSlip(g, true);
 
-const shortDay = t0 => new Date(t0 * 1000).toLocaleDateString(AR_ON() ? "ar-u-nu-latn" : "en-GB", { day: "numeric", month: "short" });
+const shortDay = t0 => new Date(t0 * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 const periodText = w => !w ? "" : w.start && w.end ? `${shortDay(w.start)} – ${shortDay(Math.min(w.end, Date.now() / 1000) - 1)}` : (w.period || "");
 // ---------- views ----------
 async function viewHome(soft) {
@@ -455,7 +195,7 @@ let gamesWho = "", gamesRes = "all";
 const dayKey = t0 => { const d = new Date(t0 * 1000); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
 function dayLabel(t0) {
   const today = dayKey(Date.now() / 1000), yest = dayKey(Date.now() / 1000 - 86400), k0 = dayKey(t0);
-  return k0 === today ? t("Today") : k0 === yest ? t("Yesterday") : new Date(t0 * 1000).toLocaleDateString(AR_ON() ? "ar-u-nu-latn" : "en-GB", { weekday: "long", day: "numeric", month: "long" });
+  return k0 === today ? t("Today") : k0 === yest ? t("Yesterday") : new Date(t0 * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 }
 async function viewGames(soft) {
   const intro = `<div class="head"><div><h1>${esc(t("Squad games"))}</h1><p class="lede">${esc(t("Every recent game with at least one of the five in it, newest first. Open one for its full scoreboard."))}</p></div></div>`;
@@ -481,67 +221,229 @@ async function viewGames(soft) {
 }
 
 // ---------- the match scoreboard ----------
-function soulChart(points, duration) {
-  if (!points || points.length < 2) return "";
-  const W = 1000, H = 190, mid = H / 2, T = points[points.length - 1].t || 1;
-  const max = Math.max(2000, ...points.map(p => Math.abs(p.lead)));
-  const x = t0 => (t0 / T) * W, y = v => mid - (v / max) * (mid - 12);
-  const line = points.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.lead).toFixed(1)}`).join(" ");
-  const area = `${line} L${W},${mid} L0,${mid} Z`;
-  const ticks = [];
-  for (let m = 10; m * 60 < T; m += 10) ticks.push(`<line x1="${x(m * 60)}" x2="${x(m * 60)}" y1="0" y2="${H}" stroke="#9C8763" stroke-opacity=".35" stroke-dasharray="3 5"/><text x="${x(m * 60) + 4}" y="${H - 6}" font-size="13" fill="#5E4F3B" font-family="Barlow Condensed, sans-serif">${m}:00</text>`);
-  const peak = points.reduce((a, b) => Math.abs(b.lead) > Math.abs(a.lead) ? b : a);
-  return `<div class="chart"><div class="lbl"><span style="color:${TEAM_COLOR[0]}">${esc(t("{team} ahead", { team: tx("The Hidden King") }))}</span><span>${esc(t("Soul lead over the game · biggest {x}", { x: k(Math.abs(peak.lead)) }))}</span></div>
-    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(t("Soul lead over the game · biggest {x}", { x: k(Math.abs(peak.lead)) }))}">
-      <defs><clipPath id="up"><rect x="0" y="0" width="${W}" height="${mid}"/></clipPath><clipPath id="dn"><rect x="0" y="${mid}" width="${W}" height="${mid}"/></clipPath></defs>
-      ${ticks.join("")}
-      <path d="${area}" fill="${TEAM_COLOR[0]}" fill-opacity=".28" clip-path="url(#up)"/><path d="${area}" fill="${TEAM_COLOR[1]}" fill-opacity=".28" clip-path="url(#dn)"/>
-      <line x1="0" x2="${W}" y1="${mid}" y2="${mid}" stroke="#3A2E21" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
-      <path d="${line}" fill="none" stroke="#3A2E21" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
-    </svg><div class="lbl"><span style="color:${TEAM_COLOR[1]}">${esc(t("{team} ahead", { team: tx("The Archmother") }))}</span><span>${L(esc(duration))}</span></div></div>`;
+// ---------- one match: the full report ----------
+// Banner with the kill score, a card for each squad member, the game told over time (soul lead,
+// objectives, every squad kill and death), the lobby side by side, the lanes at 10:00 and a
+// scoreboard whose rows open up into each player's own breakdown.
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const SLOT_COLOR = { weapon: "#D08A2C", vitality: "#5E9E3A", spirit: "#8C5FC8" };
+const MX_METRICS = [["dmg", "Hero damage"], ["souls", "Souls"], ["obj", "Objective damage"], ["heal", "Healing"], ["taken", "Damage taken"], ["ka", "Kills + assists"]];
+let mxMetric = "dmg";
+const mxVal = (p, key) => key === "ka" ? p.k + p.a : (p[key] || 0);
+const lobbyPlace = (m, p, key) => 1 + m.players.filter(q => mxVal(q, key) > mxVal(p, key)).length;
+const pname = p => p.squad && p.name ? p.name : p.steam || p.hero;
+function mxHeroImg(m, heroIdOrName) {
+  const p = m.players.find(q => q.hero_id === heroIdOrName || q.hero === heroIdOrName);
+  return p ? p.hero_image : null;
 }
-function teamTable(m, team, focusId) {
+function mxBanner(m, fp) {
+  const side = tm => {
+    const x = m.teams[tm], ps = m.players.filter(p => p.team === tm).sort((a, b) => (a.place ?? 99) - (b.place ?? 99));
+    return `<div class="mx-side t${tm} ${x.won ? "won" : "lost"}" style="--team:${TEAM_COLOR[tm]}">
+      <span class="mx-team">${esc(x.name)}</span>
+      <span class="mx-res">${esc(t(x.won ? "Won" : "Lost"))}</span>
+      <div class="mx-heroes">${ps.map(p => `<span class="mx-h ${p.squad ? "sq" : ""}" title="${esc(`${pname(p)} · ${p.hero}`)}">${img(thumb(p.hero_image, 96, 96), p.hero)}${p.squad ? `<i>${esc(p.name)}</i>` : ""}</span>`).join("")}</div>
+      <div class="mx-tot"><span><b>${k(x.souls)}</b> ${esc(t("souls"))}</span><span><b>${n(x.objectives)}</b> ${esc(t("objectives"))}</span></div></div>`;
+  };
+  const verdict = fp ? t(fp.won ? "Victory" : "Defeat") : t("{team} won", { team: m.teams.find(x => x.won)?.name || "" });
+  return `<section class="mx-banner ${fp ? (fp.won ? "is-win" : "is-loss") : ""}">
+    ${side(0)}
+    <div class="mx-mid">
+      <span class="mx-verdict">${esc(verdict)}</span>
+      <div class="mx-score" aria-label="${esc(t("Kills {a} to {b}", { a: m.teams[0].kills, b: m.teams[1].kills }))}"><b style="color:${TEAM_COLOR[0]}">${m.teams[0].kills}</b><i></i><b style="color:${TEAM_COLOR[1]}">${m.teams[1].kills}</b></div>
+      <span class="mx-sub">${esc(t("kills"))}</span>
+      <div class="mx-meta"><span>${esc(m.duration)}</span><span>${esc(m.mode || t("Match"))}</span>${m.start ? `<span>${esc(day(m.start))}</span>` : ""}${m.avg_rank ? `<span>${esc(t("Lobby avg {r}", { r: m.avg_rank }))}</span>` : ""}</div>
+    </div>
+    ${side(1)}
+  </section>`;
+}
+// souls by source as one stacked bar + legend
+function goldBar(p) {
+  const g = (p.gold || []).filter(x => x.gold > 0);
+  if (!g.length) return "";
+  const tot = g.reduce((s, x) => s + x.gold, 0), cols = ["#C9A227", "#B0603A", "#5E9E3A", "#2B6FA8", "#8C5FC8", "#7A6B55", "#A39684"];
+  return `<div class="gold"><div class="gold-bar">${g.map((x, i) => `<i style="width:${(100 * x.gold / tot).toFixed(2)}%;background:${cols[i % cols.length]}" title="${esc(`${x.label}: ${n(x.gold)}`)}"></i>`).join("")}</div>
+    <div class="gold-key">${g.slice(0, 5).map((x, i) => `<span><i style="background:${cols[i % cols.length]}"></i>${esc(x.label)} <b>${k(x.gold)}</b></span>`).join("")}</div></div>`;
+}
+function nwSpark(p, T, w = 220, h = 46) {
+  const pts = (p.nw || []).filter(x => x[0] <= T + 5);
+  if (pts.length < 2) return "";
+  const max = Math.max(...pts.map(x => x[1]), 1);
+  const d = pts.map((x, i) => `${i ? "L" : "M"}${(x[0] / T * w).toFixed(1)},${(h - 3 - x[1] / max * (h - 8)).toFixed(1)}`).join("");
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}L${w},${h}L0,${h}Z" fill="var(--team)" fill-opacity=".16"/><path d="${d}" fill="none" stroke="var(--team)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function itemRow(p, big) {
+  if (!p.items?.length) return "";
+  return `<div class="mx-items ${big ? "big" : ""}">${p.items.map(it => `<span class="it" style="--slot:${SLOT_COLOR[it.slot] || "#7A6B55"}" title="${esc(it.name)}${it.at ? ` · ${esc(t("bought {t}", { t: it.at }))}` : ""}">${it.image ? `<img src="${esc(it.image)}" alt="${esc(it.name)}" loading="lazy" onerror="this.remove()">` : `<b>${esc(it.name.slice(0, 2))}</b>`}${big && it.at ? `<small>${esc(it.at)}</small>` : ""}</span>`).join("")}</div>`;
+}
+function statCell(m, p, key, label, value) {
+  const place = lobbyPlace(m, p, key);
+  return `<div class="ps"><small>${esc(t(label))}</small><b>${value}</b><span class="${place <= 3 ? "top" : ""}">${esc(t("#{n} in lobby", { n: place }))}</span></div>`;
+}
+function squadCard(m, p, isFocus) {
+  const kda = ((p.k + p.a) / Math.max(1, p.d)).toFixed(2);
+  const nem = p.nemesis?.hero ? mxHeroImg(m, p.nemesis.hero) : null;
+  const kb = p.kb ? [["bullet", "Gun"], ["ability", "Ability"], ["melee", "Melee"], ["headshot", "Headshots"]].filter(([key]) => p.kb[key]).map(([key, l]) => `<span class="chip">${esc(t(l))} <b>${p.kb[key]}</b></span>`).join("") : "";
+  return `<article class="mx-card ${p.won ? "won" : "lost"} ${isFocus ? "me" : ""}" style="--team:${TEAM_COLOR[p.team]}">
+    <div class="mx-art">${img(thumb(p.hero_image, 300, 400), p.hero)}<span class="mx-place">${esc(t("#{n} of {all}", { n: p.place ?? "–", all: m.players.length }))}</span>${p.mvp ? `<span class="mx-mvp">MVP</span>` : p.mvp_rank && p.mvp_rank <= 3 ? `<span class="mx-mvp key">${esc(t("Key player"))}</span>` : ""}</div>
+    <div class="mx-body">
+      <div class="mx-top"><div><a class="mx-name" href="/p/${slug(p.name)}">${esc(p.name)}</a><span class="mx-hero">${esc(p.hero)}${p.lane_name ? ` · ${esc(t("{lane} lane", { lane: p.lane_name }))}` : ""}${p.level ? ` · ${esc(t("level {n}", { n: p.level }))}` : ""}</span></div>
+        <span class="mx-grade">${seal(p.grade, p.grade_color)}<b>${p.rating != null ? Number(p.rating).toFixed(1) : "—"}</b><small>${esc(t("rating"))}</small></span></div>
+      <div class="mx-kda"><b>${p.k}</b><i>/</i><b class="d">${p.d}</b><i>/</i><b>${p.a}</b><span>${esc(t("KDA {x}", { x: kda }))}</span></div>
+      <div class="ps-grid">
+        ${statCell(m, p, "souls", "Souls", k(p.souls))}
+        ${statCell(m, p, "dmg", "Hero damage", k(p.dmg))}
+        ${statCell(m, p, "obj", "Objective damage", k(p.obj))}
+        ${statCell(m, p, "heal", "Healing", k(p.heal))}
+        ${statCell(m, p, "taken", "Damage taken", k(p.taken))}
+        <div class="ps"><small>${esc(t("Accuracy"))}</small><b>${p.acc != null ? `${Math.round(p.acc)}%` : "—"}</b><span>${esc(t("{n} last hits", { n: n(p.lh) }))}</span></div>
+      </div>
+      <div class="mx-row"><h4>${esc(t("Souls over the game"))}</h4>${nwSpark(p, m.secs || 1, 260, 44)}</div>
+      ${p.gold?.length ? `<div class="mx-row"><h4>${esc(t("Where the souls came from"))}</h4>${goldBar(p)}</div>` : ""}
+      <div class="mx-chips">${kb}${nem ? `<span class="chip nem">${img(thumb(nem, 40, 40), p.nemesis.hero)}${esc(t("Died to {hero} ×{n}", { hero: p.nemesis.hero, n: p.nemesis.count }))}</span>` : ""}
+        ${p.badges.map(b => `<span class="chip medal-chip" style="--tc:${TIER_COLOR[b.tier]}">${medalArt(b.tier, "have")}${esc(medalName(b.id, b.name))}</span>`).join("")}</div>
+      ${itemRow(p, true)}
+    </div>
+  </article>`;
+}
+// the soul lead with objectives on top and every squad kill and death underneath, on one time axis
+function mxStory(m) {
+  const T = m.secs || (m.soul_lead.at(-1)?.t) || 1;
+  const pts = m.soul_lead || [];
+  const max = Math.max(2000, ...pts.map(p => Math.abs(p.lead)));
+  const W = 1000, H = 200, mid = H / 2, x = s => s / T * W, y = v => mid - v / max * (mid - 10);
+  const line = pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.lead).toFixed(1)}`).join("");
+  const ticks = []; for (let s = 300; s < T; s += 300) ticks.push(s);
+  const pct = s => `${Math.max(0, Math.min(100, s / T * 100)).toFixed(2)}%`;
+  const squad = m.players.filter(p => p.squad).sort((a, b) => a.team - b.team || (a.place ?? 99) - (b.place ?? 99));
+  const ev = (m.events || []).map(e => `<span class="mx-ev ${e.kind}" style="left:${pct(e.t)};--team:${TEAM_COLOR[e.team]}" title="${esc(t(e.kind === "midboss" ? "Mid-Boss to {team} · {t}" : "Soul Urn to {team} · {t}", { team: m.teams[e.team]?.name || "", t: `${mmss(e.from)}–${mmss(e.t)}` }))}">${e.kind === "midboss" ? "◆" : "●"}</span>`).join("");
+  return `<div class="mx-story" data-T="${T}">
+    <div class="mx-chart">
+      <div class="mx-ylab top" style="color:${TEAM_COLOR[0]}">${esc(t("{team} ahead", { team: m.teams[0].name }))}</div>
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="${esc(t("Soul lead over the game"))}">
+        <defs><clipPath id="mx-up"><rect width="${W}" height="${mid}"/></clipPath><clipPath id="mx-dn"><rect y="${mid}" width="${W}" height="${mid}"/></clipPath></defs>
+        ${ticks.map(s => `<line x1="${x(s)}" x2="${x(s)}" y1="0" y2="${H}" class="tick"/>`).join("")}
+        ${line ? `<path d="${line}L${W},${mid}L0,${mid}Z" fill="${TEAM_COLOR[0]}" fill-opacity=".3" clip-path="url(#mx-up)"/><path d="${line}L${W},${mid}L0,${mid}Z" fill="${TEAM_COLOR[1]}" fill-opacity=".3" clip-path="url(#mx-dn)"/>` : ""}
+        <line x1="0" x2="${W}" y1="${mid}" y2="${mid}" class="mid"/>
+        ${line ? `<path d="${line}" class="lead"/>` : ""}
+      </svg>
+      <div class="mx-ylab bot" style="color:${TEAM_COLOR[1]}">${esc(t("{team} ahead", { team: m.teams[1].name }))}</div>
+      <div class="mx-events">${ev}</div>
+      <div class="mx-cursor" hidden><i></i><span></span></div>
+    </div>
+    <div class="mx-axis">${ticks.map(s => `<span style="left:${pct(s)}">${mmss(s)}</span>`).join("")}<span class="end" style="left:100%">${esc(m.duration)}</span></div>
+    ${squad.length ? `<div class="mx-tracks">${squad.map(p => `<div class="mx-track" style="--team:${TEAM_COLOR[p.team]}">
+        <span class="who">${img(thumb(p.hero_image, 56, 56), p.hero)}<b>${esc(p.name)}</b></span>
+        <span class="lane">${ticks.map(s => `<i class="grid" style="left:${pct(s)}"></i>`).join("")}
+          ${(p.kills_at || []).map(([s, h]) => `<span class="mk kill" style="left:${pct(s)}" title="${esc(t("{t} · killed {hero}", { t: mmss(s), hero: m.players.find(q => q.hero_id === h)?.hero || "" }))}"></span>`).join("")}
+          ${(p.deaths_at || []).map(([s, h]) => `<span class="mk death" style="left:${pct(s)}" title="${esc(t("{t} · died to {hero}", { t: mmss(s), hero: m.players.find(q => q.hero_id === h)?.hero || "" }))}"></span>`).join("")}</span>
+        <span class="tally">${L(`${p.kills_at?.length ?? p.k}<i>▲</i> ${p.deaths_at?.length ?? p.d}<i>✕</i>`)}</span></div>`).join("")}
+      <div class="mx-legend"><span><i class="mk kill"></i>${esc(t("kill"))}</span><span><i class="mk death"></i>${esc(t("death"))}</span><span><b>◆</b> ${esc(t("Mid-Boss"))}</span><span><b>●</b> ${esc(t("Soul Urn"))}</span></div></div>` : ""}
+  </div>`;
+}
+function mxCompare(m) {
+  const rows = m.players.slice().sort((a, b) => mxVal(b, mxMetric) - mxVal(a, mxMetric));
+  const max = Math.max(1, ...rows.map(p => mxVal(p, mxMetric)));
+  return `<div class="filters mx-metrics" role="group" aria-label="${esc(t("Compare by"))}">${MX_METRICS.map(([key, l]) => `<button type="button" data-metric="${key}" aria-pressed="${key === mxMetric}">${esc(t(l))}</button>`).join("")}</div>
+    <div class="mx-bars">${rows.map(p => `<div class="mx-bar ${p.squad ? "sq" : ""}" style="--team:${TEAM_COLOR[p.team]}">
+      <span class="who">${img(thumb(p.hero_image, 56, 56), p.hero)}<span><b>${esc(pname(p))}</b><small>${esc(p.hero)}</small></span></span>
+      <span class="track"><i style="width:${(100 * mxVal(p, mxMetric) / max).toFixed(1)}%"></i></span>
+      <b class="val">${mxMetric === "ka" ? mxVal(p, mxMetric) : k(mxVal(p, mxMetric))}</b></div>`).join("")}</div>`;
+}
+function mxLanes(m) {
+  if (!m.lanes?.length) return "";
+  return `<div class="mx-lanes">${m.lanes.map(l => {
+    const sides = [0, 1].map(tm => l.sides?.find(s => s.team === tm) || { team: tm, souls: 0, heroes: [] });
+    const tot = Math.max(1, sides[0].souls + sides[1].souls);
+    return `<div class="mx-lane" style="--lane:${LANE_COLOR[l.lane] || "#9C8763"}">
+      <h4>${esc(t("{lane} lane", { lane: l.lane }))}<span>${esc(l.draw ? t("Even") : t("{team} +{x}", { team: m.teams[l.team]?.name || "", x: k(l.margin) }))}</span></h4>
+      <div class="ln-sides">${sides.map(s => `<div class="ln-side" style="--team:${TEAM_COLOR[s.team]}">
+        <div class="ln-heroes">${s.heroes.map(h => { const p = m.players.find(q => q.hero_id === h.hero_id && q.team === s.team); return p ? `<span class="${p.squad ? "sq" : ""}" title="${esc(pname(p))}">${img(thumb(p.hero_image, 64, 64), p.hero)}</span>` : ""; }).join("")}</div>
+        <b>${k(s.souls)}</b><small>${esc(t("souls at 10:00"))}</small></div>`).join("")}</div>
+      <div class="ln-tug"><i style="width:${(100 * sides[0].souls / tot).toFixed(1)}%;background:${TEAM_COLOR[0]}"></i><i style="background:${TEAM_COLOR[1]}"></i></div>
+    </div>`;
+  }).join("")}</div>`;
+}
+function mxDetail(m, p) {
+  const T = m.secs || 1;
+  return `<div class="mx-detail" style="--team:${TEAM_COLOR[p.team]}">
+    <div class="ps-grid">
+      ${statCell(m, p, "souls", "Souls", k(p.souls))}${statCell(m, p, "dmg", "Hero damage", k(p.dmg))}${statCell(m, p, "obj", "Objective damage", k(p.obj))}
+      ${statCell(m, p, "heal", "Healing", k(p.heal))}${statCell(m, p, "taken", "Damage taken", k(p.taken))}
+      <div class="ps"><small>${esc(t("Accuracy"))}</small><b>${p.acc != null ? `${Math.round(p.acc)}%` : "—"}</b><span>${p.rank_name ? esc(t("Rank now: {r}", { r: p.rank_name })) : ""}</span></div>
+    </div>
+    <div class="mx-detail-2">
+      <div><h4>${esc(t("Souls over the game"))}</h4>${nwSpark(p, T, 300, 50) || `<span class="muted">—</span>`}</div>
+      <div><h4>${esc(t("Where the souls came from"))}</h4>${goldBar(p) || `<span class="muted">—</span>`}</div>
+    </div>
+    ${p.items?.length ? `<h4>${esc(t("Build, in the order it was bought"))}</h4>${itemRow({ items: p.items.slice().sort((a, b) => String(a.at || "99").padStart(5, "0").localeCompare(String(b.at || "99").padStart(5, "0"))) }, true)}` : ""}
+  </div>`;
+}
+function mxTable(m, team, focusId) {
   const rows = m.players.filter(p => p.team === team).sort((a, b) => (a.place ?? 99) - (b.place ?? 99));
   const side = m.teams[team];
-  return `<div class="team-h"><h3 style="color:${TEAM_COLOR[team]}">${esc(tx(side.name))}</h3><span class="res ${side.won ? "win" : "loss"}">${esc(t(side.won ? "Won" : "Lost"))}</span></div>
-  <div class="scroll-x"><table class="sb"><thead><tr><th title="${esc(t("Place out of 12 by rating"))}">#</th><th>${esc(t("Player"))}</th><th>K / D / A</th><th class="hide-s">${esc(t("Souls"))}</th><th class="hide-s">${esc(t("Damage"))}</th><th class="hide-s">${esc(t("Objectives"))}</th><th class="hide-s">${esc(t("Healing"))}</th><th class="hide-s">${esc(t("Last hits"))}</th><th>${esc(t("Rating"))}</th><th class="hide-s">${esc(t("Build"))}</th></tr></thead><tbody>
-  ${rows.map(p => `<tr class="${p.squad ? "squad" : ""} ${p.id === focusId ? "me" : ""}" style="--lane:${LANE_COLOR[p.lane_name] || "#9C8763"}">
-    <td>${p.place ?? ""}</td>
-    <td><div class="who">${img(thumb(p.hero_image, 80, 80), p.hero)}<div><b>${p.squad && p.name ? `<a href="/p/${slug(p.name)}" style="text-decoration:none">${esc(p.name)}</a>` : esc(p.hero)}${p.mvp ? `<span class="tag" title="${esc(t("Valve's MVP for this match"))}">MVP</span>` : p.mvp_rank ? `<span class="tag" style="background:var(--paper-lo)" title="${esc(t("Valve's key player"))}">KEY</span>` : ""}</b>
-      <span>${p.squad && p.name ? `${esc(p.hero)} · ` : ""}${p.lane_name ? esc(t("{lane} lane", { lane: tx(p.lane_name) })) : ""}${p.level ? ` · ${esc(t("level {n}", { n: p.level }))}` : ""}</span></div></div></td>
-    <td>${L(`${p.k} / ${p.d} / ${p.a}`)}</td>
-    <td class="hide-s">${k(p.souls)}</td>
-    <td class="hide-s">${k(p.dmg)}</td>
+  const maxD = Math.max(1, ...m.players.map(p => p.dmg)), maxS = Math.max(1, ...m.players.map(p => p.souls));
+  return `<div class="mx-th" style="--team:${TEAM_COLOR[team]}"><h3>${esc(side.name)}</h3><span class="res ${side.won ? "win" : "loss"}">${esc(t(side.won ? "Won" : "Lost"))}</span></div>
+  <div class="scroll-x"><table class="mx-sb" style="--team:${TEAM_COLOR[team]}"><thead><tr><th>#</th><th>${esc(t("Player"))}</th><th>K / D / A</th><th>${esc(t("Souls"))}</th><th>${esc(t("Damage"))}</th><th class="hide-s">${esc(t("Obj."))}</th><th class="hide-s">${esc(t("Heal"))}</th><th>${esc(t("Rating"))}</th><th class="hide-s">${esc(t("Build"))}</th><th aria-hidden="true"></th></tr></thead><tbody>
+  ${rows.map(p => `<tr class="mx-r ${p.squad ? "squad" : ""} ${p.id === focusId ? "me" : ""}" data-pid="${esc(p.id + ":" + p.slot)}" tabindex="0" aria-expanded="false" style="--lane:${LANE_COLOR[p.lane_name] || "#9C8763"}">
+    <td class="pl">${p.place ?? ""}</td>
+    <td><div class="who">${img(thumb(p.hero_image, 80, 80), p.hero)}<div><b>${p.squad && p.name ? `<a href="/p/${slug(p.name)}">${esc(p.name)}</a>` : esc(pname(p))}${p.mvp ? `<span class="tag">MVP</span>` : p.mvp_rank && p.mvp_rank <= 3 ? `<span class="tag key">${esc(t("Key"))}</span>` : ""}</b>
+      <span>${esc(p.hero)}${p.rank_name ? ` · ${esc(p.rank_name)}` : ""}</span></div></div></td>
+    <td class="kda">${L(`${p.k}<i>/</i><span class="d">${p.d}</span><i>/</i>${p.a}`)}</td>
+    <td class="bar"><span style="--w:${(100 * p.souls / maxS).toFixed(1)}%">${k(p.souls)}</span></td>
+    <td class="bar"><span style="--w:${(100 * p.dmg / maxD).toFixed(1)}%">${k(p.dmg)}</span></td>
     <td class="hide-s">${k(p.obj)}</td>
     <td class="hide-s">${k(p.heal)}</td>
-    <td class="hide-s">${L(`${n(p.lh)}<span class="muted"> / ${n(p.denies)}</span>`)}</td>
     <td>${p.rating != null ? `<span class="rt">${seal(p.grade, p.grade_color)}${Number(p.rating).toFixed(1)}</span>` : "—"}</td>
-    <td class="hide-s"><div class="build">${p.items.slice(0, 12).map(it => it.image ? `<img class="${esc(it.slot)}" src="${esc(it.image)}" alt="${esc(it.name)}" title="${esc(it.name)}${it.at ? ` · ${esc(t("bought {t}", { t: it.at }))}` : ""}" loading="lazy" onerror="this.style.visibility='hidden'">` : "").join("")}</div></td>
+    <td class="hide-s">${itemRow({ items: (p.items || []).slice(0, 12) }, false)}</td>
+    <td class="chev" aria-hidden="true">▾</td>
   </tr>`).join("")}</tbody></table></div>`;
 }
 async function viewMatch(soft, id, who) {
-  if (!soft) view.innerHTML = `<a class="back" href="${who ? `/p/${slug(who)}` : "/games"}">${esc(t("Back"))}</a><h1>${esc(t("Scoreboard"))}</h1><div style="height:18px"></div>${skeleton(12, 48)}`;
+  if (!soft) view.innerHTML = `<a class="back" href="${who ? `/p/${slug(who)}` : "/games"}">${esc(t("Back"))}</a><div style="height:14px"></div>${skeleton(3, 150)}`;
   const [, m] = await Promise.all([siteData(), api(`type=match_data&match_id=${encodeURIComponent(id)}`, 600000)]);
   const fp = who ? m.players.find(p => p.squad && p.name && p.name.toLowerCase() === String(who).toLowerCase()) : null;
-  const winner = m.teams.find(x => x.won);
-  const squadHere = m.players.filter(p => p.squad);
+  const squad = m.players.filter(p => p.squad).sort((a, b) => (b === fp) - (a === fp) || (a.place ?? 99) - (b.place ?? 99));
   const order = fp ? [fp.team, 1 - fp.team] : [0, 1];
-  view.innerHTML = `<a class="back" href="${fp ? `/p/${slug(fp.name)}` : "/games"}">${esc(fp ? t("Back to {name}'s history", { name: fp.name }) : t("Back to squad games"))}</a>
-    <div class="head"><div><h1>${esc(winner ? t("{team} won", { team: tx(winner.name) }) : t("Match"))}</h1>
-      <p class="lede num">${L(esc(m.duration))} · ${esc(tx(m.mode) || t("Match"))}${m.start ? ` · ${esc(day(m.start))}${Date.now() / 1000 - m.start < 31 * 86400 ? `${AR_ON() ? "، " : ", "}${esc(ago(m.start))}` : ""}` : ""} · ${esc(t("match {id}", { id: m.match_id }))}</p></div>
+  view.innerHTML = `<div class="mx-topbar"><a class="back" href="${fp ? `/p/${slug(fp.name)}` : "/games"}">${esc(fp ? t("Back to {name}'s history", { name: fp.name }) : t("Back to squad games"))}</a>
       ${m.image ? `<button class="btn" type="button" data-pic="${esc((fp && m.images?.[fp.id]) || m.image)}" data-cap="${esc(t("Match {id} for Discord", { id: m.match_id }))}">${esc(t("Discord picture"))}</button>` : ""}</div>
-    ${fp ? `<div class="focus">${img(thumb(fp.hero_image, 108, 108), fp.hero)}<div><b>${esc(fp.name)} · ${esc(t(fp.won ? "Win" : "Loss"))}</b><br><span>${esc(fp.hero)} · ${L(`${fp.k}/${fp.d}/${fp.a}`)} · ${esc(t("{n} souls", { n: k(fp.souls) }))} · ${esc(t("#{p} of 12", { p: fp.place ?? "—" }))}</span></div>
-      <span class="score">${seal(fp.grade, fp.grade_color)}${fp.rating != null ? Number(fp.rating).toFixed(1) : ""}</span></div>` : ""}
-    <div class="sides">${m.teams.map(x => `<div class="side" style="--team:${TEAM_COLOR[x.team]}"><h3><span>${esc(tx(x.name))}</span><span class="res ${x.won ? "win" : "loss"}">${esc(t(x.won ? "Won" : "Lost"))}</span></h3>
-      <div class="row"><div><small>${esc(t("Kills"))}</small>${n(x.kills)}</div><div><small>${esc(t("Souls"))}</small>${k(x.souls)}</div><div><small>${esc(t("Objectives taken"))}</small>${n(x.objectives)}</div></div></div>`).join("")}</div>
-    ${soulChart(m.soul_lead, m.duration)}
-    ${order.map(x => teamTable(m, x, fp?.id)).join("")}
-    <p class="muted num" style="margin:8px 0 0">${esc(t("Rating compares each player to this lobby (0–100). The coloured edge on each row is their lane. Gold rows are the squad."))}</p>
-    <div class="extra">
-      ${m.lanes.length ? `<div class="box"><h3>${esc(t("Lanes at 10:00"))}</h3>${m.lanes.map(l => `<div><span class="dot" style="background:${LANE_COLOR[l.lane] || "#9C8763"}"></span> ${esc(l.draw ? t("{lane}: even", { lane: tx(l.lane) }) : t("{lane}: {team} by {x} souls", { lane: tx(l.lane), team: tx(m.teams[l.team]?.name || ""), x: k(l.margin) }))}</div>`).join("")}</div>` : ""}
-      ${m.notes.length ? `<div class="box"><h3>${esc(t("Objectives"))}</h3>${m.notes.map(x => `<div>${esc(tx(x))}</div>`).join("")}</div>` : ""}
-      ${squadHere.some(p => p.badges.length) ? `<div class="box"><h3>${esc(t("Medals earned"))}</h3>${squadHere.filter(p => p.badges.length).map(p => `<div><b>${esc(p.name)}:</b> ${p.badges.map(b => `<span class="chip" style="margin:2px 0"><span class="dot" style="background:${TIER_COLOR[b.tier] || "#999"}"></span>${esc(medalName(b.id, b.name))}</span>`).join(" ")}</div>`).join("")}</div>` : ""}
-    </div>`;
+    ${mxBanner(m, fp)}
+    ${squad.length ? `<h2 class="mx-h2">${esc(t(squad.length === 1 ? "The squad member in this game" : "The squad in this game"))}</h2><div class="mx-cards">${squad.map(p => squadCard(m, p, p === fp)).join("")}</div>` : ""}
+    <h2 class="mx-h2">${esc(t("How the game went"))}</h2>${mxStory(m)}
+    <h2 class="mx-h2">${esc(t("The lobby side by side"))}</h2><div id="mx-compare">${mxCompare(m)}</div>
+    ${m.lanes?.length ? `<h2 class="mx-h2">${esc(t("Lanes at 10:00"))}</h2>${mxLanes(m)}` : ""}
+    <h2 class="mx-h2">${esc(t("Scoreboard"))}</h2>
+    <p class="muted mx-note">${esc(t("Click any player for their full breakdown. Rating compares each player to this lobby (0–100); the coloured edge is their lane."))}</p>
+    ${order.map(x => mxTable(m, x, fp?.id)).join("")}
+    <p class="muted mx-note">${esc(t("Match {id}", { id: m.match_id }))}${m.notes?.length ? ` · ${m.notes.map(esc).join(" · ")}` : ""}</p>`;
+  // lobby comparison: switch the metric in place
+  const cmp = $("#mx-compare");
+  cmp.addEventListener("click", e => { const b = e.target.closest("[data-metric]"); if (!b) return; mxMetric = b.dataset.metric; cmp.innerHTML = mxCompare(m); });
+  // scoreboard rows open into the player's breakdown
+  const toggle = tr => {
+    const open = tr.getAttribute("aria-expanded") === "true", nx = tr.nextElementSibling;
+    if (open) { nx?.classList.contains("mx-xrow") && nx.remove(); tr.setAttribute("aria-expanded", "false"); return; }
+    const [pid, slot] = tr.dataset.pid.split(":"), p = m.players.find(q => q.id === pid && String(q.slot) === slot);
+    tr.insertAdjacentHTML("afterend", `<tr class="mx-xrow"><td colspan="10">${mxDetail(m, p)}</td></tr>`);
+    tr.setAttribute("aria-expanded", "true");
+  };
+  view.querySelectorAll(".mx-r").forEach(tr => {
+    tr.addEventListener("click", e => { if (!e.target.closest("a")) toggle(tr); });
+    tr.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(tr); } });
+  });
+  // the chart reads out the soul lead under the pointer
+  const chart = $(".mx-chart"), cur = $(".mx-cursor"), pts = m.soul_lead || [], T = m.secs || pts.at(-1)?.t || 1;
+  if (chart && pts.length > 1) {
+    chart.addEventListener("pointermove", e => {
+      const r = chart.getBoundingClientRect(), f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), s = f * T;
+      const p = pts.reduce((a, b) => Math.abs(b.t - s) < Math.abs(a.t - s) ? b : a);
+      cur.hidden = false; cur.style.left = `${(p.t / T * 100).toFixed(2)}%`;
+      const lead = p.lead, tm = lead >= 0 ? 0 : 1;
+      cur.lastElementChild.innerHTML = `${esc(mmss(p.t))} · ${lead === 0 ? esc(t("even")) : `<b style="color:${TEAM_COLOR[tm]}">${esc(m.teams[tm].name)}</b> +${esc(k(Math.abs(lead)))}`}`;
+      cur.classList.toggle("flip", f > .7);
+    });
+    chart.addEventListener("pointerleave", () => { cur.hidden = true; });
+  }
 }
 
 // ---------- player file ----------
@@ -631,44 +533,26 @@ async function tabHistory(box, p, page) {
 
 // medals: one tier at a time, so the page stays short
 // ---------- medals, drawn: a striped tier ribbon and a struck metal disc ----------
-const METAL = { legendary: "gold", rare: "silver", uncommon: "bronze", common: "pewter" };
+// Medals: flat and simple. A short ribbon in the tier colour and a plain metal disc with one ring.
+const METAL = { legendary: ["#E2B33E", "#7C5410"], rare: ["#CBD3DC", "#56616E"], uncommon: ["#CB8650", "#6A3815"], common: ["#BDB5A6", "#57503F"] };
+const RIBBON = { legendary: "#B07F16", rare: "#C7352B", uncommon: "#2F6FB5", common: "#2E8B57" };
 const EMBLEM = {
-  legendary: "M30 51.5l3.1 6.4 7 .9-5.1 4.9 1.3 6.9-6.3-3.4-6.3 3.4 1.3-6.9-5.1-4.9 7-.9z",
-  rare: "M30 50.5l8.5 11.5-8.5 11.5-8.5-11.5z",
-  uncommon: "M21 58l9 7 9-7v5.5l-9 7-9-7z",
-  common: "M30 55.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z"
+  legendary: "M30 50l3.3 6.7 7.4 1.1-5.4 5.2 1.3 7.3-6.6-3.5-6.6 3.5 1.3-7.3-5.4-5.2 7.4-1.1z",
+  rare: "M30 50l9 11-9 11-9-11z",
+  uncommon: "M21 56l9 7 9-7v6l-9 7-9-7z",
+  common: "M30 54a7 7 0 1 1 0 14 7 7 0 0 1 0-14z"
 };
-// The shared gradients live once in <body> (outside #view, which is replaced on every page change).
-function medalDefs() {
-  if (document.getElementById("medal-defs")) return "";
-  const metal = (id, a, b, c, d) => `<radialGradient id="mt-${id}" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="${a}"/><stop offset=".45" stop-color="${b}"/><stop offset=".8" stop-color="${c}"/><stop offset="1" stop-color="${d}"/></radialGradient>`;
-  const stripes = (id, list) => `<linearGradient id="rb-${id}" x1="0" x2="1">${list.flatMap(([c, a, b]) => [`<stop offset="${a}" stop-color="${c}"/>`, `<stop offset="${b}" stop-color="${c}"/>`]).join("")}</linearGradient>`;
-  document.body.insertAdjacentHTML("beforeend", `<svg id="medal-defs" width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-    ${metal("gold", "#FFF3C4", "#E2B544", "#A8741C", "#5E3A0C")}${metal("silver", "#FFFFFF", "#C9D1DA", "#7F8A97", "#3C4550")}
-    ${metal("bronze", "#FBE0C2", "#C98549", "#8A4E22", "#4A2A10")}${metal("pewter", "#F1ECE2", "#B3AB9C", "#7A7264", "#3F3A33")}
-    ${stripes("legendary", [["#7A4E10", 0, .1], ["#D4A62A", .1, .32], ["#1C140D", .32, .4], ["#F2D27A", .4, .6], ["#1C140D", .6, .68], ["#D4A62A", .68, .9], ["#7A4E10", .9, 1]])}
-    ${stripes("rare", [["#8E2119", 0, .12], ["#C7352B", .12, .38], ["#F4ECDA", .38, .46], ["#C7352B", .46, .54], ["#F4ECDA", .54, .62], ["#C7352B", .62, .88], ["#8E2119", .88, 1]])}
-    ${stripes("uncommon", [["#1E4C80", 0, .12], ["#2F6FB5", .12, .42], ["#F4ECDA", .42, .58], ["#2F6FB5", .58, .88], ["#1E4C80", .88, 1]])}
-    ${stripes("common", [["#C9A227", 0, .14], ["#2E8B57", .14, .86], ["#C9A227", .86, 1]])}
-  </defs></svg>`);
-  return "";
-}
-// state: "have" | "missing"; label: small engraved text on the disc (e.g. "3/5", "×4"), or the tier emblem
+const medalDefs = () => "";
 function medalArt(tier, state, label = "") {
-  const m = METAL[tier] || "pewter";
+  const [face, ink] = METAL[tier] || METAL.common;
   if (state === "missing") return `<svg class="medal-art blind" viewBox="0 0 60 88" aria-hidden="true">
-    <path d="M14 1h32v30L30 41 14 31z" class="b-r"/><circle cx="30" cy="62" r="21" class="b-d"/><circle cx="30" cy="62" r="15.5" class="b-i"/>
-    <text x="30" y="68" text-anchor="middle" class="b-q">?</text></svg>`;
+    <path d="M19 3h22v27l-11 8-11-8z" class="b-r"/><circle cx="30" cy="61" r="21" class="b-d"/><text x="30" y="68" text-anchor="middle" class="b-q">?</text></svg>`;
   return `<svg class="medal-art" viewBox="0 0 60 88" aria-hidden="true">
-    <path d="M14 1h32v30L30 41 14 31z" fill="url(#rb-${tier})"/><path d="M14 1h32v30L30 41 14 31z" fill="none" stroke="rgba(28,20,13,.45)" stroke-width="1"/>
-    <path d="M14 1h32v3H14z" fill="rgba(255,255,255,.25)"/>
-    <circle cx="30" cy="42" r="3.2" fill="none" stroke="url(#mt-${m})" stroke-width="2.2"/>
-    <circle cx="30" cy="63" r="21" fill="rgba(28,20,13,.28)"/>
-    <circle cx="30" cy="62" r="21" fill="url(#mt-${m})"/>
-    <circle cx="30" cy="62" r="17.5" fill="none" stroke="rgba(28,20,13,.35)" stroke-width="1"/>
-    <circle cx="30" cy="62" r="16.5" fill="none" stroke="rgba(255,255,255,.45)" stroke-width=".8"/>
-    ${label ? `<text x="30" y="67" text-anchor="middle" class="m-lbl ${m}">${esc(label)}</text>` : `<path d="${EMBLEM[tier]}" fill="rgba(28,20,13,.32)" transform="translate(.6 .8)"/><path d="${EMBLEM[tier]}" class="m-emb ${m}"/>`}
-    <path d="M14 55a17 17 0 0 1 14-13" fill="none" stroke="rgba(255,255,255,.7)" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+    <path d="M19 3h22v27l-11 8-11-8z" fill="${RIBBON[tier] || "#7A6B55"}"/>
+    <path d="M30 3v35" stroke="rgba(255,255,255,.35)" stroke-width="3"/>
+    <circle cx="30" cy="61" r="21" fill="${face}"/>
+    <circle cx="30" cy="61" r="16.5" fill="none" stroke="${ink}" stroke-opacity=".55" stroke-width="2"/>
+    ${label ? `<text x="30" y="66.5" text-anchor="middle" class="m-lbl" fill="${ink}">${esc(label)}</text>` : `<path d="${EMBLEM[tier]}" fill="${ink}" transform="translate(0 -1)"/>`}</svg>`;
 }
 // a player's collection as a ribbon rack: one striped bar per tier, as wide as the medals held
 function ribbonRack(counts, total) {
@@ -685,7 +569,7 @@ function holderRow(b, squad) {
     return `<a class="hchip" href="/p/${slug(nm)}/medals/${b.tier}" title="${esc(t("{name}: earned {n}×", { name: nm, n: x.times }))}">${img(thumb(photoOf(nm), 60, 60), nm)}<span>${esc(nm)}</span>${x.times > 1 ? `<i>${L("×" + x.times)}</i>` : ""}</a>`; }).join("")}</div>`;
 }
 // the medal hangs from the card's top edge; claimed ones tilt and catch the light under the mouse
-const hang = (tier, state, label) => `<span class="hang ${state}">${medalArt(tier, state, label)}<span class="shine" aria-hidden="true"></span></span>`;
+const hang = (tier, state, label) => `<span class="hang ${state}">${medalArt(tier, state, label)}</span>`;
 // The top of a medal card. Claimed: the medal on velvet under a spotlight (it turns toward the mouse).
 // Not claimed: a ring that fills with how close the best attempt is, with that player's face inside.
 function medalCase(tier, have, label, ring) {
@@ -852,7 +736,7 @@ async function viewWeekly(soft, which = "last") {
     return;
   }
   const climber = A("climber"), hot = A("hot");
-  // deck: HTML - names escaped, numbers kept left-to-right for the Arabic edition
+  // deck: HTML - names escaped
   const deck = [pw ? t("{name} averaged {avg} over {n} games ({rec}).", { name: esc(pw.nickname), avg: L(`${pw.avg_rating}%`), n: pw.games, rec: L(`${pw.wins}–${pw.games - pw.wins}`) }) : "",
     climber && climber.who[0] !== pw?.nickname ? t("{name} climbed {rp} rank points.", { name: esc(tx(climber.name)), rp: L(esc(climber.big)) }) : "",
     t("The squad logged {n} games and {h} hours, {k} kills in all.", { n: s.games, h: (s.secs / 3600).toFixed(1), k: n(s.kills) })].filter(Boolean).join(" ");
@@ -1335,16 +1219,6 @@ async function route(restoreY) {
 document.addEventListener("click", e => {
   const pic = e.target.closest("[data-pic]");
   if (pic) { e.preventDefault(); openPicture(pic.dataset.pic, pic.dataset.cap, pic.dataset.full); return; }
-  const lang = e.target.closest("[data-lang]");
-  if (lang) {
-    if (lang.dataset.lang === LANG) return;
-    LANG = lang.dataset.lang;
-    try { localStorage.setItem("ffx-lang", LANG); } catch (err) {}
-    applyLang(); setStatus(site);
-    lastSection = sectionOf(location.pathname.split("/").filter(Boolean)); // redraw in place, same scroll
-    route();
-    return;
-  }
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const a = e.target.closest("a[href]");
   const row = !a && e.target.closest("tr[data-href]");

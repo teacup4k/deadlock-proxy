@@ -16,50 +16,60 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://wsrv.nl" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Limelight&family=Playfair+Display+SC:wght@900&family=Josefin+Sans:wght@600&family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=Reem+Kufi:wght@400..700&family=Cairo:wght@400;500;600;700&family=UnifrakturMaguntia&family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
-<script>
-  // pick the language before anything is drawn, so an Arabic visitor never sees the page flip
-  (function () { var l = "en"; try { l = localStorage.getItem("ffx-lang") || "en"; } catch (e) {}
-    if (l === "ar") { document.documentElement.lang = "ar"; document.documentElement.dir = "rtl"; } })();
-</script>
+<link href="https://fonts.googleapis.com/css2?family=Limelight&family=Playfair+Display+SC:wght@900&family=Josefin+Sans:wght@600&family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=UnifrakturMaguntia&family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<script>try { localStorage.removeItem("ffx-lang"); } catch (e) {}</script>
 <style>/*@STYLE@*/</style>
 </head>
 <body>
 <div class="wrap">
   <header class="mast">
     <a class="brand" href="/" aria-label="Fairfax Industries">
-    <svg class="wordmark" viewBox="0 0 540 118" role="img" aria-labelledby="wm-t"><title id="wm-t">Fairfax Industries</title>
+    <svg class="wordmark" viewBox="0 0 560 172" role="img" aria-labelledby="wm-t"><title id="wm-t">Fairfax Industries · Every soul accounted for</title>
       <defs>
-        <linearGradient id="wm-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBEBB8"/><stop offset=".4" stop-color="#DDB766"/><stop offset=".52" stop-color="#9C7430"/><stop offset=".62" stop-color="#C39848"/><stop offset="1" stop-color="#E8C97E"/></linearGradient>
         <radialGradient id="wm-orb" cx=".38" cy=".34" r=".7"><stop offset="0" stop-color="#fff"/><stop offset=".3" stop-color="#C9F7FF"/><stop offset=".75" stop-color="#46BEDC"/><stop offset="1" stop-color="#1B6680"/></radialGradient>
-        <radialGradient id="wm-glow"><stop offset="0" stop-color="#7FE6F7" stop-opacity=".7"/><stop offset="1" stop-color="#7FE6F7" stop-opacity="0"/></radialGradient>
-        <filter id="wm-worn" x="-4%" y="-12%" width="108%" height="124%">
-          <feTurbulence type="fractalNoise" baseFrequency=".95" numOctaves="2" seed="4" result="grain"/>
-          <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -3.2 3.05" result="pits"/>
-          <feComposite in="SourceGraphic" in2="pits" operator="in" result="pitted"/>
-          <feTurbulence type="fractalNoise" baseFrequency=".035 .09" numOctaves="3" seed="11" result="stain"/>
-          <feColorMatrix in="stain" type="matrix" values="0 0 0 0 .36 0 0 0 0 .24 0 0 0 0 .1 0 0 0 1.1 -.62" result="tarnish"/>
-          <feComposite in="tarnish" in2="pitted" operator="atop" result="aged"/>
-          <feTurbulence type="fractalNoise" baseFrequency=".06" numOctaves="2" seed="7" result="warp"/>
-          <feDisplacementMap in="aged" in2="warp" scale="1.2" xChannelSelector="R" yChannelSelector="G"/>
+        <radialGradient id="wm-glow"><stop offset="0" stop-color="#46BEDC" stop-opacity=".55"/><stop offset="1" stop-color="#46BEDC" stop-opacity="0"/></radialGradient>
+        <radialGradient id="wm-age" cx=".5" cy=".45" r=".75"><stop offset=".55" stop-color="#6B4A22" stop-opacity="0"/><stop offset="1" stop-color="#6B4A22" stop-opacity=".42"/></radialGradient>
+        <clipPath id="wm-clip"><path d="M14.0,15.8 L23.0,15.0 L32.0,14.0 L41.0,13.8 L50.1,13.1 L59.1,15.1 L68.1,13.4 L77.1,15.7 L86.1,12.8 L95.1,14.1 L104.2,16.3 L113.2,16.4 L122.2,15.4 L131.2,12.7 L140.2,14.9 L149.3,14.0 L158.3,14.2 L167.3,15.7 L176.3,12.0 L185.3,14.9 L194.3,13.0 L203.4,13.8 L212.4,11.9 L221.4,12.1 L230.4,13.8 L239.4,13.5 L248.4,12.2 L257.4,11.9 L266.5,15.4 L275.5,13.4 L284.5,14.1 L293.5,13.7 L302.5,12.1 L311.6,14.5 L320.6,11.9 L329.6,11.6 L338.6,12.1 L347.6,15.1 L356.6,12.1 L365.7,15.2 L374.7,11.4 L383.7,13.0 L392.7,12.7 L401.7,12.2 L410.8,15.9 L419.8,12.8 L428.8,12.1 L437.8,13.0 L446.8,11.6 L455.8,14.6 L464.8,12.7 L473.9,14.1 L482.9,13.2 L491.9,13.3 L500.9,10.7 L509.9,11.6 L519.0,12.4 L528.0,13.4 L537.0,11.4 L546.3,12.0 L543.9,19.2 L548.4,26.7 L545.5,33.9 L547.7,41.3 L546.2,48.5 L545.3,55.8 L546.8,63.2 L547.0,70.5 L547.0,77.8 L542.5,85.0 L545.3,92.3 L544.3,99.6 L547.2,107.0 L546.3,114.3 L540.2,121.4 L540.7,128.7 L544.0,136.1 L539.5,143.3 L545.2,150.8 L542.0,159.4 L536.0,160.6 L529.9,159.0 L523.9,158.1 L517.9,160.9 L511.8,160.2 L505.8,157.6 L499.7,152.9 L493.7,156.1 L487.7,160.5 L481.6,152.0 L475.6,160.0 L469.6,155.4 L463.5,154.8 L457.5,160.6 L451.5,157.7 L445.4,155.0 L439.4,155.9 L433.4,155.1 L427.3,157.5 L421.3,158.0 L415.3,160.2 L409.2,160.1 L403.2,159.3 L397.2,161.2 L391.1,155.5 L385.1,159.4 L379.1,163.2 L373.0,161.2 L367.0,158.6 L361.0,161.2 L354.9,157.6 L348.9,159.2 L342.9,160.3 L336.8,159.6 L330.8,155.6 L324.8,158.5 L318.7,161.1 L312.7,162.2 L306.7,158.7 L300.6,159.9 L294.6,154.1 L288.5,158.4 L282.5,160.5 L276.5,160.6 L270.5,160.3 L264.4,159.6 L258.4,155.9 L252.4,162.1 L246.3,158.3 L240.3,158.8 L234.2,156.8 L228.2,157.9 L222.2,157.1 L216.1,159.3 L210.1,157.4 L204.1,156.0 L198.0,155.9 L192.0,159.8 L186.0,156.0 L179.9,157.4 L173.9,162.8 L167.9,157.9 L161.8,159.1 L155.8,157.3 L149.8,157.4 L143.7,161.5 L137.7,157.0 L131.6,157.0 L125.6,157.0 L119.6,161.3 L113.6,160.3 L107.5,159.0 L101.5,162.5 L95.5,162.2 L89.4,157.2 L83.4,161.2 L77.4,162.2 L71.3,154.6 L65.3,158.9 L59.2,160.5 L53.2,160.5 L47.2,156.9 L41.1,162.0 L35.1,158.4 L29.1,162.3 L23.0,162.2 L15.1,160.0 L14.3,152.8 L17.2,145.5 L11.9,138.3 L18.7,131.0 L15.5,123.8 L14.2,116.5 L18.7,109.2 L18.4,101.9 L15.3,94.8 L15.1,87.5 L15.5,80.2 L15.1,73.0 L12.2,65.8 L14.4,58.5 L18.9,51.2 L12.9,44.0 L11.9,36.8 L11.9,29.6 L15.2,22.2Z"/></clipPath>
+        <filter id="wm-paper" x="0" y="0" width="100%" height="100%">
+          <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="3" seed="2" result="fib"/>
+          <feColorMatrix in="fib" type="matrix" values="0 0 0 0 .42 0 0 0 0 .3 0 0 0 0 .16 0 0 0 .5 -.12" result="grain"/>
+          <feTurbulence type="fractalNoise" baseFrequency=".012 .03" numOctaves="3" seed="9" result="blot"/>
+          <feColorMatrix in="blot" type="matrix" values="0 0 0 0 .5 0 0 0 0 .34 0 0 0 0 .14 0 0 0 1.3 -.62" result="stain"/>
+          <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="stain"/><feMergeNode in="grain"/></feMerge>
         </filter>
-        <filter id="wm-soft" x="-4%" y="-20%" width="108%" height="140%"><feTurbulence type="fractalNoise" baseFrequency=".06" numOctaves="2" seed="7" result="warp"/><feDisplacementMap in="SourceGraphic" in2="warp" scale=".9" xChannelSelector="R" yChannelSelector="G"/></filter>
+        <filter id="wm-ink" x="-3%" y="-10%" width="106%" height="120%">
+          <feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4" result="g"/>
+          <feColorMatrix in="g" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -3 2.75" result="pits"/>
+          <feComposite in="SourceGraphic" in2="pits" operator="in" result="pitted"/>
+          <feTurbulence type="fractalNoise" baseFrequency=".07" numOctaves="2" seed="7" result="w"/>
+          <feDisplacementMap in="pitted" in2="w" scale="1.3" xChannelSelector="R" yChannelSelector="G"/>
+        </filter>
+        <filter id="wm-shadow" x="-6%" y="-10%" width="112%" height="130%"><feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#000" flood-opacity=".55"/></filter>
       </defs>
-      <g class="wm-rules" stroke="#C49B50" stroke-width="1.4" fill="none" filter="url(#wm-soft)">
-        <path d="M8 44H66M18 50H66M66 40V54"/><path d="M532 44H474M522 50H474M474 40V54"/>
-        <path d="M150 88H246M294 88H390M150 92H232M308 92H390"/>
+      <g class="wm-scrap">
+        <path d="M14.0,15.8 L23.0,15.0 L32.0,14.0 L41.0,13.8 L50.1,13.1 L59.1,15.1 L68.1,13.4 L77.1,15.7 L86.1,12.8 L95.1,14.1 L104.2,16.3 L113.2,16.4 L122.2,15.4 L131.2,12.7 L140.2,14.9 L149.3,14.0 L158.3,14.2 L167.3,15.7 L176.3,12.0 L185.3,14.9 L194.3,13.0 L203.4,13.8 L212.4,11.9 L221.4,12.1 L230.4,13.8 L239.4,13.5 L248.4,12.2 L257.4,11.9 L266.5,15.4 L275.5,13.4 L284.5,14.1 L293.5,13.7 L302.5,12.1 L311.6,14.5 L320.6,11.9 L329.6,11.6 L338.6,12.1 L347.6,15.1 L356.6,12.1 L365.7,15.2 L374.7,11.4 L383.7,13.0 L392.7,12.7 L401.7,12.2 L410.8,15.9 L419.8,12.8 L428.8,12.1 L437.8,13.0 L446.8,11.6 L455.8,14.6 L464.8,12.7 L473.9,14.1 L482.9,13.2 L491.9,13.3 L500.9,10.7 L509.9,11.6 L519.0,12.4 L528.0,13.4 L537.0,11.4 L546.3,12.0 L543.9,19.2 L548.4,26.7 L545.5,33.9 L547.7,41.3 L546.2,48.5 L545.3,55.8 L546.8,63.2 L547.0,70.5 L547.0,77.8 L542.5,85.0 L545.3,92.3 L544.3,99.6 L547.2,107.0 L546.3,114.3 L540.2,121.4 L540.7,128.7 L544.0,136.1 L539.5,143.3 L545.2,150.8 L542.0,159.4 L536.0,160.6 L529.9,159.0 L523.9,158.1 L517.9,160.9 L511.8,160.2 L505.8,157.6 L499.7,152.9 L493.7,156.1 L487.7,160.5 L481.6,152.0 L475.6,160.0 L469.6,155.4 L463.5,154.8 L457.5,160.6 L451.5,157.7 L445.4,155.0 L439.4,155.9 L433.4,155.1 L427.3,157.5 L421.3,158.0 L415.3,160.2 L409.2,160.1 L403.2,159.3 L397.2,161.2 L391.1,155.5 L385.1,159.4 L379.1,163.2 L373.0,161.2 L367.0,158.6 L361.0,161.2 L354.9,157.6 L348.9,159.2 L342.9,160.3 L336.8,159.6 L330.8,155.6 L324.8,158.5 L318.7,161.1 L312.7,162.2 L306.7,158.7 L300.6,159.9 L294.6,154.1 L288.5,158.4 L282.5,160.5 L276.5,160.6 L270.5,160.3 L264.4,159.6 L258.4,155.9 L252.4,162.1 L246.3,158.3 L240.3,158.8 L234.2,156.8 L228.2,157.9 L222.2,157.1 L216.1,159.3 L210.1,157.4 L204.1,156.0 L198.0,155.9 L192.0,159.8 L186.0,156.0 L179.9,157.4 L173.9,162.8 L167.9,157.9 L161.8,159.1 L155.8,157.3 L149.8,157.4 L143.7,161.5 L137.7,157.0 L131.6,157.0 L125.6,157.0 L119.6,161.3 L113.6,160.3 L107.5,159.0 L101.5,162.5 L95.5,162.2 L89.4,157.2 L83.4,161.2 L77.4,162.2 L71.3,154.6 L65.3,158.9 L59.2,160.5 L53.2,160.5 L47.2,156.9 L41.1,162.0 L35.1,158.4 L29.1,162.3 L23.0,162.2 L15.1,160.0 L14.3,152.8 L17.2,145.5 L11.9,138.3 L18.7,131.0 L15.5,123.8 L14.2,116.5 L18.7,109.2 L18.4,101.9 L15.3,94.8 L15.1,87.5 L15.5,80.2 L15.1,73.0 L12.2,65.8 L14.4,58.5 L18.9,51.2 L12.9,44.0 L11.9,36.8 L11.9,29.6 L15.2,22.2Z" fill="#E6D6B2" filter="url(#wm-shadow)"/>
+        <g clip-path="url(#wm-clip)">
+          <rect width="560" height="172" fill="#E9DBB9" filter="url(#wm-paper)"/>
+          <rect width="560" height="172" fill="url(#wm-age)"/>
+          <path d="M347,12 L336,158" stroke="#7A5A30" stroke-opacity=".12" stroke-width="2"/>
+        </g>
+        <path d="M14.0,15.8 L23.0,15.0 L32.0,14.0 L41.0,13.8 L50.1,13.1 L59.1,15.1 L68.1,13.4 L77.1,15.7 L86.1,12.8 L95.1,14.1 L104.2,16.3 L113.2,16.4 L122.2,15.4 L131.2,12.7 L140.2,14.9 L149.3,14.0 L158.3,14.2 L167.3,15.7 L176.3,12.0 L185.3,14.9 L194.3,13.0 L203.4,13.8 L212.4,11.9 L221.4,12.1 L230.4,13.8 L239.4,13.5 L248.4,12.2 L257.4,11.9 L266.5,15.4 L275.5,13.4 L284.5,14.1 L293.5,13.7 L302.5,12.1 L311.6,14.5 L320.6,11.9 L329.6,11.6 L338.6,12.1 L347.6,15.1 L356.6,12.1 L365.7,15.2 L374.7,11.4 L383.7,13.0 L392.7,12.7 L401.7,12.2 L410.8,15.9 L419.8,12.8 L428.8,12.1 L437.8,13.0 L446.8,11.6 L455.8,14.6 L464.8,12.7 L473.9,14.1 L482.9,13.2 L491.9,13.3 L500.9,10.7 L509.9,11.6 L519.0,12.4 L528.0,13.4 L537.0,11.4 L546.3,12.0 L543.9,19.2 L548.4,26.7 L545.5,33.9 L547.7,41.3 L546.2,48.5 L545.3,55.8 L546.8,63.2 L547.0,70.5 L547.0,77.8 L542.5,85.0 L545.3,92.3 L544.3,99.6 L547.2,107.0 L546.3,114.3 L540.2,121.4 L540.7,128.7 L544.0,136.1 L539.5,143.3 L545.2,150.8 L542.0,159.4 L536.0,160.6 L529.9,159.0 L523.9,158.1 L517.9,160.9 L511.8,160.2 L505.8,157.6 L499.7,152.9 L493.7,156.1 L487.7,160.5 L481.6,152.0 L475.6,160.0 L469.6,155.4 L463.5,154.8 L457.5,160.6 L451.5,157.7 L445.4,155.0 L439.4,155.9 L433.4,155.1 L427.3,157.5 L421.3,158.0 L415.3,160.2 L409.2,160.1 L403.2,159.3 L397.2,161.2 L391.1,155.5 L385.1,159.4 L379.1,163.2 L373.0,161.2 L367.0,158.6 L361.0,161.2 L354.9,157.6 L348.9,159.2 L342.9,160.3 L336.8,159.6 L330.8,155.6 L324.8,158.5 L318.7,161.1 L312.7,162.2 L306.7,158.7 L300.6,159.9 L294.6,154.1 L288.5,158.4 L282.5,160.5 L276.5,160.6 L270.5,160.3 L264.4,159.6 L258.4,155.9 L252.4,162.1 L246.3,158.3 L240.3,158.8 L234.2,156.8 L228.2,157.9 L222.2,157.1 L216.1,159.3 L210.1,157.4 L204.1,156.0 L198.0,155.9 L192.0,159.8 L186.0,156.0 L179.9,157.4 L173.9,162.8 L167.9,157.9 L161.8,159.1 L155.8,157.3 L149.8,157.4 L143.7,161.5 L137.7,157.0 L131.6,157.0 L125.6,157.0 L119.6,161.3 L113.6,160.3 L107.5,159.0 L101.5,162.5 L95.5,162.2 L89.4,157.2 L83.4,161.2 L77.4,162.2 L71.3,154.6 L65.3,158.9 L59.2,160.5 L53.2,160.5 L47.2,156.9 L41.1,162.0 L35.1,158.4 L29.1,162.3 L23.0,162.2 L15.1,160.0 L14.3,152.8 L17.2,145.5 L11.9,138.3 L18.7,131.0 L15.5,123.8 L14.2,116.5 L18.7,109.2 L18.4,101.9 L15.3,94.8 L15.1,87.5 L15.5,80.2 L15.1,73.0 L12.2,65.8 L14.4,58.5 L18.9,51.2 L12.9,44.0 L11.9,36.8 L11.9,29.6 L15.2,22.2Z" fill="none" stroke="#F5ECD6" stroke-width="1.6" stroke-opacity=".8"/>
+        <g filter="url(#wm-ink)" fill="#2B1F14">
+          <text x="280" y="88" text-anchor="middle" class="wm-word">FAIRFAX</text>
+          <g stroke="#2B1F14" stroke-width="1.5" fill="none"><path d="M40 60H96M50 66H96M96 55V71"/><path d="M520 60H464M510 66H464M464 55V71"/><path d="M160 104H258M302 104H400M160 108H244M316 108H400"/></g>
+          <rect x="100" y="58.5" width="9" height="9" transform="rotate(45 104.5 63)"/><rect x="451" y="58.5" width="9" height="9" transform="rotate(45 455.5 63)"/>
+          <text x="280" y="128" text-anchor="middle" class="wm-sub">INDUSTRIES</text>
+          <text x="280" y="146" text-anchor="middle" class="wm-tag">Every soul accounted for</text>
+        </g>
+        <circle cx="280" cy="106" r="14" fill="url(#wm-glow)" class="wm-glow"/><circle cx="280" cy="106" r="5.6" fill="url(#wm-orb)"/>
       </g>
-      <g fill="#D2AA58" filter="url(#wm-soft)"><rect x="71" y="42" width="9" height="9" transform="rotate(45 75.5 46.5)"/><rect x="460" y="42" width="9" height="9" transform="rotate(45 464.5 46.5)"/></g>
-      <text x="270" y="69" text-anchor="middle" class="wm-word" fill="#120B06" opacity=".85" transform="translate(0 2.4)">FAIRFAX</text>
-      <text x="270" y="69" text-anchor="middle" class="wm-word" fill="url(#wm-gold)" filter="url(#wm-worn)">FAIRFAX</text>
-      <text x="270" y="69" text-anchor="middle" class="wm-word" fill="none" stroke="#FFF1C4" stroke-width=".7" stroke-opacity=".38" filter="url(#wm-worn)">FAIRFAX</text>
-      <circle cx="270" cy="90" r="16" fill="url(#wm-glow)" class="wm-glow"/><circle cx="270" cy="90" r="6.4" fill="url(#wm-orb)"/>
-      <text x="270" y="113" text-anchor="middle" class="wm-sub" fill="#D6B46A" filter="url(#wm-soft)">INDUSTRIES</text>
+      <g class="wm-tape" fill="#EFE3BF" fill-opacity=".62" stroke="#C9B98E" stroke-opacity=".35">
+        <path d="M-4 18 L64 -6 L70 12 L66 16 L72 22 L4 44 L6 38 L0 34Z" />
+        <path d="M494 -6 L566 20 L560 42 L554 38 L550 44 L488 20 L492 14Z"/>
+      </g>
     </svg></a>
-    <div class="mast-name"><span data-t="Every soul accounted for">Every soul accounted for</span></div>
     <div class="mast-side">
       <div class="status" id="status" aria-live="polite"><i></i><span data-t="Opening the ledger…">Opening the ledger…</span></div>
-      <div class="lang" role="group" aria-label="Language"><button type="button" data-lang="en" aria-pressed="true">English</button><button type="button" data-lang="ar" aria-pressed="false" lang="ar">العربية</button></div>
     </div>
   </header>
   <nav class="tabs" aria-label="Sections">
