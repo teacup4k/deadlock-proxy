@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fairfax Squad Ledger</title>
+<meta name="description" content="Match history, medals, ranks and the weekly report for the Fairfax squad.">
+<meta name="theme-color" content="#1A110B">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='20,2 44,2 62,20 62,44 44,62 20,62 2,44 2,20' fill='%232A1C13' stroke='%23D9B866' stroke-width='4'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Georgia,serif' font-size='26' font-weight='bold' fill='%23F3EAD6'%3EFI%3C/text%3E%3C/svg%3E">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Fairfax Squad Ledger">
+<meta property="og:url" content="https://fairfaxstats.com/">
+<meta property="og:description" content="Match history, medals, ranks and the weekly report for the squad.">
+<meta property="og:image" content="https://api.fairfaxstats.com/?type=leaderboard_image&board=squad">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://wsrv.nl" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Limelight&family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=Reem+Kufi:wght@400..700&family=Cairo:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+  // pick the language before anything is drawn, so an Arabic visitor never sees the page flip
+  (function () { var l = "en"; try { l = localStorage.getItem("ffx-lang") || "en"; } catch (e) {}
+    if (l === "ar") { document.documentElement.lang = "ar"; document.documentElement.dir = "rtl"; } })();
+</script>
+<style>/*@STYLE@*/</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="mast">
+    <svg class="seal" viewBox="0 0 64 64" aria-hidden="true">
+      <defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE7A0"/><stop offset=".5" stop-color="#B08A3E"/><stop offset="1" stop-color="#7E5F25"/></linearGradient></defs>
+      <polygon points="20,2 44,2 62,20 62,44 44,62 20,62 2,44 2,20" fill="#2A1C13" stroke="url(#sg)" stroke-width="3"/>
+      <polygon points="22,8 42,8 56,22 56,42 42,56 22,56 8,42 8,22" fill="none" stroke="#B08A3E" stroke-width="1.2"/>
+      <g stroke="#D9B866" stroke-width="1" opacity=".45">
+        <line x1="32" y1="10" x2="32" y2="17"/><line x1="32" y1="47" x2="32" y2="54"/><line x1="10" y1="32" x2="17" y2="32"/><line x1="47" y1="32" x2="54" y2="32"/>
+        <line x1="17" y1="17" x2="21" y2="21"/><line x1="47" y1="17" x2="43" y2="21"/><line x1="17" y1="47" x2="21" y2="43"/><line x1="47" y1="47" x2="43" y2="43"/>
+      </g>
+      <text x="32" y="40" text-anchor="middle" font-family="Limelight, Georgia, serif" font-size="21" fill="#F3EAD6">FI</text>
+    </svg>
+    <div class="mast-name"><b>Fairfax Industries</b><span data-t="Squad ledger for five operatives">Squad ledger for five operatives</span></div>
+    <div class="mast-side">
+      <div class="status" id="status" aria-live="polite"><i></i><span data-t="Opening the ledger…">Opening the ledger…</span></div>
+      <div class="lang" role="group" aria-label="Language"><button type="button" data-lang="en" aria-pressed="true">English</button><button type="button" data-lang="ar" aria-pressed="false" lang="ar">العربية</button></div>
+    </div>
+  </header>
+  <nav class="tabs" aria-label="Sections">
+    <a href="/" data-tab="home" data-t="Squad">Squad</a>
+    <a href="/games" data-tab="games" data-t="Squad games">Squad games</a>
+    <a href="/medals" data-tab="medals" data-t="Medals">Medals</a>
+    <a href="/weekly" data-tab="weekly" data-t="Weekly">Weekly</a>
+    <a href="/boards" data-tab="boards" data-t="Boards">Boards</a>
+  </nav>
+  <main class="sheet" id="view" tabindex="-1"></main>
+  <footer>
+    <span id="foot-src">Match data from <a href="https://deadlock-api.com" rel="noopener">deadlock-api.com</a>. Ratings and medals are worked out by this ledger.</span>
+    <span>Build __VERSION__</span>
+  </footer>
+</div>
+
+<dialog class="lb" id="lb" aria-label="Picture">
+  <div class="lb-img"><img id="lb-img" alt=""><div class="drawing" id="lb-wait"></div></div>
+  <div class="lb-bar"><span id="lb-cap"></span><span class="row"><a id="lb-open" target="_blank" rel="noopener" data-t="Open full size">Open full size</a><button class="lb-close" id="lb-close" type="button" data-t="Close">Close</button></span></div>
+</dialog>
+
+<script>/*@APP@*/</script>
+</body>
+</html>
