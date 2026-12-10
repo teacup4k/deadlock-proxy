@@ -9418,7 +9418,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "14";
+const SITE_BUILD = "15";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9576,7 +9576,23 @@ async function handleMemories(mode, request, url, env) {
 // LIVE: squad games in progress, from deadlock-api's active-match list. That list mirrors the
 // in-game Watch tab (the top ~200 matches being played), so a game only shows up while it's on it.
 let liveCache = { t: 0, body: null };
-async function squadLiveMatches() {
+// Steam's own presence (GetPlayerSummaries): gameid 1422450 = playing Deadlock right now (menu or match).
+// Needs the secret STEAM_API_KEY, and each profile's "Game details" set to Public.
+const DEADLOCK_APP_ID = "1422450";
+async function squadSteamPresence(env) {
+  if (!env?.STEAM_API_KEY) return { configured: false, playing: [] };
+  const ids = Object.keys(SQUAD_MAP), base = 76561197960265728n;
+  const s64 = Object.fromEntries(ids.map(id => [(base + BigInt(id)).toString(), id]));
+  try {
+    const r = await fetch(`https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=${encodeURIComponent(env.STEAM_API_KEY)}&steamids=${Object.keys(s64).join(",")}`);
+    if (!r.ok) return { configured: true, ok: false, playing: [] };
+    const d = await r.json();
+    const players = d?.response?.players || [];
+    return { configured: true, ok: true, playing: players.filter(p => String(p.gameid || "") === DEADLOCK_APP_ID).map(p => SQUAD_MAP[s64[p.steamid]]).filter(Boolean),
+      hidden: players.filter(p => p.communityvisibilitystate !== 3).map(p => SQUAD_MAP[s64[p.steamid]]).filter(Boolean) };
+  } catch (e) { return { configured: true, ok: false, playing: [] }; }
+}
+async function squadLiveMatches(env) {
   if (liveCache.body && Date.now() - liveCache.t < 45000) return liveCache.body;
   const ids = Object.keys(SQUAD_MAP);
   let list = [], ok = true;
@@ -9596,7 +9612,10 @@ async function squadLiveMatches() {
       hero_id: p.hero_id ?? null, hero: HERO_DICTIONARY[p.hero_id] || null, hero_image: p.hero_id != null ? heroArt(p.hero_id, "card") : null
     }))
   }));
-  const body = { ok, checked_at: now, matches, note: "Only games on the in-game Watch tab (top ~200 live matches) can be seen." };
+  const steam = await squadSteamPresence(env);
+  const inMatch = new Set(matches.flatMap(m => m.players.filter(p => p.squad).map(p => p.name)));
+  const body = { ok, checked_at: now, matches, playing: steam.playing.filter(nm => !inMatch.has(nm)), steam: { configured: steam.configured, ok: steam.ok ?? null, private_profiles: steam.hidden || [] },
+    note: "Full match cards only for games on the in-game Watch tab (top ~200 live matches). 'playing' comes from Steam presence." };
   liveCache = { t: Date.now(), body };
   return body;
 }
@@ -9797,7 +9816,7 @@ async function handleSite(mode, url, env, ctx, headers) {
         return json({ active_total: Array.isArray(all) ? all.length : null, squad_hits: hits.map(m => ({ match_id: String(m.match_id), players: (m.players || []).filter(p => ids.has(String(p.account_id))).map(p => SQUAD_MAP[String(p.account_id)]) })),
           lowest_listed_rank_hint: (Array.isArray(all) ? all : []).map(m => m.match_score).filter(x => x != null).sort((a, b) => a - b)[0] ?? null }, 200, 0);
       }
-      return json(await squadLiveMatches(), 200, 30);
+      return json(await squadLiveMatches(env), 200, 30);
     }
     if (mode === "match_data") {
       const mid = String(url.searchParams.get("match_id") || "").replace(/\D/g, "");

@@ -250,10 +250,11 @@ async function startLive() {
   let data = null;
   try { memo.delete("type=live"); data = await api("type=live", 0); } catch (e) { data = null; }
   if (!box.isConnected) return;
-  const ms = data?.matches || [];
-  box.hidden = !ms.length;
-  box.innerHTML = ms.length ? `<section class="live" aria-live="polite"><h2>${esc(t(ms.length === 1 ? "In a game right now" : "In games right now"))}</h2>${ms.map(liveCard).join("")}
-    <p class="muted live-note">${esc(t("Shown when the game is on the in-game Watch tab. Updates every minute; the full report appears once the game ends."))}</p></section>` : "";
+  const ms = data?.matches || [], playing = data?.playing || [];
+  box.hidden = !ms.length && !playing.length;
+  box.innerHTML = ms.length || playing.length ? `<section class="live" aria-live="polite"><h2>${esc(t("Playing right now"))}</h2>${ms.map(liveCard).join("")}
+    ${playing.length ? `<div class="live-steam">${playing.map(nm => { const p = player(nm); return `<a class="live-op" href="/p/${slug(nm)}">${img(thumb(p?.photo, 96, 96), nm)}<span><b>${esc(nm)}</b><small><span class="live-dot"></span>${esc(t("In Deadlock"))}</small></span></a>`; }).join("")}</div>` : ""}
+    <p class="muted live-note">${esc(playing.length && !ms.length ? t("Steam shows them in Deadlock (in a match or the menus). The full report appears once the game ends.") : t("Updates every minute; the full report appears once the game ends."))}</p></section>` : "";
   // the clocks tick every second; the data refreshes every minute while this page is open
   liveTick = setInterval(() => {
     if (!box.isConnected) { clearInterval(liveTick); return; }
@@ -582,6 +583,11 @@ async function viewPlayer(soft, name, tab = "history", arg) {
       </div>
     </div>`;
   startRankFx($(".rank-show"));
+  api("type=live", 45000).then(lv => {
+    const on = (lv?.playing || []).includes(p.name) || (lv?.matches || []).some(m => m.players.some(q => q.squad && q.name === p.name));
+    const row = view.dataset.file === p.id && $(".ident .row");
+    if (on && row && !row.querySelector(".live-chip")) row.insertAdjacentHTML("beforeend", `<span class="chip live-chip"><span class="live-dot"></span>${esc(t("Playing right now"))}</span>`);
+  }).catch(() => {});
   return fillTab($("#ptab"), p, tab, arg);
 }
 async function fillTab(box, p, tab, arg) {
