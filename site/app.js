@@ -6,6 +6,9 @@
 const AR = {
   "Squad ledger for five operatives": "سجلّ الفرقة لخمسة عملاء",
   "Opening the ledger…": "جارٍ فتح السجل…",
+  "Solo": "منفرد", "Duo": "ثنائي", "Squad of {n}": "فرقة من {n}", "Full squad": "الفرقة كاملة", "Everyone": "الجميع", "Wins": "انتصارات", "Losses": "خسائر",
+  "Today": "اليوم", "Yesterday": "أمس", "{w}–{l} that day": "{w}–{l} في ذلك اليوم", "No games match this filter.": "لا توجد مباريات تطابق هذا الاختيار.",
+  "Show games with": "اعرض مباريات", "Result": "النتيجة", "Rating {r}": "التقييم {r}", "Show all {n} games": "اعرض كل المباريات ({n})",
   "Squad": "الفرقة", "Squad games": "مباريات الفرقة", "Medals": "الأوسمة", "Weekly": "الأسبوعية", "Boards": "لوحات الترتيب",
   "Open full size": "افتح بالحجم الكامل", "Close": "إغلاق",
   "Newest squad game {t}": "آخر مباراة للفرقة {t}", "No squad games found yet": "لا توجد مباريات للفرقة بعد",
@@ -316,25 +319,27 @@ function rankBadge(p, cls = "rankb") {
   return u ? `<img class="${cls}" src="${esc(u)}" data-alt="${esc(alt)}" alt="${esc(p.rank?.name || "")}" loading="lazy" onerror="if(this.dataset.alt){this.src=this.dataset.alt;this.dataset.alt=''}else{this.remove()}">` : "";
 }
 const matchHref = (id, who) => `/match/${encodeURIComponent(id)}${who ? `/${slug(who)}` : ""}`;
-function gameRow(g) {
-  const lead = g.rows[0];
-  const sub = g.rows.map(r => `${esc(r.name)} ${esc(r.hero)} ${L(`${r.k}/${r.d}/${r.a}`)}`).join(" · ");
+// One squad game as a "dispatch slip": a fan of the heroes the squad played (fading into the paper),
+// who played what, and the result as an ink stamp. The whole card clips to its rounded corners.
+const sizeWord = n => n === 1 ? t("Solo") : n === 2 ? t("Duo") : n >= 5 ? t("Full squad") : t("Squad of {n}", { n });
+function gameSlip(g, compact = false) {
+  const lead = g.rows[0], n = g.rows.length;
   const badges = g.rows.flatMap(r => r.new_badges.map(b => ({ ...b, who: r.name })));
   const word = resWord(g.result);
-  return `<a class="game ${g.result}" href="${matchHref(g.match_id, lead?.name)}" aria-label="${esc(t("Open the scoreboard: {who}, {res}", { who: tx(g.together), res: word }))}">
-    <span class="stripe"></span>
-    <span class="faces">${g.rows.slice(0, 5).map(r => img(thumb(r.hero_image, 92, 92), r.hero)).join("")}</span>
-    <span class="g-main">
-      <span class="g-who">${esc(tx(g.together))}</span>
-      <span class="g-sub">${sub}</span>
+  const stamp = g.result === "split" ? t("VS") : word;
+  const fan = g.rows.slice(0, 5).map((r, i) => `<span class="panel" style="--i:${i}">${img(thumb(r.hero_image, compact ? 150 : 220, compact ? 150 : 260), r.hero)}</span>`).join("");
+  const lines = g.rows.map(r => `<li${compact && g.rows.length > 3 ? ' class="tight"' : ""}><b>${esc(r.name)}</b><span class="hero">${esc(r.hero)}</span><span class="kda">${L(`${r.k}/${r.d}/${r.a}`)}</span>${seal(r.grade, r.grade_color)}<span class="rt">${pct(r.rating)}</span></li>`).join("");
+  return `<a class="slip ${g.result} ${compact ? "compact" : ""}" href="${matchHref(g.match_id, lead?.name)}" style="--n:${Math.min(n, 5)}" aria-label="${esc(t("Open the scoreboard: {who}, {res}", { who: tx(g.together), res: word }))}">
+    <span class="fan" aria-hidden="true">${fan}</span>
+    <span class="slip-body">
+      <span class="slip-head"><span class="size">${esc(sizeWord(n))}</span><span class="when">${esc(ago(g.start))} · ${L(esc(g.duration))}</span></span>
+      <ul class="who">${lines}</ul>
       ${badges.length ? `<span class="g-badges">${badges.slice(0, 4).map(b => `<span class="chip"><span class="dot" style="background:${TIER_COLOR[b.tier]}"></span>${esc(b.who)}: ${esc(medalName(b.id, b.name))}</span>`).join("")}${badges.length > 4 ? `<span class="chip">+${badges.length - 4}</span>` : ""}</span>` : ""}
     </span>
-    <span class="g-side">
-      <span class="res ${g.result}">${esc(g.result === "split" ? t("VS") : word)}</span>
-      <span class="g-sub">${esc(ago(g.start))} · ${L(esc(g.duration))}${lead ? ` · ${esc(t("best {r}", { r: "" }))}${pct(lead.rating)}` : ""}</span>
-    </span>
+    <span class="stamp" aria-hidden="true"><span>${esc(stamp)}</span></span>
   </a>`;
 }
+const gameRow = g => gameSlip(g, true);
 
 const shortDay = t0 => new Date(t0 * 1000).toLocaleDateString(AR_ON() ? "ar-u-nu-latn" : "en-GB", { day: "numeric", month: "short" });
 const periodText = w => !w ? "" : w.start && w.end ? `${shortDay(w.start)} – ${shortDay(Math.min(w.end, Date.now() / 1000) - 1)}` : (w.period || "");
@@ -355,7 +360,7 @@ async function viewHome(soft) {
     <div class="split">
       <section aria-labelledby="h-latest">
         <div class="head" style="margin-bottom:14px"><h2 id="h-latest" style="margin:0">${esc(t("Latest squad games"))}</h2><a class="btn" href="/games">${esc(t("All {n} games", { n: d.games.length }))}</a></div>
-        <div class="games">${d.games.length ? d.games.slice(0, 6).map(gameRow).join("") : `<div class="note">${esc(t("No squad games in the ledger yet. New games appear here within about ten minutes of ending."))}</div>`}</div>
+        <div class="slips">${d.games.length ? d.games.slice(0, 6).map(gameRow).join("") : `<div class="note">${esc(t("No squad games in the ledger yet. New games appear here within about ten minutes of ending."))}</div>`}</div>
       </section>
       <aside class="ledger" aria-labelledby="h-week">
         <h2 id="h-week">${esc(t("This week so far"))}</h2>
@@ -372,12 +377,33 @@ async function viewHome(soft) {
     </div>`;
 }
 
+let gamesWho = "", gamesRes = "all";
+const dayKey = t0 => { const d = new Date(t0 * 1000); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+function dayLabel(t0) {
+  const today = dayKey(Date.now() / 1000), yest = dayKey(Date.now() / 1000 - 86400), k0 = dayKey(t0);
+  return k0 === today ? t("Today") : k0 === yest ? t("Yesterday") : new Date(t0 * 1000).toLocaleDateString(AR_ON() ? "ar-u-nu-latn" : "en-GB", { weekday: "long", day: "numeric", month: "long" });
+}
 async function viewGames(soft) {
   const intro = `<div class="head"><div><h1>${esc(t("Squad games"))}</h1><p class="lede">${esc(t("Every recent game with at least one of the five in it, newest first. Open one for its full scoreboard."))}</p></div></div>`;
-  if (!soft) view.innerHTML = intro + skeleton(8);
+  if (!soft) view.innerHTML = intro + skeleton(8, 120);
   const d = await siteData();
-  view.innerHTML = intro + `<div class="games">${d.games.length ? d.games.map(gameRow).join("") : `<div class="note">${esc(t("No squad games in the ledger yet."))}</div>`}</div>
-    <p class="muted num" style="margin-top:16px">${esc(t("The last {n} squad games are kept here. For older games, open a player's match history.", { n: d.games.length }))}</p>`;
+  const draw = () => {
+    const list = d.games.filter(g => (!gamesWho || g.rows.some(r => r.name === gamesWho)) && (gamesRes === "all" || g.result === gamesRes));
+    const days = [];
+    for (const g of list) { const key = dayKey(g.start); let dd = days.at(-1); if (!dd || dd.key !== key) days.push(dd = { key, start: g.start, games: [] }); dd.games.push(g); }
+    const faces = `<div class="who-pick" role="group" aria-label="${esc(t("Show games with"))}">
+      <button type="button" data-who="" aria-pressed="${!gamesWho}" class="all">${esc(t("Everyone"))}</button>
+      ${d.players.map(p => `<button type="button" data-who="${esc(p.name)}" aria-pressed="${gamesWho === p.name}" title="${esc(p.name)}">${img(thumb(p.photo, 72, 72), p.name)}<span>${esc(p.name)}</span></button>`).join("")}</div>`;
+    const res = `<div class="filters" role="group" aria-label="${esc(t("Result"))}">${[["all", "All"], ["win", "Wins"], ["loss", "Losses"]].map(([key, l]) => `<button type="button" data-res="${key}" aria-pressed="${gamesRes === key}">${esc(t(l))}</button>`).join("")}</div>`;
+    view.innerHTML = intro + `<div class="toolbar games-tools">${faces}${res}</div>
+      ${days.length ? days.map(dd => { const w = dd.games.filter(g => g.result === "win").length, l = dd.games.filter(g => g.result === "loss").length;
+        return `<section class="day"><h3 class="day-head"><span>${esc(dayLabel(dd.start))}</span><small>${L(esc(t("{w}–{l} that day", { w, l })))}</small></h3><div class="slips">${dd.games.map(g => gameSlip(g)).join("")}</div></section>`; }).join("")
+        : `<div class="note">${esc(d.games.length ? t("No games match this filter.") : t("No squad games in the ledger yet."))}</div>`}
+      <p class="muted num" style="margin-top:18px">${esc(t("The last {n} squad games are kept here. For older games, open a player's match history.", { n: d.games.length }))}</p>`;
+    view.querySelectorAll("[data-who]").forEach(btn => btn.addEventListener("click", () => { gamesWho = btn.dataset.who; draw(); }));
+    view.querySelectorAll("[data-res]").forEach(btn => btn.addEventListener("click", () => { gamesRes = btn.dataset.res; draw(); }));
+  };
+  draw();
 }
 
 // ---------- the match scoreboard ----------
@@ -525,8 +551,53 @@ async function tabHistory(box, p, page) {
 }
 
 // medals: one tier at a time, so the page stays short
+// ---------- medals, drawn: a striped tier ribbon and a struck metal disc ----------
+const METAL = { legendary: "gold", rare: "silver", uncommon: "bronze", common: "pewter" };
+const EMBLEM = {
+  legendary: "M30 51.5l3.1 6.4 7 .9-5.1 4.9 1.3 6.9-6.3-3.4-6.3 3.4 1.3-6.9-5.1-4.9 7-.9z",
+  rare: "M30 50.5l8.5 11.5-8.5 11.5-8.5-11.5z",
+  uncommon: "M21 58l9 7 9-7v5.5l-9 7-9-7z",
+  common: "M30 55.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z"
+};
+// The shared gradients live once in <body> (outside #view, which is replaced on every page change).
+function medalDefs() {
+  if (document.getElementById("medal-defs")) return "";
+  const metal = (id, a, b, c, d) => `<radialGradient id="mt-${id}" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="${a}"/><stop offset=".45" stop-color="${b}"/><stop offset=".8" stop-color="${c}"/><stop offset="1" stop-color="${d}"/></radialGradient>`;
+  const stripes = (id, list) => `<linearGradient id="rb-${id}" x1="0" x2="1">${list.flatMap(([c, a, b]) => [`<stop offset="${a}" stop-color="${c}"/>`, `<stop offset="${b}" stop-color="${c}"/>`]).join("")}</linearGradient>`;
+  document.body.insertAdjacentHTML("beforeend", `<svg id="medal-defs" width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    ${metal("gold", "#FFF3C4", "#E2B544", "#A8741C", "#5E3A0C")}${metal("silver", "#FFFFFF", "#C9D1DA", "#7F8A97", "#3C4550")}
+    ${metal("bronze", "#FBE0C2", "#C98549", "#8A4E22", "#4A2A10")}${metal("pewter", "#F1ECE2", "#B3AB9C", "#7A7264", "#3F3A33")}
+    ${stripes("legendary", [["#7A4E10", 0, .1], ["#D4A62A", .1, .32], ["#1C140D", .32, .4], ["#F2D27A", .4, .6], ["#1C140D", .6, .68], ["#D4A62A", .68, .9], ["#7A4E10", .9, 1]])}
+    ${stripes("rare", [["#8E2119", 0, .12], ["#C7352B", .12, .38], ["#F4ECDA", .38, .46], ["#C7352B", .46, .54], ["#F4ECDA", .54, .62], ["#C7352B", .62, .88], ["#8E2119", .88, 1]])}
+    ${stripes("uncommon", [["#1E4C80", 0, .12], ["#2F6FB5", .12, .42], ["#F4ECDA", .42, .58], ["#2F6FB5", .58, .88], ["#1E4C80", .88, 1]])}
+    ${stripes("common", [["#C9A227", 0, .14], ["#2E8B57", .14, .86], ["#C9A227", .86, 1]])}
+  </defs></svg>`);
+  return "";
+}
+// state: "have" | "missing"; label: small engraved text on the disc (e.g. "3/5", "×4"), or the tier emblem
+function medalArt(tier, state, label = "") {
+  const m = METAL[tier] || "pewter";
+  if (state === "missing") return `<svg class="medal-art blind" viewBox="0 0 60 88" aria-hidden="true">
+    <path d="M14 1h32v30L30 41 14 31z" class="b-r"/><circle cx="30" cy="62" r="21" class="b-d"/><circle cx="30" cy="62" r="15.5" class="b-i"/>
+    <text x="30" y="68" text-anchor="middle" class="b-q">?</text></svg>`;
+  return `<svg class="medal-art" viewBox="0 0 60 88" aria-hidden="true">
+    <path d="M14 1h32v30L30 41 14 31z" fill="url(#rb-${tier})"/><path d="M14 1h32v30L30 41 14 31z" fill="none" stroke="rgba(28,20,13,.45)" stroke-width="1"/>
+    <path d="M14 1h32v3H14z" fill="rgba(255,255,255,.25)"/>
+    <circle cx="30" cy="42" r="3.2" fill="none" stroke="url(#mt-${m})" stroke-width="2.2"/>
+    <circle cx="30" cy="63" r="21" fill="rgba(28,20,13,.28)"/>
+    <circle cx="30" cy="62" r="21" fill="url(#mt-${m})"/>
+    <circle cx="30" cy="62" r="17.5" fill="none" stroke="rgba(28,20,13,.35)" stroke-width="1"/>
+    <circle cx="30" cy="62" r="16.5" fill="none" stroke="rgba(255,255,255,.45)" stroke-width=".8"/>
+    ${label ? `<text x="30" y="67" text-anchor="middle" class="m-lbl ${m}">${esc(label)}</text>` : `<path d="${EMBLEM[tier]}" fill="rgba(28,20,13,.32)" transform="translate(.6 .8)"/><path d="${EMBLEM[tier]}" class="m-emb ${m}"/>`}
+    <path d="M14 55a17 17 0 0 1 14-13" fill="none" stroke="rgba(255,255,255,.7)" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+}
+// a player's collection as a ribbon rack: one striped bar per tier, as wide as the medals held
+function ribbonRack(counts, total) {
+  return `<span class="rack">${TIERS.map(x => counts[x] ? `<i class="rb ${x}" style="flex:${counts[x]} 0 0" title="${esc(t(TIER_NAME[x]))}: ${counts[x]}"></i>` : "").join("")}<i class="rb-empty" style="flex:${Math.max(0, total - TIERS.reduce((a, x) => a + (counts[x] || 0), 0))} 0 0"></i></span>`;
+}
+
 function tierTabs(tier, hrefOf, countOf) {
-  return `<nav class="tiers" aria-label="${esc(t("Medal tier"))}">${TIERS.map(x => `<a href="${hrefOf(x)}" style="--tc:${TIER_COLOR[x]}" ${x === tier ? 'aria-current="page"' : ""}><b>${esc(t(TIER_NAME[x]))}</b><span>${countOf(x)}</span></a>`).join("")}</nav>`;
+  return `${medalDefs()}<nav class="tiers" aria-label="${esc(t("Medal tier"))}">${TIERS.map(x => `<a href="${hrefOf(x)}" style="--tc:${TIER_COLOR[x]}" ${x === tier ? 'aria-current="page"' : ""}>${medalArt(x, "have")}<span class="tt"><b>${esc(t(TIER_NAME[x]))}</b><span>${countOf(x)}</span></span></a>`).join("")}</nav>`;
 }
 function holderRow(b, squad) {
   return `<div class="holders">${squad.map(nm => { const x = b.players[nm] || {};
@@ -558,14 +629,14 @@ async function viewMedals(soft, tier) {
     const list = m.badges.filter(b => b.tier === tier && (squadShow === "all" || (squadShow === "unclaimed" ? !b.holders : b.holders)));
     const claimed = x => m.badges.filter(b => b.tier === x && b.holders).length;
     view.innerHTML = intro + `
-      <div class="collect" aria-label="${esc(t("Medals collected"))}">${standings.map(({ nm, all }) => `<a href="/p/${slug(nm)}/medals">${img(thumb(photoOf(nm), 80, 80), nm)}<b>${esc(nm)}</b>
-        <span class="stack" role="img" aria-label="${esc(t("{n} of {m} medals", { n: all.length, m: m.total }))}">${TIERS.map(x => `<i style="width:${(100 * all.filter(b => b.tier === x).length / m.total).toFixed(2)}%;background:${TIER_COLOR[x]}"></i>`).join("")}</span>
+      ${medalDefs()}<div class="collect" aria-label="${esc(t("Medals collected"))}">${standings.map(({ nm, all }) => `<a href="/p/${slug(nm)}/medals">${img(thumb(photoOf(nm), 80, 80), nm)}<b>${esc(nm)}</b>
+        <span role="img" aria-label="${esc(t("{n} of {m} medals", { n: all.length, m: m.total }))}">${ribbonRack(Object.fromEntries(TIERS.map(x => [x, all.filter(b => b.tier === x).length])), m.total)}</span>
         <span class="num">${L(`${all.length} / ${m.total}`)}</span></a>`).join("")}</div>
       ${tierTabs(tier, x => `/medals/${x}`, x => esc(t("{a} of {b} claimed", { a: claimed(x), b: m.tiers[x].total })))}
       <div class="toolbar"><div class="filters" role="group" aria-label="${esc(t("Show"))}">${[["all", "All"], ["claimed", "Claimed"], ["unclaimed", "Nobody has it"]].map(([key, l]) => `<button type="button" data-f="${key}" aria-pressed="${squadShow === key}">${esc(t(l))}</button>`).join("")}</div></div>
       <div class="medals">${list.map(b => {
         const c = b.holders ? null : closest(b);
-        return `<div class="medal ${b.holders ? "have" : "missing"} ${b.tier}" style="--tc:${TIER_COLOR[b.tier]}"><span class="disc">${b.holders ? L(`${b.holders}/5`) : "?"}</span><div><b>${esc(medalName(b.id, b.name))}</b><div class="how">${esc(medalHow(b.id, b.how))}</div>
+        return `<div class="medal ${b.holders ? "have" : "missing"} ${b.tier}" style="--tc:${TIER_COLOR[b.tier]}">${medalArt(b.tier, b.holders ? "have" : "missing", b.holders ? `${b.holders}/5` : "")}<div><b>${esc(medalName(b.id, b.name))}</b><div class="how">${esc(medalHow(b.id, b.how))}</div>
           ${holderRow(b, m.squad)}
           ${c ? `<div class="meta">${esc(t("Closest: {name} · {best} of {goal}", { name: c.nm, best: c.best, goal: c.goal }))}</div><div class="bar"><i style="width:${c.pct}%"></i></div>` : !b.holders ? `<div class="meta">${esc(t("Nobody has come close yet."))}</div>` : ""}</div></div>`;
       }).join("") || `<div class="note">${esc(t("Nothing to show with this filter."))}</div>`}</div>`;
@@ -593,10 +664,10 @@ function medalTile(b, who) {
   const style = `style="--tc:${TIER_COLOR[b.tier]}"`;
   const head = `<b>${esc(medalName(b.id, b.name))}</b><div class="how">${esc(medalHow(b.id, b.how))}</div>`;
   if (me.times) {
-    return `<div class="medal have ${b.tier}" ${style}><span class="disc">×${me.times}</span><div>${head}
+    return `<div class="medal have ${b.tier}" ${style}>${medalArt(b.tier, "have", `×${me.times}`)}<div>${head}
       <div class="meta">${me.first_time ? `${esc(t("First on {d}", { d: day(me.first_time) }))} · ` : ""}${esc(b.holders === 1 ? t("Only one in the squad") : t("{n} of 5 have it", { n: b.holders }))}</div></div></div>`;
   }
-  return `<div class="medal missing ${b.tier}" ${style}><span class="disc" aria-hidden="true">?</span><div>${head}
+  return `<div class="medal missing ${b.tier}" ${style}>${medalArt(b.tier, "missing")}<div>${head}
     ${me.goal ? `<div class="meta">${esc(t("Best so far {a} of {b}", { a: me.best, b: me.goal }))}</div><div class="bar" role="img" aria-label="${esc(t("{n}% of the way", { n: me.pct }))}"><i style="width:${me.pct}%"></i></div>` : ""}
     <div class="meta">${esc(others ? t(others === 1 ? "{n} of the squad has it" : "{n} of the squad have it", { n: others }) : t("Nobody has it yet"))}</div></div></div>`;
 }
@@ -675,6 +746,30 @@ async function viewWeekly(soft, which = "last") {
 
 // boards: real tables, the picture is one button away
 const GROUPS = [["standings", "Standings"], ["records", "Records"], ["week", "This week"], ["together", "Together"], ["medals", "Medals"]];
+// Five-player boards as the Discord poster: portrait cards with a numbered seal, the main number
+// and a grid of stats. Cards tilt toward the mouse (see the pointer-follow at the bottom).
+function boardPoster(b) {
+  const live = b.rows.filter(r => !r.empty);
+  if (!live.length) return "";
+  return `<div class="poster" style="--cols:${b.rows.length}">${b.rows.map((r, i) => {
+    const place = r.empty ? "" : i + 1, tag = r.match_id ? "a" : "div";
+    const cls = `pcard ${!r.empty && i < 3 ? `p${i + 1}` : "pn"} ${r.empty ? "empty" : ""}`;
+    return `<${tag} class="${cls}" ${r.match_id ? `href="${matchHref(r.match_id, r.name)}"` : ""} style="--d:${i}">
+      ${!r.empty && i === 0 ? `<span class="pc-star" aria-hidden="true"></span>` : ""}
+      <span class="pc-frame"><span class="pc-sun" aria-hidden="true"></span>${img(thumb(r.photo, 360, 420), r.name, "pc-photo")}
+        ${place ? `<span class="pc-num">${place}</span>` : ""}
+        ${r.badge ? `<img class="pc-badge" src="${esc(r.badge)}" alt="" loading="lazy" onerror="this.remove()">` : r.hero_image ? `<span class="pc-hero">${img(thumb(r.hero_image, 96, 96), "")}</span>` : ""}</span>
+      <span class="pc-body">
+        <span class="pc-name">${esc(r.name)}</span>
+        <span class="pc-label">${esc(tx(r.label))}</span>
+        <span class="pc-value ${r.text ? "text" : ""} ${r.tone || ""}">${r.grade ? seal(r.grade, r.grade_color) : ""}${r.text ? esc(tx(r.value)) : L(esc(r.value))}</span>
+        ${r.pct != null && !r.empty ? `<span class="bar"><i style="width:${Math.round(100 * r.pct)}%"></i></span>` : ""}
+        ${r.tiers ? `<span class="pc-rack">${ribbonRack(Object.fromEntries(r.tiers.map(x => [x.tier, x.have])), r.tiers.reduce((a, x) => a + x.of, 0))}</span>` : ""}
+        ${(r.chips || []).length ? `<dl class="pc-stats">${r.chips.map(([l, v]) => `<div><dt>${esc(tx(l))}</dt><dd>${L(esc(tx(String(v))))}</dd></div>`).join("")}</dl>` : ""}
+        ${r.foot ? `<span class="pc-foot">${esc(tx(r.foot))}</span>` : ""}
+      </span>
+    </${tag}>`; }).join("")}</div>`;
+}
 function boardRows(b) {
   if (b.kind === "moments") return b.rows.length ? `<div class="awards">${b.rows.map(a => awardCard(a)).join("")}</div>` : "";
   if (b.kind === "pairs") return b.rows.length ? `<div class="lbd">${b.rows.map((r, i) => `<div class="pair ${i < 3 ? "p" + (i + 1) : ""}">
@@ -684,6 +779,7 @@ function boardRows(b) {
       <div class="pct">${L(r.win_rate + "%")}<small>${esc(t("win rate"))}</small></div></div>`).join("")}</div>` : "";
   const live = b.rows.filter(r => !r.empty);
   if (!live.length) return "";
+  if (b.rows.length <= 6) { medalDefs(); return boardPoster(b); }
   return `<div class="lbd">${b.rows.map((r, i) => {
     const place = r.empty ? "–" : i + 1;
     const tag = r.match_id ? "a" : "div";
@@ -787,3 +883,25 @@ setInterval(() => { siteData(true).catch(() => {}); }, 120000);
 route();
 })();
 
+// Pointer-follow for the game slips and board cards: sets --mx/--my (-1..1) on the card under the mouse.
+// Mouse only, and nothing at all for people who ask for reduced motion.
+(() => {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  let cur = null, raf = 0, ev = null;
+  const clear = el => { if (el) { el.style.removeProperty("--mx"); el.style.removeProperty("--my"); } };
+  document.addEventListener("pointermove", e => {
+    if (e.pointerType !== "mouse") return;
+    ev = e;
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      const el = ev.target.closest?.(".slip, .pcard");
+      if (el !== cur) { clear(cur); cur = el; }
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      el.style.setProperty("--mx", (((ev.clientX - r.left) / r.width) * 2 - 1).toFixed(3));
+      el.style.setProperty("--my", (((ev.clientY - r.top) / r.height) * 2 - 1).toFixed(3));
+    });
+  }, { passive: true });
+  document.addEventListener("pointerleave", () => { clear(cur); cur = null; });
+})();
