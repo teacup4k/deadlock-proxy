@@ -6780,8 +6780,18 @@ async function fillSkippedGames(env, ctx) {
 //   ?type=medal_recount&status=1   - progress only, nothing scanned
 // KV "medal_recount:v1" holds the work in progress (one write per step).
 // ------------------------------------------------------------
-const RECOUNT_KEY = "medal_recount:v2";
-const RECOUNT_CHUNK = from => `medal_recount:v2:chunk:${from}`;
+const RECOUNT_KEY = "medal_recount:v3";
+const RECOUNT_CHUNK = (run, from) => `medal_recount:v3:${run}:${from}`; // one set of batches per recount
+
+// Fingerprint of everything that decides who has which medal: the medal rules, the stats each
+// game is turned into, and the rating model. If any of it changes, the stored medals are out of
+// date, and the cron recounts everything by itself (see medalAutoCheck) - no manual step needed.
+const MEDAL_RULES_HASH = (() => {
+  const src = [BADGES_V2.map(b => `${b.id}|${b.tier}|${b.l}|${b.test}`).join(";"), LAB_FIELDS.join(","), String(labRowsForMatch),
+    String(addRowToBadgeIndex), JSON.stringify(BADGE_GOALS), String(rateLobby), JSON.stringify(RATING_MODEL)].join("#");
+  let h = 5381; for (let i = 0; i < src.length; i++) h = ((h * 33) ^ src.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+})();
 // KV isn't instantly consistent between Cloudflare locations, so a step can read an older
 // progress marker. Each step therefore saves its batch under a key named after where the batch
 // starts: a step that repeats old work rewrites the same key with the same games - never a
@@ -6801,16 +6811,18 @@ async function medalRecountStep(env, ctx, opts = {}) {
   if (!kv) return { error: "no KV" };
   let st = null;
   if (!opts.reset) { try { st = JSON.parse((await kv.get(RECOUNT_KEY)) || "null"); } catch (e) {} }
-  if (!st || st.v !== 2) st = { v: 2, started: Math.floor(Date.now() / 1000), cursor: 0, done: false };
+  // a recount always uses today's rules: one started under other rules starts over
+  if (!st || st.v !== 3 || (st.rules !== MEDAL_RULES_HASH && !opts.statusOnly))
+    st = { v: 3, run: Date.now().toString(36), rules: MEDAL_RULES_HASH, started: Math.floor(Date.now() / 1000), cursor: 0, done: false };
   const live = await updateBadgeIndex(env, ctx, -1);
-  const progress = extra => ({ done: !!st.done, scanned_up_to_match: st.cursor, live_index_at_match: num(live?.cursor),
+  const progress = extra => ({ done: !!st.done, rules_up_to_date: live?.rules === MEDAL_RULES_HASH, scanned_up_to_match: st.cursor, live_index_at_match: num(live?.cursor),
     started: st.started, finished: st.finished || null, changes: st.changes || null, ...extra });
   if (opts.statusOnly || st.done) return progress();
 
   // The marker may be an older copy: follow the saved batches forward to the first one not done yet.
   for (let hops = 0; hops < 60; hops++) {
     let ch = null;
-    try { ch = JSON.parse((await kv.get(RECOUNT_CHUNK(st.cursor), { cacheTtl: 30 })) || "null"); } catch (e) {}
+    try { ch = JSON.parse((await kv.get(RECOUNT_CHUNK(st.run, st.cursor), { cacheTtl: 30 })) || "null"); } catch (e) {}
     if (!ch || ch.end || !(num(ch.next) > st.cursor)) break;
     st.cursor = num(ch.next);
   }
@@ -6836,7 +6848,7 @@ async function medalRecountStep(env, ctx, opts = {}) {
     if (list.length < LAB_PAGE) { reachedEnd = true; break; }
   }
   if (error) return progress({ error, next: "Call again to retry." });
-  await kv.put(RECOUNT_CHUNK(from), JSON.stringify({ from, next: cursor, end: reachedEnd, rows }), { expirationTtl: 14 * 86400 });
+  await kv.put(RECOUNT_CHUNK(st.run, from), JSON.stringify({ from, next: cursor, end: reachedEnd, rows }), { expirationTtl: 14 * 86400 });
   st.cursor = cursor;
   if (!reachedEnd) { await kv.put(RECOUNT_KEY, JSON.stringify(st)); return progress({ batch_games: rows.length, next: "Call again to continue." }); }
 
@@ -6845,7 +6857,7 @@ async function medalRecountStep(env, ctx, opts = {}) {
   let at = 0, batches = 0, games = 0;
   for (;;) {
     let ch = null;
-    try { ch = JSON.parse((await kv.get(RECOUNT_CHUNK(at))) || "null"); } catch (e) {}
+    try { ch = JSON.parse((await kv.get(RECOUNT_CHUNK(st.run, at))) || "null"); } catch (e) {}
     if (!ch) { st.cursor = at; await kv.put(RECOUNT_KEY, JSON.stringify(st)); return progress({ next: `Batch from match ${at} is missing - call again to redo it.` }); }
     batches++;
     for (const a of ch.rows) {
@@ -6883,7 +6895,7 @@ async function medalRecountStep(env, ctx, opts = {}) {
   }
   const before = medalSummary(cur);
   const fresh = { ...idx, cursor: Math.max(idx.cursor, num(cur?.cursor)), caught_up: true,
-    recent: cur?.recent || [], pending: cur?.pending || {}, gap_filled: num(cur?.gap_filled) + 1, recounted_at: Math.floor(Date.now() / 1000) };
+    recent: cur?.recent || [], pending: cur?.pending || {}, gap_filled: num(cur?.gap_filled) + 1, recounted_at: Math.floor(Date.now() / 1000), rules: MEDAL_RULES_HASH };
   await kv.put(BADGE_INDEX_KEY, JSON.stringify(fresh));
   BADGE_INDEX_MEM = fresh; BADGE_INDEX_MEM_AT = Date.now();
   await kv.put(RATING_MAP_KEY, JSON.stringify({ v: 1, m: rmap }));
@@ -6892,6 +6904,24 @@ async function medalRecountStep(env, ctx, opts = {}) {
   st.done = true; st.finished = Math.floor(Date.now() / 1000); st.games = games; st.batches = batches; st.carried_ratings = carried;
   await kv.put(RECOUNT_KEY, JSON.stringify(st));
   return progress({ games_counted: games, batches, next: "Done - the medal case now uses the recount." });
+}
+
+// Cron: if the stored medals were counted under different rules, recount (2 pages per run).
+async function medalAutoCheck(env, ctx) {
+  const kv = env.DEADLOCK_KV || env.KV;
+  if (!kv) return null;
+  const idx = await updateBadgeIndex(env, ctx, -1);
+  if (!idx || idx.rules === MEDAL_RULES_HASH) return { up_to_date: true };
+  if (!idx.rules && idx.recounted_at) {
+    // the recount of 10 Dec 2026 ran with exactly these rules - just record that once
+    let cur = idx;
+    try { const raw = await kv.get(BADGE_INDEX_KEY); if (raw) { const k = JSON.parse(raw); if (num(k.cursor) >= num(cur.cursor)) cur = k; } } catch (e) {}
+    cur.rules = MEDAL_RULES_HASH;
+    await kv.put(BADGE_INDEX_KEY, JSON.stringify(cur));
+    BADGE_INDEX_MEM = cur; BADGE_INDEX_MEM_AT = Date.now();
+    return { stamped: true };
+  }
+  return medalRecountStep(env, ctx, { pages: 2 });
 }
 
 // ?type=gap_fill - read-only status: which games are still missing, what was added so far.
@@ -9968,6 +9998,8 @@ export default {
       try { await scanBestGames(env, 2); } catch (e) { log("BEST SCAN ERR", e.message); }
       // Games the bulk scan skipped (they reached deadlock-api out of order) - a few per run.
       try { const gf = await fillSkippedGames(env, ctx); if (gf.added?.length || gf.failed?.length) log("GAP FILL", JSON.stringify(gf)); } catch (e) { log("GAP FILL ERR", e.message); }
+      // Medal rules changed since the medals were counted? Recount in the background.
+      try { const mc = await medalAutoCheck(env, ctx); if (mc && !mc.up_to_date) log("MEDAL RECOUNT", JSON.stringify(mc).slice(0, 300)); } catch (e) { log("MEDAL RECOUNT ERR", e.message); }
       for (const s of lbSettled) {
         if (s.status === "fulfilled") tasksOk++; else tasksFailed++;
       }
