@@ -781,7 +781,7 @@ footer a{color:var(--brass-lt)}
 /* ---------- the Weekly: old newsprint ---------- */
 .sheet.news{
   --paper-hi:#FBF8F1; --paper-lo:#E4DED1; --ink:#161411; --ink-2:#2A2622; --ink-3:#5A544B; --leather:#161411;
-  --line:rgba(22,20,17,.22); --win:#2D5F33; --loss:#8E2318;
+  --line:rgba(22,20,17,.22); --win:#161411; --loss:#161411;
   --news-head:"Old Standard TT", Georgia, serif;
   --news-body:"Old Standard TT", Georgia, serif;
   --display:var(--news-head); --cond:var(--news-body); --body:var(--news-body);
@@ -817,8 +817,8 @@ footer a{color:var(--brass-lt)}
 .sheet.news .press>img{display:block;border:1.5px solid var(--ink);filter:grayscale(1) contrast(1.3) brightness(1.06);mix-blend-mode:multiply;transition:filter .5s}
 .sheet.news .press::before{content:"";position:absolute;inset:0 0 auto;aspect-ratio:4/5;z-index:1;pointer-events:none;mix-blend-mode:multiply;opacity:.55;
   background:radial-gradient(circle,rgba(29,24,18,.75) .7px,transparent 1.25px) 0 0/3.5px 3.5px;transition:opacity .5s}
-.sheet.news .press:hover>img{filter:sepia(.25) contrast(1.08);mix-blend-mode:normal}
-.sheet.news .press:hover::before{opacity:0}
+.sheet.news .press:hover>img{filter:grayscale(1) contrast(1.3) brightness(1.06)}
+.sheet.news .press:hover::before{opacity:.55}
 .sheet.news .press figcaption{font:italic 400 16px/1.35 var(--news-body);padding-top:8px;margin-top:0;border-top:0}
 .sheet.news .press figcaption b{font:700 13px var(--news-head);color:var(--ink-3)}
 .sheet.news .lead-stat,.sheet.news .lead-stat:hover{background:none;border-radius:0;box-shadow:none;transform:none;padding:4px 0 16px;border-bottom:1px solid var(--line)}
@@ -1238,3 +1238,9 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
 .live-op .live-dot{width:8px;height:8px}
 .live-chip{background:#3A1F17!important;color:#FFD6CF!important;gap:7px}
 .live-chip .live-dot{width:8px;height:8px}
+
+/* the Weekly stays black and white: every picture, stamp and accent, hover included */
+.sheet.news img,.sheet.news .paper img:hover,.sheet.news .cluster img,.sheet.news .clip:hover img,.sheet.news .gos:hover img{filter:grayscale(1) contrast(1.25) brightness(1.04)!important}
+.sheet.news .kicker,.sheet.news .gos.shame .gos-t small,.sheet.news .numbers .delta.up,.sheet.news .numbers .delta.down{color:var(--ink)}
+.sheet.news .gstamp,.sheet.news .gos.fame .gstamp{color:var(--ink)}
+.sheet.news .seg button[aria-pressed="true"]{background:var(--ink);color:#F4F1E9}
