@@ -780,26 +780,22 @@ footer a{color:var(--brass-lt)}
 
 /* ---------- the Weekly: old newsprint ---------- */
 .sheet.news{
-  --paper-hi:#EDE0BE; --paper-lo:#D3BF94; --ink:#1D1812; --ink-2:#2E271D; --ink-3:#574B39; --leather:#1D1812;
-  --line:rgba(29,24,18,.28); --win:#2D5F33; --loss:#8E2318;
+  --paper-hi:#FBF8F1; --paper-lo:#E4DED1; --ink:#161411; --ink-2:#2A2622; --ink-3:#5A544B; --leather:#161411;
+  --line:rgba(22,20,17,.22); --win:#2D5F33; --loss:#8E2318;
   --news-head:"Old Standard TT", Georgia, serif;
   --news-body:"Old Standard TT", Georgia, serif;
   --display:var(--news-head); --cond:var(--news-body); --body:var(--news-body);
-  border-radius:2px;background-color:#E5D4AC;color:var(--ink);
-  box-shadow:inset 0 0 0 1px rgba(90,62,24,.25),inset 0 0 110px rgba(122,82,28,.42),inset 0 0 26px rgba(110,72,22,.3),0 2px 0 #CDB98C,0 4px 0 #BFA977,0 26px 70px rgba(0,0,0,.6);
+  border-radius:2px;background-color:#F4F1E9;color:var(--ink);
+  box-shadow:inset 0 0 0 1px rgba(60,50,35,.14),inset 0 0 80px rgba(120,100,70,.14),0 2px 0 #E2DCCE,0 4px 0 #D6CFBF,0 26px 70px rgba(0,0,0,.6);
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32 0 0 0 0 .22 0 0 0 0 .1 0 0 0 .55 -.18'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
-    linear-gradient(90deg,transparent calc(50% - 22px),rgba(95,66,28,.10) calc(50% - 2px),rgba(255,248,228,.35) 50%,rgba(95,66,28,.08) calc(50% + 3px),transparent calc(50% + 24px)),
-    linear-gradient(180deg,transparent calc(42% - 14px),rgba(95,66,28,.07) 42%,rgba(255,248,228,.22) calc(42% + 2px),transparent calc(42% + 16px)),
-    radial-gradient(38px 30px at 8% 18%,rgba(150,98,38,.22),transparent 70%),
-    radial-gradient(70px 55px at 91% 7%,rgba(150,98,38,.2),transparent 70%),
-    radial-gradient(26px 22px at 86% 61%,rgba(140,90,34,.2),transparent 70%),
-    radial-gradient(90px 60px at 14% 88%,rgba(150,98,38,.16),transparent 70%),
-    radial-gradient(18px 16px at 63% 94%,rgba(120,76,28,.24),transparent 70%),
-    radial-gradient(120% 90% at 50% 45%,transparent 55%,rgba(120,80,30,.22));
-  background-size:220px 220px,auto,auto,auto,auto,auto,auto,auto,auto;
-  background-repeat:repeat,no-repeat,no-repeat,no-repeat,no-repeat,no-repeat,no-repeat,no-repeat,no-repeat;
-  background-position:0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0,0 0}
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .27 0 0 0 0 .22 0 0 0 .32 -.1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    linear-gradient(90deg,transparent calc(50% - 20px),rgba(90,80,60,.06) calc(50% - 2px),rgba(255,255,255,.7) 50%,rgba(90,80,60,.05) calc(50% + 3px),transparent calc(50% + 22px)),
+    radial-gradient(60px 45px at 91% 6%,rgba(170,140,90,.09),transparent 70%),
+    radial-gradient(80px 55px at 12% 90%,rgba(170,140,90,.07),transparent 70%),
+    radial-gradient(130% 100% at 50% 45%,transparent 65%,rgba(140,120,90,.12));
+  background-size:220px 220px,auto,auto,auto,auto;
+  background-repeat:repeat,no-repeat,no-repeat,no-repeat,no-repeat;
+  background-position:0 0,0 0,0 0,0 0,0 0}
 .sheet.news .paper{font-family:var(--news-body)}
 .sheet.news .masthead{border-bottom:0;padding-bottom:6px}
 .sheet.news .mh-title{font:400 clamp(44px,7.4vw,96px)/1 "UnifrakturMaguntia", var(--news-head);letter-spacing:0;text-shadow:0 0 1px rgba(29,24,18,.55);color:#17120D}
@@ -818,7 +814,7 @@ footer a{color:var(--brass-lt)}
 .sheet.news .front-grid>:last-child{padding-inline-end:0}
 .sheet.news .press,.sheet.news .press:hover{margin:0;padding:0;background:none;transform:none;box-shadow:none}
 .sheet.news .press .tape{display:none}
-.sheet.news .press>img{display:block;border:1.5px solid var(--ink);filter:grayscale(1) sepia(.35) contrast(1.35) brightness(1.04);mix-blend-mode:multiply;transition:filter .5s}
+.sheet.news .press>img{display:block;border:1.5px solid var(--ink);filter:grayscale(1) contrast(1.3) brightness(1.06);mix-blend-mode:multiply;transition:filter .5s}
 .sheet.news .press::before{content:"";position:absolute;inset:0 0 auto;aspect-ratio:4/5;z-index:1;pointer-events:none;mix-blend-mode:multiply;opacity:.55;
   background:radial-gradient(circle,rgba(29,24,18,.75) .7px,transparent 1.25px) 0 0/3.5px 3.5px;transition:opacity .5s}
 .sheet.news .press:hover>img{filter:sepia(.25) contrast(1.08);mix-blend-mode:normal}
@@ -829,7 +825,7 @@ footer a{color:var(--brass-lt)}
 .sheet.news .lead-stat:last-child{border-bottom:0}
 .sheet.news .lead-stat{border-inline-start:0}
 .sheet.news .orn::before,.sheet.news .orn::after{height:5px;background:none;border-block:1px solid var(--ink)}
-.sheet.news .orn i{background:var(--ink);box-shadow:0 0 0 3px #E5D4AC,0 0 0 4.5px var(--ink)}
+.sheet.news .orn i{background:var(--ink);box-shadow:0 0 0 3px #F4F1E9,0 0 0 4.5px var(--ink)}
 .sheet.news .lead-stat small{font:italic 400 15px var(--news-body);color:var(--ink-3)}
 .sheet.news .lead-stat .huge{font:700 46px/1 var(--news-head);letter-spacing:-1px}
 .sheet.news .lead-stat b{font:700 20px/1.2 var(--news-head)}
@@ -854,7 +850,7 @@ footer a{color:var(--brass-lt)}
 .sheet.news .clip .detail{font:400 14px/1.35 var(--news-body)}
 .sheet.news .gossip{background:none;color:var(--ink);border-radius:0;border:1.5px solid var(--ink);padding:0 18px 18px;box-shadow:none}
 .sheet.news .gossip::before,.sheet.news .gossip::after{display:none}
-.sheet.news .gossip h2{margin:0 -18px;padding:8px 18px 6px;background:var(--ink);color:#EFE3C6;font:400 34px/1.1 "UnifrakturMaguntia", var(--news-head);text-align:center}
+.sheet.news .gossip h2{margin:0 -18px;padding:8px 18px 6px;background:var(--ink);color:#F8F5EE;font:400 34px/1.1 "UnifrakturMaguntia", var(--news-head);text-align:center}
 .sheet.news .gossip-sub{color:var(--ink-3);font:italic 400 16px var(--news-body);text-align:center;margin:10px 0 14px}
 .sheet.news .gos-grid{gap:0}
 .sheet.news .gos{border-radius:0;background:none;border:0;border-top:1px solid var(--line);box-shadow:none}
@@ -867,7 +863,7 @@ footer a{color:var(--brass-lt)}
 .sheet.news .gwho{color:var(--ink-3);font:400 14px/1.3 var(--news-body)}
 .sheet.news .gstamp{color:#9E2417}
 .sheet.news .gos.fame .gstamp{color:#2D5F33}
-.sheet.news .gstamp span{background:rgba(237,224,190,.9);font:700 12px/1 var(--news-head);letter-spacing:1px}
+.sheet.news .gstamp span{background:rgba(251,248,241,.92);font:700 12px/1 var(--news-head);letter-spacing:1px}
 .sheet.news .sqtable th{font:italic 400 14px var(--news-body);color:var(--ink-2);border-bottom:1.5px solid var(--ink)}
 .sheet.news .sqtable.box th{border-bottom:3px double var(--ink)}
 .sheet.news .sqtable.box tbody tr:nth-child(odd){background:rgba(255,248,228,.3)}
@@ -879,7 +875,7 @@ footer a{color:var(--brass-lt)}
   .sheet.news .front-grid>.numbers{margin:0;border:3px double var(--ink);padding-inline:14px}
 }
 @media (max-width:720px){
-  .sheet.news{background-size:180px 180px,auto,auto,auto,auto,auto,auto,auto,auto}
+  .sheet.news{background-size:180px 180px,auto,auto,auto,auto}
   .sheet.news .mh-title{font-size:46px;white-space:normal}
   .sheet.news .masthead .ear{max-width:none;font-size:13px}
   .sheet.news .gossip h2{font-size:28px}
