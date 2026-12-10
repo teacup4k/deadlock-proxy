@@ -9414,7 +9414,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "5";
+const SITE_BUILD = "6";
 const SITE_HOSTS = new Set(["fairfaxstats.com", "www.fairfaxstats.com"]);
 const SITE_PATH = /^\/(games|medals|weekly|boards|p|match|site)(\/|$)/;
 
