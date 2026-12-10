@@ -6780,7 +6780,12 @@ async function fillSkippedGames(env, ctx) {
 //   ?type=medal_recount&status=1   - progress only, nothing scanned
 // KV "medal_recount:v1" holds the work in progress (one write per step).
 // ------------------------------------------------------------
-const RECOUNT_KEY = "medal_recount:v1";
+const RECOUNT_KEY = "medal_recount:v2";
+const RECOUNT_CHUNK = from => `medal_recount:v2:chunk:${from}`;
+// KV isn't instantly consistent between Cloudflare locations, so a step can read an older
+// progress marker. Each step therefore saves its batch under a key named after where the batch
+// starts: a step that repeats old work rewrites the same key with the same games - never a
+// double count. The last step walks the chain of batches from the start and builds the index.
 
 function medalSummary(idx) {
   return Object.fromEntries(squadIds.map(id => {
@@ -6796,21 +6801,21 @@ async function medalRecountStep(env, ctx, opts = {}) {
   if (!kv) return { error: "no KV" };
   let st = null;
   if (!opts.reset) { try { st = JSON.parse((await kv.get(RECOUNT_KEY)) || "null"); } catch (e) {} }
-  if (!st || st.v !== 1) st = { v: 1, started: Math.floor(Date.now() / 1000), cursor: 0, games: 0, done: false, idx: { v: 3, cursor: 0, firsts: {}, best: {}, stats: {} }, rmap: {} };
+  if (!st || st.v !== 2) st = { v: 2, started: Math.floor(Date.now() / 1000), cursor: 0, done: false };
   const live = await updateBadgeIndex(env, ctx, -1);
-  const progress = () => ({ done: st.done, scanned_up_to_match: st.cursor, live_index_at_match: num(live?.cursor), games_counted_so_far: st.games,
-    started: st.started, finished: st.finished || null, changes: st.changes || null });
+  const progress = extra => ({ done: !!st.done, scanned_up_to_match: st.cursor, live_index_at_match: num(live?.cursor),
+    started: st.started, finished: st.finished || null, changes: st.changes || null, ...extra });
   if (opts.statusOnly || st.done) return progress();
-  if (st.lock && Date.now() - st.lock < 45000) return { busy: "another recount step is running - try again in a minute", ...progress() };
-  st.lock = Date.now();
-  try { await kv.put(RECOUNT_KEY, JSON.stringify(st)); } catch (e) {}
 
+  // 1) scan one batch, saved under its starting point
+  const from = st.cursor;
   const { map: itemMap } = await getItemAssetsMap(env, ctx);
-  let reachedEnd = false, error = null;
+  const rows = [];
+  let cursor = from, reachedEnd = false, error = null;
   for (let page = 0; page < Math.min(3, Math.max(1, opts.pages || 1)); page++) {
     let list;
     try {
-      const res = await fetch(labUrl(st.cursor + 1), { headers: API_HEADERS });
+      const res = await fetch(labUrl(cursor + 1), { headers: API_HEADERS });
       if (res.status === 404) { reachedEnd = true; break; }
       if (!res.ok) { error = `deadlock-api answered ${res.status}`; break; }
       list = await res.json();
@@ -6818,54 +6823,68 @@ async function medalRecountStep(env, ctx, opts = {}) {
     if (!Array.isArray(list) || !list.length) { reachedEnd = true; break; }
     list.sort((a, b) => num(a.match_id) - num(b.match_id));
     for (const m of list) {
-      const mid = num(m.match_id);
-      for (const r of labRowsForMatch(m, itemMap || {})) {
-        if (st.rmap[r.id]?.[mid] != null) continue; // never count a game twice
-        addRowToBadgeIndex(st.idx, r.id, mid, labRowObject(r.row));
-        (st.rmap[r.id] || (st.rmap[r.id] = {}))[mid] = ratingCode(r.row);
-        st.games++;
-      }
-      st.cursor = Math.max(st.cursor, mid);
+      for (const r of labRowsForMatch(m, itemMap || {})) rows.push([r.id, num(m.match_id), ...r.row]);
+      cursor = Math.max(cursor, num(m.match_id));
     }
     if (list.length < LAB_PAGE) { reachedEnd = true; break; }
   }
+  if (error) return progress({ error, next: "Call again to retry." });
+  await kv.put(RECOUNT_CHUNK(from), JSON.stringify({ from, next: cursor, end: reachedEnd, rows }), { expirationTtl: 14 * 86400 });
+  st.cursor = cursor;
+  if (!reachedEnd) { await kv.put(RECOUNT_KEY, JSON.stringify(st)); return progress({ batch_games: rows.length, next: "Call again to continue." }); }
 
-  // swap in once the recount has every game the live index has
-  if (reachedEnd && !error) {
-    let cur = live;
-    try { const raw = await kv.get(BADGE_INDEX_KEY); if (raw) { const k = JSON.parse(raw); if (num(k.cursor) >= num(cur?.cursor)) cur = k; } } catch (e) {}
-    if (st.cursor >= num(cur?.cursor)) {
-      // Old ratings the recount didn't see: games newer than the gap fill's reach are left out, so
-      // the gap fill counts them properly (it treats the rating map as "already counted"); older
-      // ones only keep their rating for the history pages.
-      const oldMap = await getRatingMap(env, cur);
-      const gapStart = Date.now() / 1000 - GAP_FILL_DAYS * 86400;
-      const startOf = new Map();
-      for (const e of cur?.recent || []) startOf.set(String(e.match_id), num(e.start));
-      const hist = await Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, historyUrl(id), CONFIG.TTL.HISTORY, env, ctx, false, null, { staleOk: true }).catch(() => ({}))));
-      hist.forEach(h => { for (const m of extractMatchList(h?.data)) startOf.set(String(m.match_id), unixTime(m.start_time)); });
-      let carried = 0;
-      for (const [id, games] of Object.entries(oldMap?.m || {})) for (const [mid, code] of Object.entries(games)) {
-        if (st.rmap[id]?.[mid] != null) continue;
-        const s0 = startOf.get(String(mid));
-        if (s0 && s0 >= gapStart) continue;
-        (st.rmap[id] || (st.rmap[id] = {}))[mid] = code; carried++;
-      }
-      const before = medalSummary(cur);
-      const fresh = { ...st.idx, v: 3, cursor: Math.max(st.cursor, num(cur?.cursor)), caught_up: true,
-        recent: cur?.recent || [], pending: cur?.pending || {}, gap_filled: num(cur?.gap_filled) + 1, recounted_at: Math.floor(Date.now() / 1000) };
-      await kv.put(BADGE_INDEX_KEY, JSON.stringify(fresh));
-      BADGE_INDEX_MEM = fresh; BADGE_INDEX_MEM_AT = Date.now();
-      await kv.put(RATING_MAP_KEY, JSON.stringify({ v: 1, m: st.rmap }));
-      const after = medalSummary(fresh);
-      st.changes = Object.fromEntries(Object.keys(after).map(n => [n, { before: before[n], after: after[n] }]));
-      st.done = true; st.finished = Math.floor(Date.now() / 1000); st.carried_from_old_map = carried;
-      st.idx = null; st.rmap = {}; // the work is in the live index now
+  // 2) the end: walk the batches from the start and build the new index
+  const idx = { v: 3, cursor: 0, firsts: {}, best: {}, stats: {} }, rmap = {};
+  let at = 0, batches = 0, games = 0;
+  for (;;) {
+    let ch = null;
+    try { ch = JSON.parse((await kv.get(RECOUNT_CHUNK(at))) || "null"); } catch (e) {}
+    if (!ch) { st.cursor = at; await kv.put(RECOUNT_KEY, JSON.stringify(st)); return progress({ next: `Batch from match ${at} is missing - call again to redo it.` }); }
+    batches++;
+    for (const a of ch.rows) {
+      const id = String(a[0]), mid = num(a[1]);
+      if (rmap[id]?.[mid] != null) continue; // never count a game twice
+      addRowToBadgeIndex(idx, id, mid, labRowObject(a.slice(2)));
+      (rmap[id] || (rmap[id] = {}))[mid] = ratingCode(a.slice(2));
+      games++;
     }
+    idx.cursor = Math.max(idx.cursor, num(ch.next));
+    if (ch.end) break;
+    if (num(ch.next) <= at) return progress({ error: "batch chain is broken - use reset=1" });
+    at = num(ch.next);
   }
-  st.lock = 0;
+
+  // 3) swap in, only if it has every game the live index has
+  let cur = live;
+  try { const raw = await kv.get(BADGE_INDEX_KEY); if (raw) { const k = JSON.parse(raw); if (num(k.cursor) >= num(cur?.cursor)) cur = k; } } catch (e) {}
+  if (idx.cursor < num(cur?.cursor)) { await kv.put(RECOUNT_KEY, JSON.stringify(st)); return progress({ next: "New games came in meanwhile - call again." }); }
+  // Old ratings the recount didn't see: games newer than the gap fill's reach are left out, so
+  // the gap fill counts them properly (it treats the rating map as "already counted"); older
+  // ones only keep their rating for the history pages.
+  const oldMap = await getRatingMap(env, cur);
+  const gapStart = Date.now() / 1000 - GAP_FILL_DAYS * 86400;
+  const startOf = new Map();
+  for (const e of cur?.recent || []) startOf.set(String(e.match_id), num(e.start));
+  const hist = await Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, historyUrl(id), CONFIG.TTL.HISTORY, env, ctx, false, null, { staleOk: true }).catch(() => ({}))));
+  hist.forEach(h => { for (const m of extractMatchList(h?.data)) startOf.set(String(m.match_id), unixTime(m.start_time)); });
+  let carried = 0;
+  for (const [id, gm] of Object.entries(oldMap?.m || {})) for (const [mid, code] of Object.entries(gm)) {
+    if (rmap[id]?.[mid] != null) continue;
+    const s0 = startOf.get(String(mid));
+    if (s0 && s0 >= gapStart) continue;
+    (rmap[id] || (rmap[id] = {}))[mid] = code; carried++;
+  }
+  const before = medalSummary(cur);
+  const fresh = { ...idx, cursor: Math.max(idx.cursor, num(cur?.cursor)), caught_up: true,
+    recent: cur?.recent || [], pending: cur?.pending || {}, gap_filled: num(cur?.gap_filled) + 1, recounted_at: Math.floor(Date.now() / 1000) };
+  await kv.put(BADGE_INDEX_KEY, JSON.stringify(fresh));
+  BADGE_INDEX_MEM = fresh; BADGE_INDEX_MEM_AT = Date.now();
+  await kv.put(RATING_MAP_KEY, JSON.stringify({ v: 1, m: rmap }));
+  const after = medalSummary(fresh);
+  st.changes = Object.fromEntries(Object.keys(after).map(n => [n, { before: before[n], after: after[n] }]));
+  st.done = true; st.finished = Math.floor(Date.now() / 1000); st.games = games; st.batches = batches; st.carried_ratings = carried;
   await kv.put(RECOUNT_KEY, JSON.stringify(st));
-  return { ...progress(), error, next: st.done ? "Done - the medal case now uses the recount." : "Call again to continue." };
+  return progress({ games_counted: games, batches, next: "Done - the medal case now uses the recount." });
 }
 
 // ?type=gap_fill - read-only status: which games are still missing, what was added so far.
