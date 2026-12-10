@@ -9788,6 +9788,15 @@ async function handleSite(mode, url, env, ctx, headers) {
       return json(body, 200, 60);
     }
     if (mode === "live") {
+      if (url.searchParams.get("check") === "1") {
+        // one-off check: the whole unfiltered active list, to see whether a squad game is on it at all
+        let all = [];
+        try { const r = await fetch("https://api.deadlock-api.com/v1/matches/active", { headers: API_HEADERS }); all = r.ok ? await r.json() : []; } catch (e) {}
+        const ids = new Set(Object.keys(SQUAD_MAP));
+        const hits = (Array.isArray(all) ? all : []).filter(m => (m.players || []).some(p => ids.has(String(p.account_id))));
+        return json({ active_total: Array.isArray(all) ? all.length : null, squad_hits: hits.map(m => ({ match_id: String(m.match_id), players: (m.players || []).filter(p => ids.has(String(p.account_id))).map(p => SQUAD_MAP[String(p.account_id)]) })),
+          lowest_listed_rank_hint: (Array.isArray(all) ? all : []).map(m => m.match_score).filter(x => x != null).sort((a, b) => a - b)[0] ?? null }, 200, 0);
+      }
       return json(await squadLiveMatches(), 200, 30);
     }
     if (mode === "match_data") {
