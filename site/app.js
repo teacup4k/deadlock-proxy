@@ -4,7 +4,7 @@
 // ---------- Arabic ----------
 // UI text is written in English and looked up here. Anything missing simply stays in English.
 const AR = {
-  "Squad ledger for five operatives": "سجلّ الفرقة لخمسة عملاء",
+  "Every soul accounted for": "كلّ روحٍ في الحساب",
   "Opening the ledger…": "جارٍ فتح السجل…",
   "Solo": "منفرد", "Duo": "ثنائي", "Squad of {n}": "فرقة من {n}", "Full squad": "الفرقة كاملة", "Everyone": "الجميع", "Wins": "انتصارات", "Losses": "خسائر",
   "Today": "اليوم", "Yesterday": "أمس", "{w}–{l} that day": "{w}–{l} في ذلك اليوم", "No games match this filter.": "لا توجد مباريات تطابق هذا الاختيار.",
@@ -837,26 +837,76 @@ function rankShow(p) {
   if (!r?.name) return "";
   const tier = rankTier(r.name), lvl = (tier / 11).toFixed(3), src = r.image_live || r.image;
   const pips = r.subrank ? `<span class="rs-pips" aria-hidden="true">${[1, 2, 3, 4, 5, 6].map(i => `<i class="${i <= r.subrank ? "on" : ""}"></i>`).join("")}</span>` : "";
-  return `<div class="rank-show t${tier}" style="--rc:${RANK_COLOR[tier]};--lvl:${lvl}" data-tier="${tier}" tabindex="0" aria-label="${esc(t("Rank: {r}", { r: r.name }))}">
-    <canvas class="rs-fx" aria-hidden="true"></canvas>
+  return `<div class="rank-show t${tier}${tier >= 9 ? " hi" : ""}" style="--rc:${RANK_COLOR[tier]};--lvl:${lvl}" data-tier="${tier}" tabindex="0" aria-label="${esc(t("Rank: {r}", { r: r.name }))}">
+    <canvas class="rs-fx" aria-hidden="true"></canvas>${tier >= 9 ? `<svg class="rs-cracks" aria-hidden="true"></svg>` : ""}
     <span class="rs-stage" aria-hidden="true">${tier >= 8 ? `<span class="rs-rays"></span>` : ""}<span class="rs-halo"></span>
       ${src ? `<img class="rs-emblem" src="${esc(src)}" data-alt="${esc(r.image_live && r.image ? r.image : "")}" alt="" onerror="if(this.dataset.alt){this.src=this.dataset.alt;this.dataset.alt=''}else{this.remove()}">` : ""}</span>
     <span class="rs-name">${esc(r.name)}</span>${pips}
     <span class="rs-pts">${r.points != null ? esc(t("{n} pts", { n: n(r.points) })) : ""}${r.subrank && r.subrank < 6 ? "" : ""}</span>
   </div>`;
 }
+// Phantom and up: the aura has cracked the plaque. Jagged glowing cracks run from the emblem
+// out through the frame, with shards of the plaque drifting off where they break through.
+// Seeded by tier so the same rank always cracks the same way.
+function breakBox(el) {
+  const svg = el.querySelector(".rs-cracks"), stage = el.querySelector(".rs-stage");
+  if (!svg || !stage) return;
+  const tier = +el.dataset.tier, W = el.offsetWidth, H = el.offsetHeight, P = 48;
+  const sr = stage.getBoundingClientRect(), er = el.getBoundingClientRect();
+  const cx = sr.left - er.left + sr.width / 2 + P, cy = sr.top - er.top + sr.height / 2 + P;
+  let seed = tier * 9973 + 7;
+  const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const inside = (x, y) => x > P && x < W + P && y > P && y < H + P;
+  const n = tier >= 11 ? 8 : tier >= 10 ? 6 : 4;
+  const paths = [], flares = [], shards = [];
+  const walk = (x, y, a, len, ext, main) => {
+    const pts = [[x, y]]; let out = 0, exit = null;
+    for (let i = 0; i < 60 && len > 0; i++) {
+      a += (rnd() - .5) * .55; const st = 10 + rnd() * 14;
+      x += Math.cos(a) * st; y += Math.sin(a) * st; len -= st; pts.push([x, y]);
+      if (!inside(x, y)) { if (!exit) exit = [x, y, a]; out += st; if (out > ext) break; }
+      if (main && i > 1 && rnd() < .2) paths.push({ d: walk(x, y, a + (rnd() < .5 ? -1 : 1) * (.5 + rnd() * .5), 26 + rnd() * 40, 10, false).d, w: .65 });
+    }
+    return { d: "M" + pts.map(p => p[0].toFixed(1) + " " + p[1].toFixed(1)).join("L"), exit };
+  };
+  for (let i = 0; i < n; i++) {
+    let a = -Math.PI / 2 + (i / n) * Math.PI * 2 + (rnd() - .5) * .5; const r0 = 72 + rnd() * 10;
+    const down = Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2));   // keep the name and points clear
+    if (Math.abs(down) < .75) a = Math.PI / 2 + Math.sign(down || 1) * .8;
+    const c = walk(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0, a, 900, 18 + rnd() * 26, true);
+    paths.push({ d: c.d, w: 1 });
+    if (c.exit) {
+      const [ex, ey, ea] = c.exit; flares.push([ex, ey]);
+      const k = 2 + (rnd() * 2 | 0);
+      for (let j = 0; j < k; j++) {
+        const da = ea + (rnd() - .5) * 1.1, dist = 12 + rnd() * 30, sx = ex + Math.cos(da) * dist, sy = ey + Math.sin(da) * dist, sz = 4 + rnd() * 7;
+        const pts = [0, 1, 2].map(m => { const aa = rnd() * 6.28 + m * 2.1; return `${(sx + Math.cos(aa) * sz).toFixed(1)},${(sy + Math.sin(aa) * sz * .8).toFixed(1)}`; }).join(" ");
+        shards.push(`<polygon class="rs-shard" points="${pts}" style="--dx:${(Math.cos(da) * (8 + rnd() * 14)).toFixed(1)}px;--dy:${(Math.sin(da) * (8 + rnd() * 14) - 6).toFixed(1)}px;--rot:${((rnd() - .5) * 70).toFixed(0)}deg;--d:${(2.6 + rnd() * 2.4).toFixed(2)}s;--del:${(-rnd() * 4).toFixed(2)}s"/>`);
+      }
+    }
+  }
+  svg.setAttribute("viewBox", `0 0 ${W + 2 * P} ${H + 2 * P}`);
+  svg.style.cssText = `left:${-P}px;top:${-P}px;width:${W + 2 * P}px;height:${H + 2 * P}px`;
+  svg.innerHTML = `<g class="rs-crack-ink">${paths.map(p => `<path d="${p.d}" stroke-width="${(3.6 * p.w).toFixed(2)}"/>`).join("")}</g>
+    <g class="rs-crack-glow">${paths.map((p, i) => `<path d="${p.d}" pathLength="1" style="--i:${i}" stroke-width="${(3.2 * p.w).toFixed(2)}"/>`).join("")}</g>
+    <g class="rs-crack-core">${paths.map((p, i) => `<path d="${p.d}" pathLength="1" style="--i:${i}" stroke-width="${(1.1 * p.w).toFixed(2)}"/>`).join("")}</g>
+    ${flares.map(([x, y], i) => `<circle class="rs-flare" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="13" style="--i:${i}"/>`).join("")}
+    <g class="rs-shards">${shards.join("")}</g>`;
+}
 function startRankFx(el) {
   if (!el) return;
   const cv = el.querySelector(".rs-fx"), tier = +el.dataset.tier;
-  const count = tier < 1 ? 0 : Math.round(Math.pow(tier / 11, 1.4) * 80) + 6;
+  if (tier < 9) return;                      // below Phantom the plaque stays still
+  breakBox(el);
+  const count = Math.round(Math.pow(tier / 11, 1.4) * 80) + 6;
   if (!cv || !count || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const ctx = cv.getContext("2d"), dpr = Math.min(2, devicePixelRatio || 1);
   const col = getComputedStyle(el).getPropertyValue("--rc").trim() || "#D9B866";
-  let W = 0, H = 0, hot = false, last = performance.now();
-  const size = () => { const b = cv.getBoundingClientRect(); W = b.width; H = b.height; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  let W = 0, H = 0, CX = 0, CY = 0, hot = false, last = performance.now();
+  const size = () => { const b = cv.getBoundingClientRect(), s = el.querySelector(".rs-stage").getBoundingClientRect(); W = b.width; H = b.height; CX = s.left - b.left + s.width / 2; CY = s.top - b.top + s.height / 2; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
   size();
-  const spawn = (p, fresh) => { const a = Math.random() * Math.PI * 2, r0 = 46 + Math.random() * 44;
-    p.x = W / 2 + Math.cos(a) * r0; p.y = H * .4 + Math.sin(a) * r0 * .8 + (fresh ? 0 : Math.random() * 30);
+  const spawn = (p, fresh) => { const a = Math.random() * Math.PI * 2, r0 = 46 + Math.random() * 60;
+    p.x = CX + Math.cos(a) * r0; p.y = CY + Math.sin(a) * r0 * .8 + (fresh ? 0 : Math.random() * 30);
     p.vx = (Math.random() - .5) * 14; p.vy = -(14 + Math.random() * 26) * (.7 + tier / 16); p.life = 0; p.max = 1.4 + Math.random() * 1.8;
     p.r = (.9 + Math.random() * 1.9) * (tier >= 10 ? 1.3 : 1); p.tw = Math.random() * 6; return p; };
   const ps = Array.from({ length: count }, () => { const p = spawn({}, false); p.life = Math.random() * p.max; return p; });
@@ -970,6 +1020,7 @@ async function route(restoreY) {
   const me = ++token;
   if (!soft && restoreY == null) window.scrollTo({ top: 0 });
   if (!soft) { delete view.dataset.file; }
+  view.classList.toggle("news", top === "weekly");
   try {
     if (top === "p" && parts[1]) await viewPlayer(soft, parts[1], parts[2], parts[3]);
     else if (top === "games") await viewGames(soft);
@@ -1036,7 +1087,7 @@ route();
     if (raf) return;
     raf = requestAnimationFrame(() => {
       raf = 0;
-      const el = ev.target.closest?.(".slip, .pcard, .medal.have, .rank-show");
+      const el = ev.target.closest?.(".slip, .pcard, .medal.have, .rank-show.hi");
       if (el !== cur) { clear(cur); cur = el; }
       if (!el) return;
       const r = el.getBoundingClientRect();
