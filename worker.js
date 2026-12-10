@@ -6807,6 +6807,13 @@ async function medalRecountStep(env, ctx, opts = {}) {
     started: st.started, finished: st.finished || null, changes: st.changes || null, ...extra });
   if (opts.statusOnly || st.done) return progress();
 
+  // The marker may be an older copy: follow the saved batches forward to the first one not done yet.
+  for (let hops = 0; hops < 60; hops++) {
+    let ch = null;
+    try { ch = JSON.parse((await kv.get(RECOUNT_CHUNK(st.cursor), { cacheTtl: 30 })) || "null"); } catch (e) {}
+    if (!ch || ch.end || !(num(ch.next) > st.cursor)) break;
+    st.cursor = num(ch.next);
+  }
   // 1) scan one batch, saved under its starting point
   const from = st.cursor;
   const { map: itemMap } = await getItemAssetsMap(env, ctx);
