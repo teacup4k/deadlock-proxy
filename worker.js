@@ -6647,6 +6647,151 @@ async function updateBadgeIndex(env, ctx, wantMatchId = 0) {
   return idx;
 }
 
+// ------------------------------------------------------------
+// GAP FILL: games the bulk scan skipped.
+// The scan asks for squad games newer than its cursor. deadlock-api doesn't always receive
+// games in match_id order, so a game that arrives after a newer one is already behind the
+// cursor and never gets scanned (seen live: 6 of elyas's 48 games in the week of 27 Nov).
+// Each cron run, this compares every player's match history (last GAP_FILL_DAYS) against the
+// games already counted (the rating map), downloads a few missing games one by one, and adds
+// them exactly like the scan would: week log, badge index (games, MVPs, badges, personal
+// bests), rating map, recent games and the best-games list. The rating map doubles as the
+// "already counted" list, so a game is never added twice. Games that can't be rated (missing
+// player stats, not on the API) are remembered in KV "gap_fill:v1" and not tried again.
+// KV writes only happen when a game is actually found.
+// ------------------------------------------------------------
+const GAP_FILL_KEY = "gap_fill:v1";
+const GAP_FILL_DAYS = 60;
+const GAP_FILL_PER_RUN = 2;   // single-match downloads per cron run, newest first
+const GAP_FILL_MAX_TRIES = 4; // API errors before a game is given up on
+
+function gapCandidates(histories, rmap, idx, weekLog, state) {
+  const cutoff = Date.now() / 1000 - GAP_FILL_DAYS * 86400;
+  const cursor = num(idx?.cursor);
+  const out = new Map(); // match_id -> { match_id, start, players: [ids] }
+  squadIds.forEach((id, i) => {
+    const mine = rmap?.m?.[id] || {};
+    for (const m of extractMatchList(histories[i]?.data)) {
+      const mid = num(m.match_id), st = unixTime(m.start_time);
+      if (!mid || mid > cursor || st < cutoff) continue;            // not scanned yet (the scan will get it) / too old
+      if (m.from_badge_scan || isStreetBrawlMatch(m)) continue;
+      if (m.match_mode != null && ![1, 4, 8].includes(m.match_mode)) continue; // private lobby, bots, etc. never count
+      if (num(m.match_duration_s) && num(m.match_duration_s) < 480) continue;  // under 8 minutes never counts
+      if (mine[mid] != null || weekLog?.games?.[mid]) continue;      // already counted
+      if (state.dead[mid] === -1 || num(state.dead[mid]) >= GAP_FILL_MAX_TRIES) continue;
+      const c = out.get(mid) || { match_id: mid, start: st, players: [] };
+      c.players.push(id);
+      out.set(mid, c);
+    }
+  });
+  return [...out.values()].sort((a, b) => b.match_id - a.match_id);
+}
+
+async function fillSkippedGames(env, ctx) {
+  const kv = env.DEADLOCK_KV || env.KV;
+  if (!kv) return { skipped: "no KV" };
+  let state = null;
+  try { state = JSON.parse((await kv.get(GAP_FILL_KEY)) || "null"); } catch (e) {}
+  if (!state || state.v !== 1) state = { v: 1, dead: {}, added: [], runs: 0 };
+  let idx = await updateBadgeIndex(env, ctx, -1);
+  const [rmap, weekLog, histories] = await Promise.all([
+    getRatingMap(env, idx),
+    readWeekLog(kv),
+    Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, historyUrl(id), CONFIG.TTL.HISTORY, env, ctx, false, null, { staleOk: true }).catch(() => ({}))))
+  ]);
+  const todo = gapCandidates(histories, rmap, idx, weekLog, state);
+  const report = { missing: todo.length, checked: [], added: [], failed: [] };
+  if (!todo.length) return report;
+
+  const { map: itemMap } = await getItemAssetsMap(env, ctx);
+  const found = []; // { id, s, d, r: [[account_id, row]] }
+  let stateChanged = false;
+  for (const c of todo.slice(0, GAP_FILL_PER_RUN)) {
+    report.checked.push(c.match_id);
+    const res = await getEndpointData(`matchdetails:${c.match_id}`, `${API_BASE}/matches/${c.match_id}/metadata`, CONFIG.TTL.HISTORY, env, ctx, false);
+    if (res.error || !res.data) {
+      state.dead[c.match_id] = num(state.dead[c.match_id]) + 1; stateChanged = true;
+      report.failed.push({ match_id: c.match_id, error: String(res.error || "no data") });
+      continue;
+    }
+    const raw = unwrapPayload(res.data);
+    const mi = pickField(raw, ["match_info"]) || raw;
+    let rows = [];
+    try { rows = labRowsForMatch(rawMatchToBulk(mi), itemMap || {}); } catch (e) { rows = []; }
+    // only rows not counted yet (a game can be missing for one player and not another)
+    rows = rows.filter(r => rmap?.m?.[r.id]?.[c.match_id] == null);
+    if (!rows.length) { state.dead[c.match_id] = -1; stateChanged = true; report.failed.push({ match_id: c.match_id, error: "can't be rated (missing player stats)" }); continue; }
+    const s = unixTime(mi.start_time) || c.start;
+    found.push({ id: c.match_id, s, d: num(mi.duration_s), r: rows.map(r => [r.id, r.row]), bulk: rawMatchToBulk(mi) });
+  }
+
+  if (found.length) {
+    // re-read the index right before changing it, so a scan that finished meanwhile isn't overwritten
+    try { const rawIdx = await kv.get(BADGE_INDEX_KEY); if (rawIdx) { const k = JSON.parse(rawIdx); if (k?.v === 3 && num(k.cursor) >= num(idx?.cursor)) idx = k; } } catch (e) {}
+    for (const g of found) {
+      const entry = { match_id: g.id, start: g.s, dur_s: g.d, rows: [] };
+      for (const [id, row] of g.r) {
+        const ro = labRowObject(row);
+        const fresh = addRowToBadgeIndex(idx, id, g.id, ro);
+        entry.rows.push({ id, hero_id: ro.hero_id, k: ro.kills, d: ro.deaths, a: ro.assists, rating: ro.rating, won: ro.won, nw: ro.nw, lh: ro.lh, new: fresh });
+      }
+      // keep the 25 NEWEST games (a late game only gets in if it's among them)
+      idx.recent = [...(idx.recent || []).filter(x => x.match_id !== g.id), entry].sort((a, b) => a.match_id - b.match_id).slice(-25);
+      report.added.push({ match_id: g.id, players: g.r.map(([id]) => SQUAD_MAP[id] || id) });
+      state.added = [...state.added, g.id].slice(-200);
+    }
+    idx.gap_filled = num(idx.gap_filled) + found.length; // the weekly report memo watches this
+    await kv.put(BADGE_INDEX_KEY, JSON.stringify(idx));
+    BADGE_INDEX_MEM = idx; BADGE_INDEX_MEM_AT = Date.now();
+    const weekGames = found.filter(g => g.s >= Date.now() / 1000 - WEEK_LOG_KEEP_S).map(({ bulk, ...g }) => g);
+    if (weekGames.length) await appendWeekLog(kv, weekGames);
+    await appendRatingMap(kv, found.flatMap(g => g.r.map(([id, row]) => [String(id), g.id, ratingCode(row)])));
+    // best-games top 10 (the list only; its game counts come from its own scan)
+    try {
+      const best = await readBestGames(env);
+      if (best?.players) {
+        let bestChanged = false;
+        for (const g of found) for (const { account_id, game } of rateBulkMatch(g.bulk)) {
+          const pl = best.players[account_id]; if (!pl) continue;
+          if (pl.top.some(t => String(t.match_id) === String(game.match_id))) continue;
+          if (pl.top.length >= BEST_GAMES_TOP_N && game.rating <= pl.top.at(-1).rating) continue;
+          pl.top.push(game); pl.top.sort((a, b) => b.rating - a.rating); pl.top.length = Math.min(pl.top.length, BEST_GAMES_TOP_N);
+          bestChanged = true;
+        }
+        if (bestChanged) await kv.put(BEST_GAMES_KEY, JSON.stringify(best));
+      }
+    } catch (e) { log("GAP BEST ERR", e.message); }
+    stateChanged = true;
+  }
+  if (stateChanged) {
+    state.runs++; state.last_run = Math.floor(Date.now() / 1000);
+    try { await kv.put(GAP_FILL_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+  return report;
+}
+
+// ?type=gap_fill - read-only status: which games are still missing, what was added so far.
+async function handleGapFillStatus(env, ctx, headers) {
+  const kv = env.DEADLOCK_KV || env.KV;
+  let state = null;
+  try { state = JSON.parse((kv && await kv.get(GAP_FILL_KEY)) || "null"); } catch (e) {}
+  state = state?.v === 1 ? state : { v: 1, dead: {}, added: [], runs: 0 };
+  const idx = await updateBadgeIndex(env, ctx, -1);
+  const [rmap, weekLog, histories] = await Promise.all([
+    getRatingMap(env, idx), readWeekLog(kv),
+    Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, historyUrl(id), CONFIG.TTL.HISTORY, env, ctx, false, null, { staleOk: true }).catch(() => ({}))))
+  ]);
+  const todo = gapCandidates(histories, rmap, idx, weekLog, state);
+  return new Response(JSON.stringify({
+    still_missing: todo.length,
+    next_up: todo.slice(0, 10).map(c => ({ match_id: c.match_id, start: c.start, players: c.players.map(id => SQUAD_MAP[id] || id) })),
+    added_so_far: state.added.length, added: state.added.slice(-30),
+    gave_up: Object.entries(state.dead).filter(([, v]) => v === -1 || v >= GAP_FILL_MAX_TRIES).map(([k]) => k),
+    runs: state.runs, last_run: state.last_run || null,
+    note: `Checks the last ${GAP_FILL_DAYS} days. Every cron run (10 min) adds up to ${GAP_FILL_PER_RUN} missing games, newest first.`
+  }), { headers: { ...headers, "Cache-Control": "no-store" } });
+}
+
 // A fresh game the bulk endpoint hasn't listed yet: remember what was earned in it, so
 // the NEXT fresh game doesn't announce the same badge again before the scan catches up.
 async function rememberPendingBadges(env, idx, matchId, byAccount) {
@@ -8017,9 +8162,10 @@ const wkNames = ids => joinNames(ids.map(wkName));
 async function buildWeeklyReport(env, ctx, which = "last") {
   const memoKey = `weekly_report_memo:${which}:${getLastFridayCheckpointSeconds()}`;
   const memo = memoryCache.get(memoKey);
-  if (memo && Date.now() - memo.t < (which === "current" ? 600000 : 3600000) && memo.cursor === num(BADGE_INDEX_MEM?.cursor)) return memo.rep;
+  const stamp = `${num(BADGE_INDEX_MEM?.cursor)}:${num(BADGE_INDEX_MEM?.gap_filled)}`; // a gap-filled game changes the week too
+  if (memo && Date.now() - memo.t < (which === "current" ? 600000 : 3600000) && memo.cursor === stamp) return memo.rep;
   const rep = await computeWeeklyReport(env, ctx, which);
-  if (rep.log_complete) memoryCache.set(memoKey, { t: Date.now(), cursor: num(BADGE_INDEX_MEM?.cursor), rep });
+  if (rep.log_complete) memoryCache.set(memoKey, { t: Date.now(), cursor: stamp, rep });
   return rep;
 }
 async function computeWeeklyReport(env, ctx, which = "last") {
@@ -8255,7 +8401,7 @@ async function runWeeklyPost(env, ctx, idx) {
 async function handleWeeklyReport(url, env, ctx, headers) {
   const which = url.searchParams.get("week") === "current" ? "current" : "last";
   const rep = await buildWeeklyReport(env, ctx, which);
-  const stamp = num(BADGE_INDEX_MEM?.cursor);
+  const stamp = num(BADGE_INDEX_MEM?.cursor) + num(BADGE_INDEX_MEM?.gap_filled);
   const who = url.searchParams.get("player");
   if (who) {
     const id = resolveSquadIdentifier(who);
@@ -9691,6 +9837,8 @@ export default {
       // Best-game scan: a few bulk pages per run until the whole history is
       // rated, then just the new games.
       try { await scanBestGames(env, 2); } catch (e) { log("BEST SCAN ERR", e.message); }
+      // Games the bulk scan skipped (they reached deadlock-api out of order) - a few per run.
+      try { const gf = await fillSkippedGames(env, ctx); if (gf.added?.length || gf.failed?.length) log("GAP FILL", JSON.stringify(gf)); } catch (e) { log("GAP FILL ERR", e.message); }
       for (const s of lbSettled) {
         if (s.status === "fulfilled") tasksOk++; else tasksFailed++;
       }
@@ -9844,6 +9992,9 @@ export default {
     }
     if (mode === "upstream") {
       return await handleUpstreamCheck(env, RESPONSE_HEADERS);
+    }
+    if (mode === "gap_fill") {
+      return await handleGapFillStatus(env, ctx, RESPONSE_HEADERS);
     }
     if (mode === "freshness") {
       return await handleFreshness(env, ctx, RESPONSE_HEADERS);
