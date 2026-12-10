@@ -1,0 +1,33 @@
+{
+  // Must match the Worker's name in the Cloudflare dashboard exactly.
+  "name": "deadlock-api-proxy",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-08",
+
+  // Keep any plain-text variables set in the dashboard. Secrets
+  // (BOTGHOST_API_KEY, BOTGHOST_WEBHOOK_URL, ...) are never touched by deploys.
+  "keep_vars": true,
+
+  "kv_namespaces": [
+    // deadlock-cache
+    { "binding": "DEADLOCK_KV", "id": "8236e98365f1488489cc0d93c7d8c38c" }
+  ],
+
+  "triggers": {
+    "crons": ["*/10 * * * *"]
+  },
+
+  "routes": [
+    { "pattern": "fairfaxstats.com", "custom_domain": true },
+    { "pattern": "api.fairfaxstats.com", "custom_domain": true }
+  ],
+
+  "workers_dev": true,
+  "preview_urls": false,
+
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": { "invocation_logs": true }
+  }
+}

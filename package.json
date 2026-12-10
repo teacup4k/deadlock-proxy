@@ -1,1 +1,7 @@
-
+{
+  "name": "deadlock-api-proxy",
+  "private": true,
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}
