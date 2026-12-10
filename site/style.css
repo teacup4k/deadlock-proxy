@@ -922,11 +922,12 @@ html[lang="ar"] .sheet.news .gossip h2{font-family:"Reem Kufi", serif;font-weigh
 .mem:hover .mem-shot img{transform:scale(1.04)}
 .mem-shot:focus-visible{outline:3px solid var(--brass);outline-offset:3px}
 .mem-none{display:grid;place-items:center;height:100%;font:400 22px var(--display);color:var(--brass-lt)}
-.mem-play{position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px 0 0 -31px;border-radius:50%;display:grid;place-items:center;
-  background:radial-gradient(circle at 38% 30%,#F4D98C,#B08A3E 55%,#6E521E);box-shadow:0 0 0 3px rgba(20,13,8,.55),0 8px 20px rgba(0,0,0,.5);transition:transform .3s cubic-bezier(.3,1.6,.5,1)}
-.mem-play svg{width:28px;height:28px;fill:#1C140D;margin-inline-start:4px}
-html[dir="rtl"] .mem-play svg{margin:0 4px 0 0}
-.mem:hover .mem-play{transform:scale(1.12)}
+.mem-play{position:absolute;left:50%;top:50%;width:42px;height:42px;margin:-21px 0 0 -21px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(20,13,8,.55);border:1.5px solid rgba(217,184,102,.85);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+  box-shadow:0 4px 12px rgba(0,0,0,.35);opacity:.9;transition:transform .25s ease,opacity .25s,background .25s}
+.mem-play svg{width:17px;height:17px;fill:#F3E2B0;margin-inline-start:2px}
+html[dir="rtl"] .mem-play svg{margin:0 2px 0 0}
+.mem:hover .mem-play,.mem-shot:focus-visible .mem-play{transform:scale(1.1);opacity:1;background:rgba(20,13,8,.72)}
 .mem-len{position:absolute;inset-inline-end:8px;bottom:8px;padding:2px 7px;border-radius:4px;background:rgba(20,13,8,.78);color:var(--paper-hi);font:600 14px var(--cond)}
 .mem-cap{display:flex;flex-direction:column;gap:4px;padding:11px 4px 0}
 .mem-cap b{font:400 21px/1.2 var(--display);color:var(--ink);overflow-wrap:anywhere}
