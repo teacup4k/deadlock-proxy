@@ -23,6 +23,65 @@ const AR = {
   "Valve's end-of-game MVP went to {name} {big} times.": "حصل {name} على لقب أفضل لاعب من Valve {big} مرات.", "{name} unlocked {big} new medals.": "فتح {name} {big} أوسمة جديدة.",
   "{name} kept everyone standing with {big} healing.": "أبقى {name} الجميع صامدين بـ{big} علاج.", "{name} knocked down {big} objective damage.": "ألحق {name} {big} ضررًا بالأهداف.",
   "{name} spent {big} in game, more than anyone.": "قضى {name} {big} في اللعب، أكثر من أي أحد.",
+  "Memories": "الذكريات",
+  "Test bench": "منصة الاختبار",
+  "The squad's clips and screenshots: the plays, the throws and the nights worth keeping.": "مقاطع الفرقة ولقطاتها: اللعبات والسقطات والليالي التي تستحق الحفظ.",
+  "Add a memory": "أضف ذكرى",
+  "Close the form": "أغلق النموذج",
+  "The gallery's storage isn't connected yet. Once the R2 bucket is linked, uploads open here.": "لم يُربط تخزين المعرض بعد. بعد ربط حاوية R2 يفتح الرفع هنا.",
+  "Uploads aren't switched on yet: the upload password hasn't been set.": "الرفع غير مفعّل بعد: لم تُضبط كلمة مرور الرفع.",
+  "Nothing here yet": "لا شيء هنا بعد",
+  "Post the first clip: a clutch, a team wipe, a disaster. It all counts.": "انشر أول مقطع: إنقاذ، إبادة فريق، كارثة. كلها تُحسب.",
+  "{a} of {b} used": "استُخدم {a} من {b}",
+  "Manage posts": "إدارة المنشورات",
+  "Stop managing": "إيقاف الإدارة",
+  "Admin password": "كلمة مرور المشرف",
+  "Unlock": "فتح",
+  "That admin password isn't right.": "كلمة مرور المشرف غير صحيحة.",
+  "Choose a clip or picture": "اختر مقطعًا أو صورة",
+  "or drop it here · MP4, WebM, MOV, JPG, PNG, WebP or GIF · up to {n}": "أو أفلته هنا · MP4 أو WebM أو MOV أو JPG أو PNG أو WebP أو GIF · حتى {n}",
+  "Title": "العنوان",
+  "What happened?": "ماذا حدث؟",
+  "Date": "التاريخ",
+  "Posted by": "نشره",
+  "Who's in it": "من فيه",
+  "Upload password": "كلمة مرور الرفع",
+  "Post it": "انشره",
+  "Pick a clip or picture first.": "اختر مقطعًا أو صورة أولًا.",
+  "Enter the upload password.": "أدخل كلمة مرور الرفع.",
+  "Only videos (MP4, WebM, MOV) and pictures (JPG, PNG, WebP, GIF) can be added.": "يمكن إضافة الفيديو (MP4 وWebM وMOV) والصور (JPG وPNG وWebP وGIF) فقط.",
+  "That's {s}: over the 95 MB limit. Trim or compress it first.": "حجمه {s}: أكبر من حد 95 ميغابايت. قصّه أو اضغطه أولًا.",
+  "Getting it ready…": "جارٍ التجهيز…",
+  "Uploading…": "جارٍ الرفع…",
+  "Uploading… {p}%": "جارٍ الرفع… {p}%",
+  "Saving the cover…": "جارٍ حفظ الغلاف…",
+  "The upload stopped. Check your connection and try again.": "توقف الرفع. تحقق من اتصالك وحاول مجددًا.",
+  "Delete": "حذف",
+  "Sure? Delete for good": "متأكد؟ احذف نهائيًا",
+  "Deleting…": "جارٍ الحذف…",
+  "Download": "تنزيل",
+  "Play clip": "شغّل المقطع",
+  "Open picture": "افتح الصورة",
+  "Clip": "مقطع",
+  "Untitled clip": "مقطع بلا عنوان",
+  "Untitled picture": "صورة بلا عنوان",
+  "Posted by {name}": "نشره {name}",
+  "That upload password isn't right.": "كلمة مرور الرفع غير صحيحة.",
+  "Only the admin password can delete posts.": "لا يحذف المنشورات إلا المشرف.",
+  "Every rank plaque, game slip and medal state in one place. The ranks here are made up; nothing on this page changes real data.": "كل لوحات الرتب وبطاقات المباريات وحالات الأوسمة في مكان واحد. الرتب هنا وهمية، ولا شيء في هذه الصفحة يغيّر البيانات الحقيقية.",
+  "Rank plaques": "لوحات الرتب",
+  "Sub-rank": "الرتبة الفرعية",
+  "Sub-rank {n}": "الرتبة الفرعية {n}",
+  "Phantom and up move and crack the box; everything below stays still. Open any rank inside {name}'s real profile to see it in place.": "من الشبح وما فوق تتحرك وتكسر الإطار، وما دونها ثابت. افتح أي رتبة داخل ملف {name} الحقيقي لتراها في مكانها.",
+  "In {name}'s profile": "في ملف {name}",
+  "Squad game slips": "بطاقات مباريات الفرقة",
+  "A recent win, a recent loss and the biggest squad game, full size and compact.": "فوز حديث وخسارة حديثة وأكبر مباراة للفرقة، بالحجم الكامل والمصغّر.",
+  "One medal {name} has and one they don't, for each tier.": "وسام يملكه {name} وآخر لا يملكه، لكل فئة.",
+  "Other pages": "صفحات أخرى",
+  "The Weekly (newspaper)": "الأسبوعية (الجريدة)",
+  "Test preview: {name} shown as {rank}. Nothing is saved.": "معاينة اختبار: {name} برتبة {rank}. لا يُحفظ شيء.",
+  "Back to the test bench": "العودة إلى منصة الاختبار",
+  "Real profile": "الملف الحقيقي",
   "Squad": "الفرقة", "Squad games": "مباريات الفرقة", "Medals": "الأوسمة", "Weekly": "الأسبوعية", "Boards": "لوحات الترتيب",
   "Open full size": "افتح بالحجم الكامل", "Close": "إغلاق",
   "Newest squad game {t}": "آخر مباراة للفرقة {t}", "No squad games found yet": "لا توجد مباريات للفرقة بعد",
@@ -489,11 +548,14 @@ async function viewMatch(soft, id, who) {
 const PTABS = [["history", "Match history"], ["medals", "Medals"], ["week", "Their week"], ["pictures", "Pictures"]];
 async function viewPlayer(soft, name, tab = "history", arg) {
   const d = await siteData();
-  const p = player(name);
+  // /p/elyas?rank=Phantom%203 previews a rank in the real profile (from the test bench)
+  const testRank = new URLSearchParams(location.search).get("rank") || "";
+  const fake = testRank ? fakeRank(testRank) : null, real = player(name);
+  const p = real && fake ? { ...real, rank: fake } : real;
   if (!p) { view.innerHTML = `<h1>${esc(t("No file for “{name}”", { name }))}</h1><p class="lede">${esc(t("That name isn't in the squad. Pick one of the five:"))}</p><div class="pick" style="margin-top:14px">${d.players.map(x => `<a href="/p/${slug(x.name)}">${img(thumb(x.photo, 56, 56), x.name)}${esc(x.name)}</a>`).join("")}</div>`; return; }
   if (!PTABS.some(x => x[0] === tab)) tab = "history";
   const wk = p.week;
-  if (soft && view.dataset.file === p.id && $("#ptab")) {
+  if (soft && view.dataset.file === p.id && view.dataset.rank === (fake ? testRank : "") && $("#ptab")) {
     // same file: only the tab content changes, the header and scroll position stay put
     view.querySelectorAll(".subtabs a").forEach(a => { if (a.getAttribute("href").split("/")[3] === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
     view.querySelectorAll(".pick a").forEach(a => { a.href = a.getAttribute("href").split("/").slice(0, 3).join("/") + "/" + tab; });
@@ -501,8 +563,8 @@ async function viewPlayer(soft, name, tab = "history", arg) {
     if (box.dataset.tab === tab) box.style.opacity = ".55"; else { box.style.minHeight = box.offsetHeight + "px"; box.innerHTML = skeleton(6, 58); }
     return fillTab(box, p, tab, arg);
   }
-  view.dataset.file = p.id;
-  view.innerHTML = `
+  view.dataset.file = p.id; view.dataset.rank = fake ? testRank : "";
+  view.innerHTML = `${fake ? `<div class="note test-note">${esc(t("Test preview: {name} shown as {rank}. Nothing is saved.", { name: p.name, rank: fake.name }))} <a href="/test">${esc(t("Back to the test bench"))}</a> · <a href="/p/${slug(p.name)}">${esc(t("Real profile"))}</a></div>` : ""}
     <div class="pick" aria-label="${esc(t("Squad"))}">${d.players.map(x => `<a href="/p/${slug(x.name)}/${tab}" ${x.id === p.id ? 'aria-current="page"' : ""}>${img(thumb(x.photo, 56, 56), x.name)}${esc(x.name)}</a>`).join("")}</div>
     <div class="file" style="margin-top:18px">
       <div class="frame"><div class="frame-in">${img(thumb(p.photo, 520, 650), p.name)}${rankBadge(p)}</div></div>
@@ -1001,6 +1063,236 @@ async function viewBoards(soft, key) {
   if (cur && matchMedia("(max-width: 1000px)").matches) cur.scrollIntoView({ inline: "center", block: "nearest" });
 }
 
+// ---------- memories: the squad's clips and pictures ----------
+// Kept in R2 by the worker. Anyone with the squad's upload password can post; only the admin
+// password can delete. Passwords stay in this browser (localStorage) once they've worked.
+const MEM_KEY = "ffx-mem-key", MEM_ADMIN = "ffx-mem-admin", MEM_BY = "ffx-mem-by";
+const store = { get: k => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} } };
+const memFile = (id, poster) => `/?type=memory_file&id=${encodeURIComponent(id)}${poster ? "&part=poster" : ""}`;
+const mb = b => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`;
+const clock = s => s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "";
+let memState = { list: null, open: false, admin: false };
+
+async function memPost(q, body, headers) {
+  const res = await fetch(`/?${q}`, { method: "POST", headers, body });
+  let j = {}; try { j = await res.json(); } catch (e) {}
+  if (!res.ok || j.error) throw new Error(t(j.error || `HTTP ${res.status}`));
+  return j;
+}
+// a still frame (videos) or a small copy (pictures) for the gallery grid, as a JPEG
+function memCover(file) {
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(file), done = v => { URL.revokeObjectURL(url); resolve(v); };
+    const draw = (src, w, h, extra) => {
+      const scale = Math.min(1, 960 / Math.max(w, h)), c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(w * scale)); c.height = Math.max(1, Math.round(h * scale));
+      try { c.getContext("2d").drawImage(src, 0, 0, c.width, c.height); c.toBlob(b => done(b ? { blob: b, w, h, ...extra } : { w, h, ...extra }), "image/jpeg", .82); }
+      catch (e) { done({ w, h, ...extra }); }
+    };
+    setTimeout(() => done(null), 15000);
+    if (file.type.startsWith("image/")) {
+      const im = new Image(); im.onload = () => draw(im, im.naturalWidth, im.naturalHeight, {}); im.onerror = () => done(null); im.src = url; return;
+    }
+    const v = document.createElement("video");
+    v.muted = true; v.playsInline = true; v.preload = "auto";
+    v.onloadedmetadata = () => { v.currentTime = Math.min(Math.max(.1, v.duration * .3), 4); };
+    v.onseeked = () => draw(v, v.videoWidth, v.videoHeight, { secs: v.duration });
+    v.onerror = () => done(null);
+    v.src = url;
+  });
+}
+function memUpload(file, meta, key, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", "/?type=memory_upload");
+    x.setRequestHeader("Content-Type", file.type);
+    x.setRequestHeader("X-Upload-Key", key);
+    x.setRequestHeader("X-Memory-Meta", encodeURIComponent(JSON.stringify(meta)));
+    x.upload.onprogress = e => e.lengthComputable && onProgress(e.loaded / e.total);
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} x.status < 300 && !j.error ? resolve(j) : reject(new Error(t(j.error || `HTTP ${x.status}`))); };
+    x.onerror = () => reject(new Error(t("The upload stopped. Check your connection and try again.")));
+    x.send(file);
+  });
+}
+
+function memCard(p, i) {
+  const tilt = [-1.6, 1.1, -0.6, 1.8, -1.2, 0.7][i % 6];
+  const cover = p.poster ? memFile(p.id, true) : p.kind === "image" ? memFile(p.id) : "";
+  const faces = (p.with || []).slice(0, 4);
+  return `<article class="mem ${p.kind}" style="--tilt:${tilt}deg">
+    <button class="mem-shot" type="button" data-mem="${esc(p.id)}" aria-label="${esc(p.title || t(p.kind === "video" ? "Play clip" : "Open picture"))}">
+      ${cover ? `<img src="${esc(cover)}" alt="" loading="lazy" decoding="async">` : `<span class="mem-none">${esc(t(p.kind === "video" ? "Clip" : "Picture"))}</span>`}
+      ${p.kind === "video" ? `<span class="mem-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>${p.secs ? `<span class="mem-len">${L(clock(p.secs))}</span>` : ""}` : ""}
+    </button>
+    <div class="mem-cap">
+      <b>${esc(p.title || t(p.kind === "video" ? "Untitled clip" : "Untitled picture"))}</b>
+      <span class="mem-meta">${faces.length ? `<span class="mem-faces">${faces.map(nm => img(thumb(photoOf(nm), 56, 56), nm)).join("")}</span>` : ""}<span>${esc(faces.join(", "))}${faces.length ? " · " : ""}${esc(day(p.when || p.at))}</span></span>
+      ${p.by ? `<span class="mem-by">${esc(t("Posted by {name}", { name: p.by }))}</span>` : ""}
+    </div>
+    ${memState.admin ? `<button class="mem-del" type="button" data-del="${esc(p.id)}">${esc(t("Delete"))}</button>` : ""}
+  </article>`;
+}
+function memForm(d, m) {
+  const by = store.get(MEM_BY), key = store.get(MEM_KEY) || store.get(MEM_ADMIN);
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  return `<form class="mem-form" id="mem-form" novalidate>
+    <label class="mem-drop" id="mem-drop"><input type="file" id="mem-file" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp,image/gif">
+      <span class="mem-drop-in" id="mem-pick"><b>${esc(t("Choose a clip or picture"))}</b><span>${esc(t("or drop it here · MP4, WebM, MOV, JPG, PNG, WebP or GIF · up to {n}", { n: "95 MB" }))}</span></span></label>
+    <div class="mem-fields">
+      <label class="fld wide"><span>${esc(t("Title"))}</span><input id="mem-title" maxlength="90" placeholder="${esc(t("What happened?"))}"></label>
+      <label class="fld"><span>${esc(t("Date"))}</span><input id="mem-when" type="date" value="${today}" max="${today}"></label>
+      <label class="fld"><span>${esc(t("Posted by"))}</span><select id="mem-by">${d.players.map(p => `<option ${p.name === by ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
+      <div class="fld wide"><span>${esc(t("Who's in it"))}</span><div class="who-pick" id="mem-with">${d.players.map(p => `<button type="button" aria-pressed="false" data-who="${esc(p.name)}">${img(thumb(p.photo, 56, 56), p.name)}${esc(p.name)}</button>`).join("")}</div></div>
+      <label class="fld"><span>${esc(t("Upload password"))}</span><input id="mem-key" type="password" autocomplete="current-password" value="${esc(key)}"></label>
+    </div>
+    <div class="mem-go"><button class="btn solid" type="submit" id="mem-send">${esc(t("Post it"))}</button><span class="mem-progress" id="mem-progress" hidden><i></i></span><span class="mem-msg" id="mem-msg" role="status"></span></div>
+  </form>`;
+}
+async function viewMemories(soft) {
+  const intro = `<div class="head"><div><h1>${esc(t("Memories"))}</h1><p class="lede">${esc(t("The squad's clips and screenshots: the plays, the throws and the nights worth keeping."))}</p></div>`;
+  if (!soft) view.innerHTML = intro + `</div>` + skeleton(3, 160);
+  const [d, m] = await Promise.all([siteData(), api("type=memories", 15000)]);
+  memState.admin = !!store.get(MEM_ADMIN) && m.can?.delete;
+  const used = m.bytes || 0, cap = m.limit_bytes || 10737418240;
+  const draw = () => {
+    view.innerHTML = intro + `${m.ready && m.can?.upload ? `<button class="btn solid" type="button" id="mem-add" aria-expanded="${memState.open}">${esc(t(memState.open ? "Close the form" : "Add a memory"))}</button>` : ""}</div>
+      ${!m.ready ? `<div class="note">${esc(t("The gallery's storage isn't connected yet. Once the R2 bucket is linked, uploads open here."))}</div>`
+        : !m.can?.upload ? `<div class="note">${esc(t("Uploads aren't switched on yet: the upload password hasn't been set."))}</div>` : ""}
+      ${memState.open ? memForm(d, m) : ""}
+      ${m.posts?.length ? `<div class="mem-grid">${m.posts.map(memCard).join("")}</div>`
+        : m.ready ? `<div class="mem-empty"><b>${esc(t("Nothing here yet"))}</b><span>${esc(t("Post the first clip: a clutch, a team wipe, a disaster. It all counts."))}</span></div>` : ""}
+      <div class="mem-foot"><span>${esc(t("{a} of {b} used", { a: mb(used), b: "10 GB" }))}</span><span class="mem-bar"><i style="width:${Math.min(100, 100 * used / cap).toFixed(1)}%"></i></span>
+        ${m.can?.delete ? (memState.admin ? `<button class="linkish" type="button" id="mem-admin-off">${esc(t("Stop managing"))}</button>` : `<button class="linkish" type="button" id="mem-admin">${esc(t("Manage posts"))}</button>`) : ""}
+        <span id="mem-admin-box"></span></div>`;
+    wire();
+  };
+  const refresh = async () => { memo.delete("type=memories"); const fresh = await api("type=memories", 0); Object.assign(m, fresh); memState.admin = !!store.get(MEM_ADMIN) && m.can?.delete; draw(); };
+  const wire = () => {
+    $("#mem-add")?.addEventListener("click", () => { memState.open = !memState.open; draw(); if (memState.open) $("#mem-form")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); });
+    view.querySelectorAll("[data-mem]").forEach(b => b.addEventListener("click", () => memOpen(m.posts.find(p => p.id === b.dataset.mem), refresh)));
+    view.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", async () => {
+      if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = t("Sure? Delete for good"); b.classList.add("sure"); setTimeout(() => { if (b.isConnected) { b.dataset.sure = ""; b.textContent = t("Delete"); b.classList.remove("sure"); } }, 4000); return; }
+      b.disabled = true; b.textContent = t("Deleting…");
+      try { await memPost(`type=memory_delete&id=${encodeURIComponent(b.dataset.del)}`, null, { "X-Admin-Key": store.get(MEM_ADMIN) }); await refresh(); }
+      catch (e) { b.disabled = false; b.textContent = e.message; }
+    }));
+    $("#mem-admin-off")?.addEventListener("click", () => { store.set(MEM_ADMIN, ""); memState.admin = false; draw(); });
+    $("#mem-admin")?.addEventListener("click", () => {
+      const box = $("#mem-admin-box");
+      box.innerHTML = `<form class="mem-adm" id="mem-adm"><input type="password" id="mem-adm-key" placeholder="${esc(t("Admin password"))}" autocomplete="current-password"><button class="btn" type="submit">${esc(t("Unlock"))}</button><span class="mem-msg" id="mem-adm-msg"></span></form>`;
+      $("#mem-adm-key").focus();
+      $("#mem-adm").addEventListener("submit", async e => {
+        e.preventDefault();
+        const k2 = $("#mem-adm-key").value.trim();
+        try { const r = await memPost("type=memory_check", null, { "X-Admin-Key": k2 }); if (!r.admin) throw new Error(t("That admin password isn't right.")); store.set(MEM_ADMIN, k2); memState.admin = true; draw(); }
+        catch (err) { $("#mem-adm-msg").textContent = err.message; }
+      });
+    });
+    const form = $("#mem-form");
+    if (!form) return;
+    const fileIn = $("#mem-file"), drop = $("#mem-drop"), msg = $("#mem-msg");
+    let chosen = null;
+    const pick = f => {
+      chosen = f || null;
+      if (!f) return;
+      const big = f.size > (m.max_file || 99614720);
+      $("#mem-pick").innerHTML = `<b>${esc(f.name)}</b><span class="${big ? "bad" : ""}">${esc(big ? t("That's {s}: over the 95 MB limit. Trim or compress it first.", { s: mb(f.size) }) : mb(f.size))}</span>`;
+      if (!$("#mem-title").value) $("#mem-title").value = f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").slice(0, 90);
+    };
+    fileIn.addEventListener("change", () => pick(fileIn.files[0]));
+    ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+    drop.addEventListener("drop", e => pick(e.dataTransfer.files[0]));
+    form.querySelectorAll("[data-who]").forEach(b => b.addEventListener("click", () => b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"))));
+    form.addEventListener("submit", async e => {
+      e.preventDefault();
+      const key = $("#mem-key").value.trim(), send = $("#mem-send"), bar = $("#mem-progress");
+      if (!chosen) { msg.textContent = t("Pick a clip or picture first."); return; }
+      if (!/^(video\/(mp4|webm|quicktime)|image\/(jpeg|png|webp|gif))$/.test(chosen.type)) { msg.textContent = t("Only videos (MP4, WebM, MOV) and pictures (JPG, PNG, WebP, GIF) can be added."); return; }
+      if (chosen.size > (m.max_file || 99614720)) { msg.textContent = t("That's {s}: over the 95 MB limit. Trim or compress it first.", { s: mb(chosen.size) }); return; }
+      if (!key) { msg.textContent = t("Enter the upload password."); $("#mem-key").focus(); return; }
+      send.disabled = true; msg.textContent = t("Getting it ready…");
+      try {
+        const cover = await memCover(chosen);
+        const when = $("#mem-when").value ? Math.floor(new Date($("#mem-when").value + "T12:00:00").getTime() / 1000) : 0;
+        const meta = { title: $("#mem-title").value.trim(), by: $("#mem-by").value, with: [...form.querySelectorAll('[data-who][aria-pressed="true"]')].map(b => b.dataset.who), when, w: cover?.w, h: cover?.h, secs: cover?.secs };
+        bar.hidden = false; msg.textContent = t("Uploading…");
+        const r = await memUpload(chosen, meta, key, f => { bar.firstElementChild.style.width = `${(f * 100).toFixed(1)}%`; msg.textContent = t("Uploading… {p}%", { p: Math.round(f * 100) }); });
+        store.set(MEM_KEY, key); store.set(MEM_BY, meta.by);
+        if (cover?.blob) { msg.textContent = t("Saving the cover…"); try { await memPost(`type=memory_poster&id=${encodeURIComponent(r.post.id)}`, cover.blob, { "Content-Type": "image/jpeg", "X-Upload-Key": key }); } catch (err) {} }
+        memState.open = false; await refresh();
+      } catch (err) { msg.textContent = err.message; send.disabled = false; bar.hidden = true; }
+    });
+  };
+  draw();
+}
+// the viewer: plays the clip (or shows the picture) over the page
+function memOpen(p, after) {
+  if (!p) return;
+  let dlg = $("#mem-lb");
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "mem-lb"; dlg.className = "mem-lb"; document.body.appendChild(dlg);
+    dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener("close", () => { dlg.innerHTML = ""; }); }
+  const src = memFile(p.id);
+  dlg.innerHTML = `<div class="mem-stage">${p.kind === "video"
+      ? `<video src="${esc(src)}" controls autoplay playsinline ${p.poster ? `poster="${esc(memFile(p.id, true))}"` : ""}></video>`
+      : `<img src="${esc(src)}" alt="${esc(p.title || "")}">`}</div>
+    <div class="lb-bar"><span><b>${esc(p.title || "")}</b> <span class="muted">${esc([(p.with || []).join(", "), day(p.when || p.at), p.by ? t("Posted by {name}", { name: p.by }) : ""].filter(Boolean).join(" · "))}</span></span>
+      <span class="row"><a href="${esc(src)}" download target="_blank" rel="noopener">${esc(t("Download"))}</a>
+      ${memState.admin ? `<button class="lb-close" type="button" data-lbdel>${esc(t("Delete"))}</button>` : ""}<button class="lb-close" type="button" data-lbclose>${esc(t("Close"))}</button></span></div>`;
+  dlg.querySelector("[data-lbclose]").addEventListener("click", () => dlg.close());
+  dlg.querySelector("[data-lbdel]")?.addEventListener("click", async e => {
+    const b = e.currentTarget;
+    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = t("Sure? Delete for good"); return; }
+    b.disabled = true;
+    try { await memPost(`type=memory_delete&id=${encodeURIComponent(p.id)}`, null, { "X-Admin-Key": store.get(MEM_ADMIN) }); dlg.close(); after(); }
+    catch (err) { b.textContent = err.message; }
+  });
+  dlg.showModal();
+}
+
+// ---------- test bench: every rank, slip and medal state in one place ----------
+const RANK_REPO = new Set(["Obscurus", "Seeker", "Acolyte", "Sentinel", "Mystic", "Ritualist", "Emissary", "Oracle", "Phantom", "Ascendant", "Eternus"]);
+const RANK_WIKI = { Obscurus: "a/aa", Initiate: "5/59", Seeker: "6/64", Acolyte: "f/f9", Sentinel: "a/a7", Mystic: "0/08", Ritualist: "6/6a", Emissary: "7/7d", Oracle: "0/08", Phantom: "3/3b", Ascendant: "c/cb", Eternus: "4/47" };
+function fakeRank(label) {
+  const [nm, subRaw] = String(label).split(/\s+/), tier = RANK_TIERS.indexOf(nm);
+  if (tier < 0) return null;
+  const sub = Math.max(1, Math.min(6, Number(subRaw) || 3));
+  return { name: `${nm} ${sub}`, subrank: sub, points: tier * 4800 + sub * 700, position: null, peak: null,
+    image_live: RANK_REPO.has(nm) ? `https://raw.githubusercontent.com/teacup4k/deadlock-proxy/refs/heads/main/${nm}.png` : null,
+    image: `https://deadlock.wiki/images/thumb/${RANK_WIKI[nm]}/Rank_${nm}_Badge.webp/120px-Rank_${nm}_Badge.webp` };
+}
+let benchSub = 3, benchWho = "";
+async function viewTest() {
+  const [d, m] = await Promise.all([siteData(), api("type=medal_case", 120000).catch(() => null)]);
+  if (!benchWho) benchWho = d.players[0]?.name || "";
+  const games = d.games || [];
+  const pickGames = [games.find(g => g.result === "win"), games.find(g => g.result === "loss"), games.slice().sort((a, b) => b.rows.length - a.rows.length)[0]].filter(Boolean)
+    .filter((g, i, a) => a.indexOf(g) === i);
+  const medalPicks = m ? TIERS.flatMap(tr => { const all = m.badges.filter(b => b.tier === tr); const mine = all.find(b => b.players[benchWho]?.times), not = all.find(b => !b.players[benchWho]?.times); return [mine, not].filter(Boolean); }) : [];
+  const draw = () => {
+    view.innerHTML = `<div class="head"><div><h1>${esc(t("Test bench"))}</h1><p class="lede">${esc(t("Every rank plaque, game slip and medal state in one place. The ranks here are made up; nothing on this page changes real data."))}</p></div></div>
+      <h2 class="bench-h">${esc(t("Rank plaques"))}</h2>
+      <div class="toolbar"><div class="filters" role="group" aria-label="${esc(t("Sub-rank"))}">${[1, 2, 3, 4, 5, 6].map(s => `<button type="button" data-sub="${s}" aria-pressed="${s === benchSub}">${esc(t("Sub-rank {n}", { n: s }))}</button>`).join("")}</div>
+        <div class="pick">${d.players.map(p => `<a href="#" data-benchwho="${esc(p.name)}" ${p.name === benchWho ? 'aria-current="page"' : ""}>${img(thumb(p.photo, 56, 56), p.name)}${esc(p.name)}</a>`).join("")}</div></div>
+      <p class="muted bench-tip">${esc(t("Phantom and up move and crack the box; everything below stays still. Open any rank inside {name}'s real profile to see it in place.", { name: benchWho }))}</p>
+      <div class="bench-ranks">${RANK_TIERS.map((nm, i) => `<div class="bench-rank">${rankShow({ rank: fakeRank(`${nm} ${benchSub}`) })}
+        <a class="btn" href="/p/${slug(benchWho)}?rank=${encodeURIComponent(`${nm} ${benchSub}`)}">${esc(t("In {name}'s profile", { name: benchWho }))}</a></div>`).join("")}</div>
+      <h2 class="bench-h">${esc(t("Squad game slips"))}</h2>
+      <p class="muted bench-tip">${esc(t("A recent win, a recent loss and the biggest squad game, full size and compact."))}</p>
+      <div class="games">${pickGames.map(g => gameSlip(g)).join("")}</div>
+      <div class="games" style="margin-top:14px">${pickGames.map(g => gameSlip(g, true)).join("")}</div>
+      ${medalPicks.length ? `<h2 class="bench-h">${esc(t("Medals"))}</h2><p class="muted bench-tip">${esc(t("One medal {name} has and one they don't, for each tier.", { name: benchWho }))}</p>
+        ${medalDefs()}<div class="medals">${medalPicks.map(b => medalTile(b, benchWho)).join("")}</div>` : ""}
+      <h2 class="bench-h">${esc(t("Other pages"))}</h2>
+      <div class="row">${[["/weekly", "The Weekly (newspaper)"], ["/weekly/current", "This week so far"], ["/boards", "Boards"], ["/memories", "Memories"], ["/medals", "Medals"]].map(([h, l]) => `<a class="btn" href="${h}">${esc(t(l))}</a>`).join("")}</div>`;
+    view.querySelectorAll("[data-sub]").forEach(b => b.addEventListener("click", () => { benchSub = +b.dataset.sub; draw(); }));
+    view.querySelectorAll("[data-benchwho]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); benchWho = a.dataset.benchwho; draw(); }));
+    view.querySelectorAll(".rank-show").forEach(startRankFx);
+  };
+  draw();
+}
+
 // ---------- router: real addresses (fairfaxstats.com/weekly, /p/teacup/medals …) ----------
 let token = 0, lastSection = null;
 const sectionOf = parts => { const top = parts[0] || ""; return top === "p" ? `p:${(parts[1] || "").toLowerCase()}` : top === "match" ? `match:${parts[1]}` : top === "site" ? "" : top; };
@@ -1028,8 +1320,10 @@ async function route(restoreY) {
     else if (top === "medals") await viewMedals(soft, parts[1]);
     else if (top === "weekly") await viewWeekly(soft, parts[1] === "current" ? "current" : "last");
     else if (top === "boards") await viewBoards(soft, parts[1]);
+    else if (top === "memories") await viewMemories(soft);
+    else if (top === "test") await viewTest();
     else await viewHome(soft);
-    const titles = { games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard" };
+    const titles = { games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", test: "Test bench" };
     document.title = `${top === "p" && parts[1] ? parts[1] + " · " : titles[top] ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
     if (restoreY != null && me === token) window.scrollTo({ top: restoreY });
   } catch (e) {
@@ -1058,7 +1352,7 @@ document.addEventListener("click", e => {
   if (!href || !href.startsWith("/") || href.startsWith("//") || href.startsWith("/?") || (a && (a.target || a.hasAttribute("download")))) return;
   if (a && a.hasAttribute("disabled")) { e.preventDefault(); return; }
   e.preventDefault();
-  if (href !== location.pathname) navigate(href);
+  if (href !== location.pathname + location.search) navigate(href);
 });
 view.addEventListener("click", e => { if (e.target.closest("[data-retry]")) { memo.clear(); site = null; lastSection = null; route(); } });
 view.addEventListener("keydown", e => {

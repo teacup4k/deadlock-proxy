@@ -9309,6 +9309,7 @@ async function handleHealthRequest(env, RESPONSE_HEADERS) {
   const body = {
     ok: cronStatus ? (cronStatus.error === null && cronStatus.tasks_failed === 0 && usage.ok !== false) : null,
     usage,
+    memories: { storage_connected: !!env.MEMORIES, upload_password_set: !!env.MEMORY_UPLOAD_KEY, admin_password_set: !!env.MEMORY_ADMIN_KEY },
     kv_writes_this_worker_copy: { puts: kvStats.puts, failed: kvStats.failed, last_error: kvStats.last_error, since: kvStats.since },
     cron: cronStatus ? {
       last_run_ts: cronStatus.last_run_ts,
@@ -9414,9 +9415,163 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "9";
+const SITE_BUILD = "10";
+
+// =====================================================================================
+// MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
+//   GET  ?type=memories                         the list (newest first) + what this visitor can do
+//   POST ?type=memory_upload  body = the file   header X-Upload-Key, X-Memory-Meta (url-encoded JSON)
+//   POST ?type=memory_poster&id=…  body = jpeg  the cover frame for a clip, sent right after it
+//   GET  ?type=memory_file&id=…[&part=poster]   streams the file (Range requests, so videos can seek)
+//   POST ?type=memory_delete&id=…               header X-Admin-Key
+//   POST ?type=memory_check                     header X-Upload-Key / X-Admin-Key: which key is right
+// Secrets: MEMORY_UPLOAD_KEY (the squad's password to post), MEMORY_ADMIN_KEY (yours: post + delete).
+// The list lives in the bucket too (index.json), written with an etag check so two uploads at
+// once can't overwrite each other. Files are only ever served as the media type they were checked
+// against, with nosniff and a locked-down CSP, so an upload can never run as a page on this site.
+// =====================================================================================
+const MEM_INDEX = "index.json";
+const MEM_MAX_BYTES = 95 * 1024 * 1024;           // Cloudflare's free plan stops request bodies at 100 MB
+const MEM_POSTER_MAX = 3 * 1024 * 1024;
+const MEM_PER_DAY = 40;
+const MEM_STORAGE_SOFT_LIMIT = 10 * 1024 ** 3;    // R2's free storage
+const MEM_TYPES = {
+  "video/mp4": ["video", "mp4"], "video/webm": ["video", "webm"], "video/quicktime": ["video", "mov"],
+  "image/jpeg": ["image", "jpg"], "image/png": ["image", "png"], "image/webp": ["image", "webp"], "image/gif": ["image", "gif"]
+};
+const memJson = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS_HEADERS, "Content-Type": "application/json", "Cache-Control": "no-store" } });
+function sameSecret(given, want) {
+  if (!want || typeof given !== "string" || !given) return false;
+  const a = new TextEncoder().encode(given), b = new TextEncoder().encode(want);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i] || 0) ^ (b[i] || 0);
+  return diff === 0;
+}
+const memAdmin = (req, env) => sameSecret(req.headers.get("X-Admin-Key"), env.MEMORY_ADMIN_KEY);
+const memPoster = (req, env) => memAdmin(req, env) || sameSecret(req.headers.get("X-Upload-Key"), env.MEMORY_UPLOAD_KEY) || sameSecret(req.headers.get("X-Upload-Key"), env.MEMORY_ADMIN_KEY);
+async function memReadIndex(bucket) {
+  const o = await bucket.get(MEM_INDEX);
+  if (!o) return { etag: null, idx: { posts: [] } };
+  try { return { etag: o.etag, idx: await o.json() }; } catch (e) { return { etag: o.etag, idx: { posts: [] } }; }
+}
+// read-change-write with an etag guard; retries if someone else wrote in between
+async function memUpdateIndex(bucket, change) {
+  for (let i = 0; i < 6; i++) {
+    const { etag, idx } = await memReadIndex(bucket);
+    const out = change(idx);
+    if (out === false) return idx;
+    const ok = await bucket.put(MEM_INDEX, JSON.stringify(idx), {
+      httpMetadata: { contentType: "application/json" },
+      onlyIf: etag ? { etagMatches: etag } : { uploadedBefore: new Date(0) }
+    });
+    if (ok) return idx;
+    await new Promise(r => setTimeout(r, 60 + Math.random() * 140));
+  }
+  throw new Error("The gallery list was busy. Try again.");
+}
+const memClean = (v, max) => String(v ?? "").replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+async function handleMemories(mode, request, url, env) {
+  const bucket = env.MEMORIES;
+  const can = { upload: !!(env.MEMORY_UPLOAD_KEY || env.MEMORY_ADMIN_KEY), delete: !!env.MEMORY_ADMIN_KEY };
+  if (!bucket) return memJson({ ready: false, posts: [], can, why: "Storage isn't connected yet: the R2 bucket binding MEMORIES is missing." }, mode === "memories" ? 200 : 503);
+  try {
+    if (mode === "memories") {
+      const { idx } = await memReadIndex(bucket);
+      const posts = idx.posts.slice().sort((a, b) => b.at - a.at);
+      const bytes = posts.reduce((t, p) => t + (p.size || 0) + (p.poster_size || 0), 0);
+      return memJson({ ready: true, can, posts, bytes, limit_bytes: MEM_STORAGE_SOFT_LIMIT, max_file: MEM_MAX_BYTES });
+    }
+    if (mode === "memory_check") {
+      if (request.method !== "POST") return memJson({ error: "Use POST." }, 405);
+      return memJson({ upload: memPoster(request, env), admin: memAdmin(request, env) });
+    }
+    if (mode === "memory_file") {
+      const id = String(url.searchParams.get("id") || "");
+      if (!/^[a-z0-9]{6,32}$/.test(id)) return memJson({ error: "No such memory." }, 404);
+      const { idx } = await memReadIndex(bucket);
+      const post = idx.posts.find(p => p.id === id);
+      const wantPoster = url.searchParams.get("part") === "poster";
+      if (!post || (wantPoster && !post.poster)) return memJson({ error: "No such memory." }, 404);
+      const key = wantPoster ? `m/${id}/poster.jpg` : post.key;
+      const type = wantPoster ? "image/jpeg" : post.type;
+      const head = { "Content-Type": type, "Accept-Ranges": "bytes", "Cache-Control": "public, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox", "Content-Disposition": "inline",
+        "Access-Control-Allow-Origin": "*", "Cross-Origin-Resource-Policy": "cross-origin" };
+      const obj = await bucket.get(key, request.headers.has("Range") ? { range: request.headers, onlyIf: request.headers } : { onlyIf: request.headers });
+      if (!obj) return memJson({ error: "That file is gone." }, 404);
+      head.ETag = obj.httpEtag;
+      if (!("body" in obj) || !obj.body) return new Response(null, { status: 304, headers: head });
+      const r = obj.range;
+      if (request.headers.has("Range") && r) {
+        const start = typeof r.suffix === "number" ? Math.max(0, obj.size - r.suffix) : (r.offset ?? 0);
+        const end = typeof r.suffix === "number" ? obj.size - 1 : (typeof r.length === "number" ? Math.min(obj.size - 1, start + r.length - 1) : obj.size - 1);
+        head["Content-Range"] = `bytes ${start}-${end}/${obj.size}`; head["Content-Length"] = String(end - start + 1);
+        return new Response(obj.body, { status: 206, headers: head });
+      }
+      head["Content-Length"] = String(obj.size);
+      return new Response(obj.body, { headers: head });
+    }
+    if (request.method !== "POST") return memJson({ error: "Use POST." }, 405);
+    if (mode === "memory_upload") {
+      if (!can.upload) return memJson({ error: "Uploads aren't switched on yet (no MEMORY_UPLOAD_KEY secret)." }, 503);
+      if (!memPoster(request, env)) return memJson({ error: "That upload password isn't right." }, 403);
+      const type = String(request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+      const kind = MEM_TYPES[type];
+      if (!kind) return memJson({ error: "Only videos (MP4, WebM, MOV) and pictures (JPG, PNG, WebP, GIF) can be added." }, 415);
+      const size = Number(request.headers.get("Content-Length") || 0);
+      if (!size) return memJson({ error: "The file was empty." }, 411);
+      if (size > MEM_MAX_BYTES) return memJson({ error: `That file is ${(size / 1048576).toFixed(0)} MB. The limit is 95 MB, so trim or compress it first.` }, 413);
+      let meta = {};
+      try { meta = JSON.parse(decodeURIComponent(request.headers.get("X-Memory-Meta") || "%7B%7D")); } catch (e) {}
+      const squad = new Set(Object.values(SQUAD_MAP).map(x => x.toLowerCase()));
+      const people = (Array.isArray(meta.with) ? meta.with : []).map(x => memClean(x, 24)).filter(x => !squad.size || squad.has(x.toLowerCase())).slice(0, 6);
+      const { idx: before } = await memReadIndex(bucket);
+      const dayAgo = Date.now() / 1000 - 86400;
+      if (!memAdmin(request, env) && before.posts.filter(p => p.at > dayAgo).length >= MEM_PER_DAY) return memJson({ error: "That's a lot of uploads for one day. Try again tomorrow." }, 429);
+      const used = before.posts.reduce((t, p) => t + (p.size || 0) + (p.poster_size || 0), 0);
+      if (used + size > MEM_STORAGE_SOFT_LIMIT) return memJson({ error: "The gallery is full (10 GB free storage). Delete some old posts first." }, 507);
+      const id = (Date.now().toString(36) + crypto.getRandomValues(new Uint32Array(2)).reduce((s, v) => s + v.toString(36), "")).slice(0, 20);
+      const key = `m/${id}/file.${kind[1]}`;
+      const put = await bucket.put(key, request.body, { httpMetadata: { contentType: type } });
+      if (!put) return memJson({ error: "The file didn't save. Try again." }, 500);
+      const when = Number(meta.when) > 1.5e9 && Number(meta.when) < Date.now() / 1000 + 86400 ? Math.floor(Number(meta.when)) : Math.floor(Date.now() / 1000);
+      const post = { id, key, kind: kind[0], type, size: put.size, title: memClean(meta.title, 90), by: Object.values(SQUAD_MAP).find(x => x.toLowerCase() === memClean(meta.by, 24).toLowerCase()) || "", with: people.map(x => Object.values(SQUAD_MAP).find(y => y.toLowerCase() === x.toLowerCase()) || x),
+        when, at: Math.floor(Date.now() / 1000), poster: false, w: Number(meta.w) | 0 || null, h: Number(meta.h) | 0 || null, secs: Math.round(Number(meta.secs) || 0) || null };
+      await memUpdateIndex(bucket, idx => { idx.posts.push(post); });
+      return memJson({ ok: true, post });
+    }
+    if (mode === "memory_poster") {
+      if (!memPoster(request, env)) return memJson({ error: "That upload password isn't right." }, 403);
+      const id = String(url.searchParams.get("id") || "");
+      const size = Number(request.headers.get("Content-Length") || 0);
+      if (String(request.headers.get("Content-Type") || "").split(";")[0].trim() !== "image/jpeg" || !size || size > MEM_POSTER_MAX) return memJson({ error: "The cover picture must be a JPEG under 3 MB." }, 415);
+      const { idx: now } = await memReadIndex(bucket);
+      const post = now.posts.find(p => p.id === id);
+      if (!post) return memJson({ error: "No such memory." }, 404);
+      if (post.poster || Date.now() / 1000 - post.at > 3600) return memJson({ error: "That cover is already set." }, 409);
+      const put = await bucket.put(`m/${id}/poster.jpg`, request.body, { httpMetadata: { contentType: "image/jpeg" } });
+      await memUpdateIndex(bucket, idx => { const p = idx.posts.find(x => x.id === id); if (!p) return false; p.poster = true; p.poster_size = put?.size || size; });
+      return memJson({ ok: true });
+    }
+    if (mode === "memory_delete") {
+      if (!can.delete) return memJson({ error: "Deleting isn't switched on yet (no MEMORY_ADMIN_KEY secret)." }, 503);
+      if (!memAdmin(request, env)) return memJson({ error: "Only the admin password can delete posts." }, 403);
+      const id = String(url.searchParams.get("id") || "");
+      const { idx } = await memReadIndex(bucket);
+      const post = idx.posts.find(p => p.id === id);
+      if (!post) return memJson({ error: "No such memory." }, 404);
+      await bucket.delete([post.key, `m/${id}/poster.jpg`]);
+      await memUpdateIndex(bucket, x => { const before = x.posts.length; x.posts = x.posts.filter(p => p.id !== id); if (x.posts.length === before) return false; });
+      return memJson({ ok: true, deleted: id });
+    }
+    return memJson({ error: "Unknown memories request." }, 400);
+  } catch (e) {
+    return memJson({ error: String(e?.message || e).slice(0, 200) }, 500);
+  }
+}
+
 const SITE_HOSTS = new Set(["fairfaxstats.com", "www.fairfaxstats.com"]);
-const SITE_PATH = /^\/(games|medals|weekly|boards|p|match|site)(\/|$)/;
+const SITE_PATH = /^\/(games|medals|weekly|boards|memories|test|p|match|site)(\/|$)/;
 
 // One match, trimmed down for the website's scoreboard (the full scoreboard JSON is over 1 MB).
 const SITE_LANES = { 1: "Yellow", 4: "Blue", 6: "Green" };
@@ -9818,6 +9973,10 @@ export default {
     // leaderboard/player pipeline entirely - handle it first and return early.
     if (mode === "health") {
       return await handleHealthRequest(env, RESPONSE_HEADERS);
+    }
+    // Memories gallery (clips and pictures in the R2 bucket bound as MEMORIES)
+    if (mode.startsWith("memor")) {
+      return await handleMemories(mode, request, url, env);
     }
     // ?type=version - which build is live (handy after a deploy)
     if (mode === "version") {
