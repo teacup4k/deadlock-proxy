@@ -169,7 +169,7 @@ async function viewHome(soft) {
     </a>`).join("");
   const w = d.week, s = w?.summary, potw = w?.potw ? player(w.potw.nickname) : null;
   const wr = s && s.wins + s.losses ? Math.round(100 * s.wins / (s.wins + s.losses)) : null;
-  view.innerHTML = intro + `<div class="roster ${soft ? "" : "enter"}">${roster}</div>
+  view.innerHTML = intro + `<div id="live" hidden></div><div class="roster ${soft ? "" : "enter"}">${roster}</div>
     ${orn()}
     <div class="split">
       <section aria-labelledby="h-latest">
@@ -189,6 +189,7 @@ async function viewHome(soft) {
         <a class="btn" href="/weekly/current">${esc(t("Open the weekly report"))}</a>
       </aside>
     </div>`;
+  startLive();
 }
 
 let gamesWho = "", gamesRes = "all";
@@ -221,28 +222,99 @@ async function viewGames(soft) {
 }
 
 // ---------- the match scoreboard ----------
+
+// ---------- live: squad games being played right now ----------
+// From the in-game Watch tab via deadlock-api, so only games on that list (the top ~200 live) show.
+let liveTimer = null, liveTick = null;
+function liveCard(m) {
+  const side = tm => m.players.filter(p => p.team === tm);
+  const sq = m.players.filter(p => p.squad);
+  const sq0 = sq[0]?.team ?? 0;
+  const sl = m.souls || [], tot = (sl[0] || 0) + (sl[1] || 0);
+  const lead = tot ? (sl[sq0] || 0) - (sl[1 - sq0] || 0) : null;
+  return `<article class="live-card" data-start="${m.start || ""}" data-secs="${m.secs || 0}">
+    <div class="live-top"><span class="live-dot"></span><b>${esc(t("Live"))}</b><span class="live-clock">${mmss(m.secs || 0)}</span>
+      <span class="muted">${esc([m.mode, m.spectators ? t("{n} watching", { n: m.spectators }) : ""].filter(Boolean).join(" · "))}</span>
+      <span class="live-who">${esc(sq.map(p => p.name).join(" & "))}</span></div>
+    <div class="live-teams">${[0, 1].map(tm => `<div class="live-side ${tm === sq0 ? "ours" : ""}" style="--team:${TEAM_COLOR[tm]}">
+        <small>${esc(m.teams?.[tm] || "")}${sl[tm] != null ? ` · ${esc(t("{n} souls", { n: k(sl[tm]) }))}` : ""}</small>
+        <div>${side(tm).map(p => `<span class="lv-h ${p.squad ? "sq" : ""}" title="${esc(p.squad ? `${p.name} · ${p.hero || ""}` : p.hero || "")}">${img(thumb(p.hero_image, 96, 96), p.hero || "")}${p.squad ? `<i>${esc(p.name)}</i>` : ""}</span>`).join("")}</div></div>`).join(`<span class="live-vs">${esc(t("vs"))}</span>`)}</div>
+    ${tot ? `<div class="live-bar"><i style="width:${(100 * (sl[0] || 0) / tot).toFixed(1)}%;background:${TEAM_COLOR[0]}"></i><i style="background:${TEAM_COLOR[1]}"></i></div>
+      <div class="live-lead">${lead === 0 ? esc(t("Even on souls")) : esc(t(lead > 0 ? "The squad's side is {x} souls ahead" : "The squad's side is {x} souls behind", { x: k(Math.abs(lead)) }))}</div>` : ""}
+  </article>`;
+}
+async function startLive() {
+  clearTimeout(liveTimer); clearInterval(liveTick);
+  const box = $("#live");
+  if (!box) return;
+  let data = null;
+  try { memo.delete("type=live"); data = await api("type=live", 0); } catch (e) { data = null; }
+  if (!box.isConnected) return;
+  const ms = data?.matches || [];
+  box.hidden = !ms.length;
+  box.innerHTML = ms.length ? `<section class="live" aria-live="polite"><h2>${esc(t(ms.length === 1 ? "In a game right now" : "In games right now"))}</h2>${ms.map(liveCard).join("")}
+    <p class="muted live-note">${esc(t("Shown when the game is on the in-game Watch tab. Updates every minute; the full report appears once the game ends."))}</p></section>` : "";
+  // the clocks tick every second; the data refreshes every minute while this page is open
+  liveTick = setInterval(() => {
+    if (!box.isConnected) { clearInterval(liveTick); return; }
+    box.querySelectorAll(".live-card").forEach(c => { const st = +c.dataset.start; const s = st ? Date.now() / 1000 - st : (+c.dataset.secs || 0); c.querySelector(".live-clock").textContent = mmss(Math.max(0, s)); });
+  }, 1000);
+  liveTimer = setTimeout(() => { if (box.isConnected) startLive(); }, 60000);
+}
+
 // ---------- one match: the full report ----------
-// Banner with the kill score, a card for each squad member, the game told over time (soul lead,
-// objectives, every squad kill and death), the lobby side by side, the lanes at 10:00 and a
-// scoreboard whose rows open up into each player's own breakdown.
+// Order: banner → scoreboard → the squad (compact cards that open on hover) → how the game went
+// (soul lead with objectives on the line, then every squad kill and death) → the lobby side by side
+// → the lanes at 10:00. Everything with detail has a hover card (data-tip).
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const SLOT_COLOR = { weapon: "#D08A2C", vitality: "#5E9E3A", spirit: "#8C5FC8" };
+const TIER_NUM = ["", "I", "II", "III", "IV"];
 const MX_METRICS = [["dmg", "Hero damage"], ["souls", "Souls"], ["obj", "Objective damage"], ["heal", "Healing"], ["taken", "Damage taken"], ["ka", "Kills + assists"]];
 let mxMetric = "dmg";
 const mxVal = (p, key) => key === "ka" ? p.k + p.a : (p[key] || 0);
 const lobbyPlace = (m, p, key) => 1 + m.players.filter(q => mxVal(q, key) > mxVal(p, key)).length;
 const pname = p => p.squad && p.name ? p.name : p.steam || p.hero;
-function mxHeroImg(m, heroIdOrName) {
-  const p = m.players.find(q => q.hero_id === heroIdOrName || q.hero === heroIdOrName);
-  return p ? p.hero_image : null;
+const heroById = (m, id) => m.players.find(q => q.hero_id === id);
+// a few drawn icons, defined once and reused with <use>
+function mxIcons() {
+  if (document.getElementById("mx-icons")) return "";
+  document.body.insertAdjacentHTML("beforeend", `<svg id="mx-icons" width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <symbol id="i-kill" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="currentColor"/></symbol>
+    <symbol id="i-skull" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 2C6.9 2 3.5 5.6 3.5 10.2c0 2.7 1.3 4.6 3 5.6V19.5c0 .6.4 1 1 1H9v-2.2h1.6v2.2h2.8v-2.2H15v2.2h1.5c.6 0 1-.4 1-1v-3.7c1.7-1 3-2.9 3-5.6C20.5 5.6 17.1 2 12 2zM8.6 13.6a2.1 2.1 0 110-4.2 2.1 2.1 0 010 4.2zm6.8 0a2.1 2.1 0 110-4.2 2.1 2.1 0 010 4.2zM12 14.2l1.2 2h-2.4z"/></symbol>
+    <symbol id="i-boss" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M3 3l3.6 4.2L9 4.5l3 4 3-4 2.4 2.7L21 3v8.5c0 5-4 9.5-9 9.5s-9-4.5-9-9.5zm5.5 10.3a1.9 1.9 0 100-3.8 1.9 1.9 0 000 3.8zm7 0a1.9 1.9 0 100-3.8 1.9 1.9 0 000 3.8zM9 16.5h6l-1 1.8h-4z"/></symbol>
+    <symbol id="i-urn" viewBox="0 0 24 24"><path fill="currentColor" d="M7.5 2h9v2h-1.2v1.4c3 1.3 5 4.1 5 7.4 0 3.3-2 6-4.8 7.2V21H8.5v-1C5.7 18.8 3.7 16.1 3.7 12.8c0-3.3 2-6.1 5-7.4V4H7.5z"/><path d="M6 11.5h12M6.6 15h10.8" stroke="#1F150E" stroke-width="1.3" opacity=".55"/></symbol>
+  </defs></svg>`);
+  return "";
 }
+const ico = (id, cls = "") => `<svg class="ico ${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
+// hover cards: any element with data-tip (text, may contain <b>) and optionally data-tip-img
+let tipEl = null;
+function wireTips(root) {
+  if (!tipEl) { tipEl = document.createElement("div"); tipEl.className = "mx-tip"; tipEl.hidden = true; document.body.appendChild(tipEl); }
+  const place = e => {
+    const r = tipEl.getBoundingClientRect(), pad = 14;
+    let x = e.clientX + pad, y = e.clientY + pad;
+    if (x + r.width > innerWidth - 8) x = e.clientX - r.width - pad;
+    if (y + r.height > innerHeight - 8) y = e.clientY - r.height - pad;
+    tipEl.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
+  };
+  root.addEventListener("pointerover", e => {
+    const el = e.target.closest("[data-tip]"); if (!el || !root.contains(el)) return;
+    tipEl.innerHTML = `${el.dataset.tipImg ? `<img src="${esc(el.dataset.tipImg)}" alt="">` : ""}<span>${el.dataset.tip}</span>`;
+    tipEl.hidden = false; place(e);
+  });
+  root.addEventListener("pointermove", e => { if (!tipEl.hidden && e.target.closest("[data-tip]")) place(e); });
+  root.addEventListener("pointerout", e => { if (e.target.closest("[data-tip]") && !e.relatedTarget?.closest?.("[data-tip]")) tipEl.hidden = true; });
+}
+const tip = (html, imgUrl) => `data-tip="${esc(html)}"${imgUrl ? ` data-tip-img="${esc(imgUrl)}"` : ""}`;
+
 function mxBanner(m, fp) {
   const side = tm => {
     const x = m.teams[tm], ps = m.players.filter(p => p.team === tm).sort((a, b) => (a.place ?? 99) - (b.place ?? 99));
     return `<div class="mx-side t${tm} ${x.won ? "won" : "lost"}" style="--team:${TEAM_COLOR[tm]}">
       <span class="mx-team">${esc(x.name)}</span>
       <span class="mx-res">${esc(t(x.won ? "Won" : "Lost"))}</span>
-      <div class="mx-heroes">${ps.map(p => `<span class="mx-h ${p.squad ? "sq" : ""}" title="${esc(`${pname(p)} · ${p.hero}`)}">${img(thumb(p.hero_image, 96, 96), p.hero)}${p.squad ? `<i>${esc(p.name)}</i>` : ""}</span>`).join("")}</div>
+      <div class="mx-heroes">${ps.map(p => `<span class="mx-h ${p.squad ? "sq" : ""}" ${tip(`<b>${esc(pname(p))}</b> · ${esc(p.hero)}`)}>${img(thumb(p.hero_image, 96, 96), p.hero)}${p.squad ? `<i>${esc(p.name)}</i>` : ""}</span>`).join("")}</div>
       <div class="mx-tot"><span><b>${k(x.souls)}</b> ${esc(t("souls"))}</span><span><b>${n(x.objectives)}</b> ${esc(t("objectives"))}</span></div></div>`;
   };
   const verdict = fp ? t(fp.won ? "Victory" : "Defeat") : t("{team} won", { team: m.teams.find(x => x.won)?.name || "" });
@@ -250,176 +322,196 @@ function mxBanner(m, fp) {
     ${side(0)}
     <div class="mx-mid">
       <span class="mx-verdict">${esc(verdict)}</span>
-      <div class="mx-score" aria-label="${esc(t("Kills {a} to {b}", { a: m.teams[0].kills, b: m.teams[1].kills }))}"><b style="color:${TEAM_COLOR[0]}">${m.teams[0].kills}</b><i></i><b style="color:${TEAM_COLOR[1]}">${m.teams[1].kills}</b></div>
+      <div class="mx-score"><b style="color:${TEAM_COLOR[0]}">${m.teams[0].kills}</b><i></i><b style="color:${TEAM_COLOR[1]}">${m.teams[1].kills}</b></div>
       <span class="mx-sub">${esc(t("kills"))}</span>
       <div class="mx-meta"><span>${esc(m.duration)}</span><span>${esc(m.mode || t("Match"))}</span>${m.start ? `<span>${esc(day(m.start))}</span>` : ""}${m.avg_rank ? `<span>${esc(t("Lobby avg {r}", { r: m.avg_rank }))}</span>` : ""}</div>
     </div>
     ${side(1)}
   </section>`;
 }
-// souls by source as one stacked bar + legend
+// items, strongest first, each with its tier (I–IV) and slot colour
+function itemRow(p, withTimes) {
+  const items = (p.items || []).slice().sort((a, b) => (b.tier || 0) - (a.tier || 0) || String(a.slot).localeCompare(String(b.slot)));
+  if (!items.length) return "";
+  return `<div class="mx-items">${items.map(it => `<span class="it t${it.tier || 0}" style="--slot:${SLOT_COLOR[it.slot] || "#7A6B55"}" ${tip(`<b>${esc(it.name)}</b> · ${esc(t("tier {n}", { n: it.tier || "?" }))} · ${esc(it.slot || "")}${it.at ? ` · ${esc(t("bought {t}", { t: it.at }))}` : ""}`)}>${it.image ? `<img src="${esc(it.image)}" alt="${esc(it.name)}" loading="lazy" onerror="this.remove()">` : `<b>${esc(it.name.slice(0, 2))}</b>`}${it.tier ? `<em>${TIER_NUM[it.tier] || it.tier}</em>` : ""}${withTimes && it.at ? `<small>${esc(it.at)}</small>` : ""}</span>`).join("")}</div>`;
+}
 function goldBar(p) {
   const g = (p.gold || []).filter(x => x.gold > 0);
   if (!g.length) return "";
   const tot = g.reduce((s, x) => s + x.gold, 0), cols = ["#C9A227", "#B0603A", "#5E9E3A", "#2B6FA8", "#8C5FC8", "#7A6B55", "#A39684"];
-  return `<div class="gold"><div class="gold-bar">${g.map((x, i) => `<i style="width:${(100 * x.gold / tot).toFixed(2)}%;background:${cols[i % cols.length]}" title="${esc(`${x.label}: ${n(x.gold)}`)}"></i>`).join("")}</div>
-    <div class="gold-key">${g.slice(0, 5).map((x, i) => `<span><i style="background:${cols[i % cols.length]}"></i>${esc(x.label)} <b>${k(x.gold)}</b></span>`).join("")}</div></div>`;
+  return `<div class="gold"><div class="gold-bar">${g.map((x, i) => `<i style="width:${(100 * x.gold / tot).toFixed(2)}%;background:${cols[i % cols.length]}" ${tip(`<b>${esc(x.label)}</b> · ${n(x.gold)} (${Math.round(100 * x.gold / tot)}%)`)}></i>`).join("")}</div>
+    <div class="gold-key">${g.slice(0, 4).map((x, i) => `<span><i style="background:${cols[i % cols.length]}"></i>${esc(x.label)} <b>${k(x.gold)}</b></span>`).join("")}</div></div>`;
 }
-function nwSpark(p, T, w = 220, h = 46) {
+function nwSpark(p, T, w = 220, h = 40) {
   const pts = (p.nw || []).filter(x => x[0] <= T + 5);
   if (pts.length < 2) return "";
   const max = Math.max(...pts.map(x => x[1]), 1);
   const d = pts.map((x, i) => `${i ? "L" : "M"}${(x[0] / T * w).toFixed(1)},${(h - 3 - x[1] / max * (h - 8)).toFixed(1)}`).join("");
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}L${w},${h}L0,${h}Z" fill="var(--team)" fill-opacity=".16"/><path d="${d}" fill="none" stroke="var(--team)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
 }
-function itemRow(p, big) {
-  if (!p.items?.length) return "";
-  return `<div class="mx-items ${big ? "big" : ""}">${p.items.map(it => `<span class="it" style="--slot:${SLOT_COLOR[it.slot] || "#7A6B55"}" title="${esc(it.name)}${it.at ? ` · ${esc(t("bought {t}", { t: it.at }))}` : ""}">${it.image ? `<img src="${esc(it.image)}" alt="${esc(it.name)}" loading="lazy" onerror="this.remove()">` : `<b>${esc(it.name.slice(0, 2))}</b>`}${big && it.at ? `<small>${esc(it.at)}</small>` : ""}</span>`).join("")}</div>`;
+const placeTag = (m, p, key) => { const pl = lobbyPlace(m, p, key); return `<em class="${pl <= 3 ? "top" : ""}">#${pl}</em>`; };
+
+// ---- scoreboard ----
+function mxTable(m, team, focusId) {
+  const rows = m.players.filter(p => p.team === team).sort((a, b) => (a.place ?? 99) - (b.place ?? 99));
+  const side = m.teams[team];
+  return `<div class="mx-th" style="--team:${TEAM_COLOR[team]}"><h3>${esc(side.name)}</h3><span class="res ${side.won ? "win" : "loss"}">${esc(t(side.won ? "Won" : "Lost"))}</span>
+      <span class="mx-th-sum">${L(`${side.kills} ${esc(t("kills"))} · ${k(side.souls)} ${esc(t("souls"))}`)}</span></div>
+  <div class="scroll-x"><table class="mx-sb" style="--team:${TEAM_COLOR[team]}"><thead><tr><th>#</th><th>${esc(t("Player"))}</th><th>K / D / A</th><th>${esc(t("Souls"))}</th><th>${esc(t("Damage"))}</th><th class="hide-s">${esc(t("Obj."))}</th><th class="hide-s">${esc(t("Heal"))}</th><th>${esc(t("Rating"))}</th><th class="hide-s bld">${esc(t("Build (tier IV → I)"))}</th><th aria-hidden="true"></th></tr></thead><tbody>
+  ${rows.map(p => `<tr class="mx-r ${p.squad ? "squad" : ""} ${p.id === focusId ? "me" : ""}" data-pid="${esc(p.id + ":" + p.slot)}" tabindex="0" aria-expanded="false">
+    <td class="pl">${p.place ?? ""}</td>
+    <td><div class="mx-who">${img(thumb(p.hero_image, 88, 88), p.hero)}<div><b>${p.squad && p.name ? `<a href="/p/${slug(p.name)}">${esc(p.name)}</a>` : esc(pname(p))}${p.mvp ? `<span class="tag">MVP</span>` : p.mvp_rank && p.mvp_rank <= 3 ? `<span class="tag key">${esc(t("Key"))}</span>` : ""}</b>
+      <span>${p.lane_name ? `<i class="lane-dot" style="background:${LANE_COLOR[p.lane_name] || "#9C8763"}" title="${esc(t("{lane} lane", { lane: p.lane_name }))}"></i>` : ""}${esc(p.hero)}${p.rank_name ? ` · ${esc(p.rank_name)}` : ""}</span></div></div></td>
+    <td class="kda">${L(`${p.k}<i>/</i><span class="d">${p.d}</span><i>/</i>${p.a}`)}</td>
+    <td>${k(p.souls)}${placeTag(m, p, "souls")}</td>
+    <td>${k(p.dmg)}${placeTag(m, p, "dmg")}</td>
+    <td class="hide-s">${k(p.obj)}</td>
+    <td class="hide-s">${k(p.heal)}</td>
+    <td>${p.rating != null ? `<span class="rt">${seal(p.grade, p.grade_color)}${Number(p.rating).toFixed(1)}</span>` : "—"}</td>
+    <td class="hide-s bld">${itemRow(p, false)}</td>
+    <td class="chev" aria-hidden="true">▾</td>
+  </tr>`).join("")}</tbody></table></div>`;
 }
-function statCell(m, p, key, label, value) {
-  const place = lobbyPlace(m, p, key);
-  return `<div class="ps"><small>${esc(t(label))}</small><b>${value}</b><span class="${place <= 3 ? "top" : ""}">${esc(t("#{n} in lobby", { n: place }))}</span></div>`;
+function mxDetail(m, p) {
+  const T = m.secs || 1;
+  const stat = (key, label, v) => `<div class="ps"><small>${esc(t(label))}</small><b>${v}</b>${key ? `<span class="${lobbyPlace(m, p, key) <= 3 ? "top" : ""}">${esc(t("#{n} in lobby", { n: lobbyPlace(m, p, key) }))}</span>` : ""}</div>`;
+  return `<div class="mx-detail" style="--team:${TEAM_COLOR[p.team]}">
+    <div class="ps-grid">${stat("souls", "Souls", k(p.souls))}${stat("dmg", "Hero damage", k(p.dmg))}${stat("obj", "Objective damage", k(p.obj))}${stat("heal", "Healing", k(p.heal))}${stat("taken", "Damage taken", k(p.taken))}${stat(null, "Accuracy", p.acc != null ? `${Math.round(p.acc)}%` : "—")}</div>
+    <div class="mx-detail-2">
+      <div><h4>${esc(t("Souls over the game"))}</h4>${nwSpark(p, T, 300, 50) || `<span class="muted">—</span>`}</div>
+      <div><h4>${esc(t("Where the souls came from"))}</h4>${goldBar(p) || `<span class="muted">—</span>`}</div>
+    </div>
+    ${p.items?.length ? `<h4>${esc(t("Full build, with when each item was bought"))}</h4>${itemRow(p, true)}` : ""}
+  </div>`;
 }
+
+// ---- the squad: compact cards, more on hover ----
 function squadCard(m, p, isFocus) {
   const kda = ((p.k + p.a) / Math.max(1, p.d)).toFixed(2);
-  const nem = p.nemesis?.hero ? mxHeroImg(m, p.nemesis.hero) : null;
-  const kb = p.kb ? [["bullet", "Gun"], ["ability", "Ability"], ["melee", "Melee"], ["headshot", "Headshots"]].filter(([key]) => p.kb[key]).map(([key, l]) => `<span class="chip">${esc(t(l))} <b>${p.kb[key]}</b></span>`).join("") : "";
-  return `<article class="mx-card ${p.won ? "won" : "lost"} ${isFocus ? "me" : ""}" style="--team:${TEAM_COLOR[p.team]}">
-    <div class="mx-art">${img(thumb(p.hero_image, 300, 400), p.hero)}<span class="mx-place">${esc(t("#{n} of {all}", { n: p.place ?? "–", all: m.players.length }))}</span>${p.mvp ? `<span class="mx-mvp">MVP</span>` : p.mvp_rank && p.mvp_rank <= 3 ? `<span class="mx-mvp key">${esc(t("Key player"))}</span>` : ""}</div>
-    <div class="mx-body">
-      <div class="mx-top"><div><a class="mx-name" href="/p/${slug(p.name)}">${esc(p.name)}</a><span class="mx-hero">${esc(p.hero)}${p.lane_name ? ` · ${esc(t("{lane} lane", { lane: p.lane_name }))}` : ""}${p.level ? ` · ${esc(t("level {n}", { n: p.level }))}` : ""}</span></div>
-        <span class="mx-grade">${seal(p.grade, p.grade_color)}<b>${p.rating != null ? Number(p.rating).toFixed(1) : "—"}</b><small>${esc(t("rating"))}</small></span></div>
-      <div class="mx-kda"><b>${p.k}</b><i>/</i><b class="d">${p.d}</b><i>/</i><b>${p.a}</b><span>${esc(t("KDA {x}", { x: kda }))}</span></div>
-      <div class="ps-grid">
-        ${statCell(m, p, "souls", "Souls", k(p.souls))}
-        ${statCell(m, p, "dmg", "Hero damage", k(p.dmg))}
-        ${statCell(m, p, "obj", "Objective damage", k(p.obj))}
-        ${statCell(m, p, "heal", "Healing", k(p.heal))}
-        ${statCell(m, p, "taken", "Damage taken", k(p.taken))}
-        <div class="ps"><small>${esc(t("Accuracy"))}</small><b>${p.acc != null ? `${Math.round(p.acc)}%` : "—"}</b><span>${esc(t("{n} last hits", { n: n(p.lh) }))}</span></div>
+  const nemP = p.nemesis?.hero ? m.players.find(q => q.hero === p.nemesis.hero && q.team !== p.team) : null;
+  const fresh = p.new_badges || [];
+  return `<article class="sq-card ${p.won ? "won" : "lost"} ${isFocus ? "me" : ""}" style="--team:${TEAM_COLOR[p.team]}" tabindex="0">
+    <div class="sq-art">${img(thumb(p.hero_image, 220, 280), p.hero)}<span class="sq-place">#${p.place ?? "–"}</span>${p.mvp ? `<span class="sq-mvp">MVP</span>` : ""}</div>
+    <div class="sq-main">
+      <div class="sq-head"><div><a class="sq-name" href="/p/${slug(p.name)}">${esc(p.name)}</a><span class="sq-hero">${esc(p.hero)}${p.lane_name ? ` · ${esc(t("{lane} lane", { lane: p.lane_name }))}` : ""}</span></div>
+        <span class="sq-grade">${seal(p.grade, p.grade_color)}<b>${p.rating != null ? Number(p.rating).toFixed(1) : "—"}</b></span></div>
+      <div class="sq-kda">${L(`<b>${p.k}</b><i>/</i><b class="d">${p.d}</b><i>/</i><b>${p.a}</b>`)}<span>${esc(t("KDA {x}", { x: kda }))}</span></div>
+      <div class="sq-stats">
+        <span><small>${esc(t("Souls"))}</small><b>${k(p.souls)}</b>${placeTag(m, p, "souls")}</span>
+        <span><small>${esc(t("Damage"))}</small><b>${k(p.dmg)}</b>${placeTag(m, p, "dmg")}</span>
+        <span><small>${esc(t("Healing"))}</small><b>${k(p.heal)}</b>${placeTag(m, p, "heal")}</span>
+        <span><small>${esc(t("Accuracy"))}</small><b>${p.acc != null ? `${Math.round(p.acc)}%` : "—"}</b></span>
       </div>
-      <div class="mx-row"><h4>${esc(t("Souls over the game"))}</h4>${nwSpark(p, m.secs || 1, 260, 44)}</div>
-      ${p.gold?.length ? `<div class="mx-row"><h4>${esc(t("Where the souls came from"))}</h4>${goldBar(p)}</div>` : ""}
-      <div class="mx-chips">${kb}${nem ? `<span class="chip nem">${img(thumb(nem, 40, 40), p.nemesis.hero)}${esc(t("Died to {hero} ×{n}", { hero: p.nemesis.hero, n: p.nemesis.count }))}</span>` : ""}
-        ${p.badges.map(b => `<span class="chip medal-chip" style="--tc:${TIER_COLOR[b.tier]}">${medalArt(b.tier, "have")}${esc(medalName(b.id, b.name))}</span>`).join("")}</div>
-      ${itemRow(p, true)}
+      ${fresh.length ? `<div class="sq-new">${fresh.map(b => `<span class="sq-medal" style="--tc:${TIER_COLOR[b.tier]}">${medalArt(b.tier, "have")}${esc(t("First time: {m}", { m: medalName(b.id, b.name) }))}</span>`).join("")}</div>` : ""}
     </div>
+    <div class="sq-more"><div>
+      <div class="sq-more-grid">
+        <div><h4>${esc(t("Souls over the game"))}</h4>${nwSpark(p, m.secs || 1, 260, 40) || `<span class="muted">—</span>`}</div>
+        <div><h4>${esc(t("Where the souls came from"))}</h4>${goldBar(p) || `<span class="muted">—</span>`}</div>
+      </div>
+      <div class="sq-foot">${nemP ? `<span class="sq-nem">${img(thumb(nemP.hero_image, 48, 48), nemP.hero)}${esc(t("Died most to {hero} ×{n}", { hero: p.nemesis.hero, n: p.nemesis.count }))}</span>` : ""}
+        <span class="muted">${esc(t("Damage taken {x} · {n} last hits", { x: k(p.taken), n: n(p.lh) }))}</span></div>
+      ${itemRow(p, false)}
+    </div></div>
   </article>`;
 }
-// the soul lead with objectives on top and every squad kill and death underneath, on one time axis
+
+// ---- how the game went ----
 function mxStory(m) {
   const T = m.secs || (m.soul_lead.at(-1)?.t) || 1;
   const pts = m.soul_lead || [];
   const max = Math.max(2000, ...pts.map(p => Math.abs(p.lead)));
-  const W = 1000, H = 200, mid = H / 2, x = s => s / T * W, y = v => mid - v / max * (mid - 10);
+  const W = 1000, H = 220, mid = H / 2, x = s => s / T * W, y = v => mid - v / max * (mid - 14);
+  const leadAt = s => { if (!pts.length) return 0; let a = pts[0]; for (const p of pts) { if (p.t <= s) a = p; else return a.lead + (p.lead - a.lead) * ((s - a.t) / Math.max(1, p.t - a.t)); } return a.lead; };
   const line = pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.lead).toFixed(1)}`).join("");
-  const ticks = []; for (let s = 300; s < T; s += 300) ticks.push(s);
+  const step = T > 2400 ? 600 : 300, ticks = []; for (let s = step; s < T - 90; s += step) ticks.push(s);
   const pct = s => `${Math.max(0, Math.min(100, s / T * 100)).toFixed(2)}%`;
+  const ytop = v => `${(y(v) / H * 100).toFixed(2)}%`;
+  const scale = max >= 10000 ? `${Math.round(max / 1000)}k` : k(max);
+  const ev = (m.events || []).map(e => {
+    const who = m.teams[e.team]?.name || "";
+    const what = e.kind === "midboss" ? t("Mid-Boss") : t("Soul Urn");
+    return `<span class="mx-ev ${e.kind}" style="left:${pct(e.t)};top:${ytop(leadAt(e.t))};--team:${TEAM_COLOR[e.team]}" ${tip(`<b>${esc(what)}</b> · ${esc(t("taken by {team}", { team: who }))}<br>${esc(t("between {a} and {b}", { a: mmss(e.from), b: mmss(e.t) }))}`)}>${ico(e.kind === "midboss" ? "i-boss" : "i-urn")}</span>`;
+  }).join("");
   const squad = m.players.filter(p => p.squad).sort((a, b) => a.team - b.team || (a.place ?? 99) - (b.place ?? 99));
-  const ev = (m.events || []).map(e => `<span class="mx-ev ${e.kind}" style="left:${pct(e.t)};--team:${TEAM_COLOR[e.team]}" title="${esc(t(e.kind === "midboss" ? "Mid-Boss to {team} · {t}" : "Soul Urn to {team} · {t}", { team: m.teams[e.team]?.name || "", t: `${mmss(e.from)}–${mmss(e.t)}` }))}">${e.kind === "midboss" ? "◆" : "●"}</span>`).join("");
-  return `<div class="mx-story" data-T="${T}">
+  return `${mxIcons()}<div class="mx-story" data-T="${T}">
+    <div class="mx-story-key"><span><i style="background:${TEAM_COLOR[0]}"></i>${esc(t("Above the line: {team} has more souls", { team: m.teams[0].name }))}</span><span><i style="background:${TEAM_COLOR[1]}"></i>${esc(t("Below: {team}", { team: m.teams[1].name }))}</span>
+      <span>${ico("i-boss")} ${esc(t("Mid-Boss"))}</span><span>${ico("i-urn")} ${esc(t("Soul Urn"))}</span></div>
     <div class="mx-chart">
-      <div class="mx-ylab top" style="color:${TEAM_COLOR[0]}">${esc(t("{team} ahead", { team: m.teams[0].name }))}</div>
+      <span class="mx-y top">+${esc(scale)}</span><span class="mx-y mid">0</span><span class="mx-y bot">−${esc(scale)}</span>
       <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="${esc(t("Soul lead over the game"))}">
         <defs><clipPath id="mx-up"><rect width="${W}" height="${mid}"/></clipPath><clipPath id="mx-dn"><rect y="${mid}" width="${W}" height="${mid}"/></clipPath></defs>
         ${ticks.map(s => `<line x1="${x(s)}" x2="${x(s)}" y1="0" y2="${H}" class="tick"/>`).join("")}
-        ${line ? `<path d="${line}L${W},${mid}L0,${mid}Z" fill="${TEAM_COLOR[0]}" fill-opacity=".3" clip-path="url(#mx-up)"/><path d="${line}L${W},${mid}L0,${mid}Z" fill="${TEAM_COLOR[1]}" fill-opacity=".3" clip-path="url(#mx-dn)"/>` : ""}
+        ${line ? `<path d="${line}L${W},${mid}L0,${mid}Z" fill="${TEAM_COLOR[0]}" fill-opacity=".32" clip-path="url(#mx-up)"/><path d="${line}L${W},${mid}L0,${mid}Z" fill="${TEAM_COLOR[1]}" fill-opacity=".32" clip-path="url(#mx-dn)"/>` : ""}
         <line x1="0" x2="${W}" y1="${mid}" y2="${mid}" class="mid"/>
         ${line ? `<path d="${line}" class="lead"/>` : ""}
       </svg>
-      <div class="mx-ylab bot" style="color:${TEAM_COLOR[1]}">${esc(t("{team} ahead", { team: m.teams[1].name }))}</div>
       <div class="mx-events">${ev}</div>
       <div class="mx-cursor" hidden><i></i><span></span></div>
     </div>
     <div class="mx-axis">${ticks.map(s => `<span style="left:${pct(s)}">${mmss(s)}</span>`).join("")}<span class="end" style="left:100%">${esc(m.duration)}</span></div>
-    ${squad.length ? `<div class="mx-tracks">${squad.map(p => `<div class="mx-track" style="--team:${TEAM_COLOR[p.team]}">
+    ${squad.length ? `<h4 class="mx-tracks-h">${esc(t("Every squad kill and death"))}</h4><div class="mx-tracks">${squad.map(p => `<div class="mx-track" style="--team:${TEAM_COLOR[p.team]}">
         <span class="who">${img(thumb(p.hero_image, 56, 56), p.hero)}<b>${esc(p.name)}</b></span>
         <span class="lane">${ticks.map(s => `<i class="grid" style="left:${pct(s)}"></i>`).join("")}
-          ${(p.kills_at || []).map(([s, h]) => `<span class="mk kill" style="left:${pct(s)}" title="${esc(t("{t} · killed {hero}", { t: mmss(s), hero: m.players.find(q => q.hero_id === h)?.hero || "" }))}"></span>`).join("")}
-          ${(p.deaths_at || []).map(([s, h]) => `<span class="mk death" style="left:${pct(s)}" title="${esc(t("{t} · died to {hero}", { t: mmss(s), hero: m.players.find(q => q.hero_id === h)?.hero || "" }))}"></span>`).join("")}</span>
-        <span class="tally">${L(`${p.kills_at?.length ?? p.k}<i>▲</i> ${p.deaths_at?.length ?? p.d}<i>✕</i>`)}</span></div>`).join("")}
-      <div class="mx-legend"><span><i class="mk kill"></i>${esc(t("kill"))}</span><span><i class="mk death"></i>${esc(t("death"))}</span><span><b>◆</b> ${esc(t("Mid-Boss"))}</span><span><b>●</b> ${esc(t("Soul Urn"))}</span></div></div>` : ""}
+          ${(p.kills_at || []).map(([s, h]) => { const v = heroById(m, h); return `<span class="mk kill" style="left:${pct(s)}" ${tip(`<b>${esc(mmss(s))}</b> · ${esc(t("{name} killed {hero}", { name: p.name, hero: v ? pname(v) + " (" + v.hero + ")" : "?" }))}`, v ? thumb(v.hero_image, 64, 64) : "")}>${ico("i-kill")}</span>`; }).join("")}
+          ${(p.deaths_at || []).map(([s, h]) => { const v = heroById(m, h); return `<span class="mk death" style="left:${pct(s)}" ${tip(`<b>${esc(mmss(s))}</b> · ${esc(t("{name} died to {hero}", { name: p.name, hero: v ? pname(v) + " (" + v.hero + ")" : t("the game") }))}`, v ? thumb(v.hero_image, 64, 64) : "")}>${ico("i-skull")}</span>`; }).join("")}</span>
+        <span class="tally">${ico("i-kill", "k")}${p.kills_at?.length ?? p.k} ${ico("i-skull", "d")}${p.deaths_at?.length ?? p.d}</span></div>`).join("")}</div>` : ""}
   </div>`;
 }
+
+// ---- the lobby side by side ----
 function mxCompare(m) {
   const rows = m.players.slice().sort((a, b) => mxVal(b, mxMetric) - mxVal(a, mxMetric));
   const max = Math.max(1, ...rows.map(p => mxVal(p, mxMetric)));
   return `<div class="filters mx-metrics" role="group" aria-label="${esc(t("Compare by"))}">${MX_METRICS.map(([key, l]) => `<button type="button" data-metric="${key}" aria-pressed="${key === mxMetric}">${esc(t(l))}</button>`).join("")}</div>
-    <div class="mx-bars">${rows.map(p => `<div class="mx-bar ${p.squad ? "sq" : ""}" style="--team:${TEAM_COLOR[p.team]}">
-      <span class="who">${img(thumb(p.hero_image, 56, 56), p.hero)}<span><b>${esc(pname(p))}</b><small>${esc(p.hero)}</small></span></span>
-      <span class="track"><i style="width:${(100 * mxVal(p, mxMetric) / max).toFixed(1)}%"></i></span>
-      <b class="val">${mxMetric === "ka" ? mxVal(p, mxMetric) : k(mxVal(p, mxMetric))}</b></div>`).join("")}</div>`;
+    <div class="mx-bars">${rows.map((p, i) => { const v = mxVal(p, mxMetric); return `<div class="mx-bar ${p.squad ? "sq" : ""}" style="--team:${TEAM_COLOR[p.team]}">
+      <span class="n">${i + 1}</span>
+      <span class="face">${img(thumb(p.hero_image, 104, 104), p.hero)}</span>
+      <span class="who"><b>${esc(pname(p))}</b><small>${esc(p.hero)}</small></span>
+      <span class="track"><i style="width:${(100 * v / max).toFixed(1)}%"><b>${mxMetric === "ka" ? v : k(v)}</b></i></span></div>`; }).join("")}</div>`;
 }
+
+// ---- lanes at 10:00: Gloat art for the side that won the lane, Critical for the side that lost ----
 function mxLanes(m) {
   if (!m.lanes?.length) return "";
   return `<div class="mx-lanes">${m.lanes.map(l => {
     const sides = [0, 1].map(tm => l.sides?.find(s => s.team === tm) || { team: tm, souls: 0, heroes: [] });
     const tot = Math.max(1, sides[0].souls + sides[1].souls);
+    const art = (s, tm) => `<div class="ln-art t${tm}" style="--team:${TEAM_COLOR[tm]}">${s.heroes.map(h => { const p = m.players.find(q => q.hero_id === h.hero_id && q.team === tm); const won = !l.draw && l.team === tm, lost = !l.draw && l.team !== tm;
+      return `<span class="ln-hero ${won ? "won" : lost ? "lost" : ""} ${p?.squad ? "sq" : ""}" ${tip(`<b>${esc(p ? pname(p) : "")}</b> · ${esc(p?.hero || "")}<br>${esc(t("{n} souls at 10:00", { n: n(h.souls) }))}`)}>${img(thumb(h.img || p?.hero_image, 180, 220), p?.hero || "")}${p?.squad ? `<i>${esc(p.name)}</i>` : ""}</span>`; }).join("")}</div>`;
     return `<div class="mx-lane" style="--lane:${LANE_COLOR[l.lane] || "#9C8763"}">
-      <h4>${esc(t("{lane} lane", { lane: l.lane }))}<span>${esc(l.draw ? t("Even") : t("{team} +{x}", { team: m.teams[l.team]?.name || "", x: k(l.margin) }))}</span></h4>
-      <div class="ln-sides">${sides.map(s => `<div class="ln-side" style="--team:${TEAM_COLOR[s.team]}">
-        <div class="ln-heroes">${s.heroes.map(h => { const p = m.players.find(q => q.hero_id === h.hero_id && q.team === s.team); return p ? `<span class="${p.squad ? "sq" : ""}" title="${esc(pname(p))}">${img(thumb(p.hero_image, 64, 64), p.hero)}</span>` : ""; }).join("")}</div>
-        <b>${k(s.souls)}</b><small>${esc(t("souls at 10:00"))}</small></div>`).join("")}</div>
-      <div class="ln-tug"><i style="width:${(100 * sides[0].souls / tot).toFixed(1)}%;background:${TEAM_COLOR[0]}"></i><i style="background:${TEAM_COLOR[1]}"></i></div>
+      <span class="ln-name">${esc(t("{lane} lane", { lane: l.lane }))}</span>
+      ${art(sides[0], 0)}
+      <div class="ln-mid">
+        <div class="ln-nums"><b style="color:${TEAM_COLOR[0]}">${k(sides[0].souls)}</b><span>${esc(l.draw ? t("Even") : t("{team} won the lane", { team: m.teams[l.team]?.name || "" }))}</span><b style="color:${TEAM_COLOR[1]}">${k(sides[1].souls)}</b></div>
+        <div class="ln-tug"><i style="width:${(100 * sides[0].souls / tot).toFixed(1)}%;background:${TEAM_COLOR[0]}"></i><i style="background:${TEAM_COLOR[1]}"></i></div>
+        <small>${esc(t("souls at 10:00"))}${l.draw ? "" : ` · ${esc(t("margin {x}", { x: k(l.margin) }))}`}</small>
+      </div>
+      ${art(sides[1], 1)}
     </div>`;
   }).join("")}</div>`;
 }
-function mxDetail(m, p) {
-  const T = m.secs || 1;
-  return `<div class="mx-detail" style="--team:${TEAM_COLOR[p.team]}">
-    <div class="ps-grid">
-      ${statCell(m, p, "souls", "Souls", k(p.souls))}${statCell(m, p, "dmg", "Hero damage", k(p.dmg))}${statCell(m, p, "obj", "Objective damage", k(p.obj))}
-      ${statCell(m, p, "heal", "Healing", k(p.heal))}${statCell(m, p, "taken", "Damage taken", k(p.taken))}
-      <div class="ps"><small>${esc(t("Accuracy"))}</small><b>${p.acc != null ? `${Math.round(p.acc)}%` : "—"}</b><span>${p.rank_name ? esc(t("Rank now: {r}", { r: p.rank_name })) : ""}</span></div>
-    </div>
-    <div class="mx-detail-2">
-      <div><h4>${esc(t("Souls over the game"))}</h4>${nwSpark(p, T, 300, 50) || `<span class="muted">—</span>`}</div>
-      <div><h4>${esc(t("Where the souls came from"))}</h4>${goldBar(p) || `<span class="muted">—</span>`}</div>
-    </div>
-    ${p.items?.length ? `<h4>${esc(t("Build, in the order it was bought"))}</h4>${itemRow({ items: p.items.slice().sort((a, b) => String(a.at || "99").padStart(5, "0").localeCompare(String(b.at || "99").padStart(5, "0"))) }, true)}` : ""}
-  </div>`;
-}
-function mxTable(m, team, focusId) {
-  const rows = m.players.filter(p => p.team === team).sort((a, b) => (a.place ?? 99) - (b.place ?? 99));
-  const side = m.teams[team];
-  const maxD = Math.max(1, ...m.players.map(p => p.dmg)), maxS = Math.max(1, ...m.players.map(p => p.souls));
-  return `<div class="mx-th" style="--team:${TEAM_COLOR[team]}"><h3>${esc(side.name)}</h3><span class="res ${side.won ? "win" : "loss"}">${esc(t(side.won ? "Won" : "Lost"))}</span></div>
-  <div class="scroll-x"><table class="mx-sb" style="--team:${TEAM_COLOR[team]}"><thead><tr><th>#</th><th>${esc(t("Player"))}</th><th>K / D / A</th><th>${esc(t("Souls"))}</th><th>${esc(t("Damage"))}</th><th class="hide-s">${esc(t("Obj."))}</th><th class="hide-s">${esc(t("Heal"))}</th><th>${esc(t("Rating"))}</th><th class="hide-s">${esc(t("Build"))}</th><th aria-hidden="true"></th></tr></thead><tbody>
-  ${rows.map(p => `<tr class="mx-r ${p.squad ? "squad" : ""} ${p.id === focusId ? "me" : ""}" data-pid="${esc(p.id + ":" + p.slot)}" tabindex="0" aria-expanded="false" style="--lane:${LANE_COLOR[p.lane_name] || "#9C8763"}">
-    <td class="pl">${p.place ?? ""}</td>
-    <td><div class="who">${img(thumb(p.hero_image, 80, 80), p.hero)}<div><b>${p.squad && p.name ? `<a href="/p/${slug(p.name)}">${esc(p.name)}</a>` : esc(pname(p))}${p.mvp ? `<span class="tag">MVP</span>` : p.mvp_rank && p.mvp_rank <= 3 ? `<span class="tag key">${esc(t("Key"))}</span>` : ""}</b>
-      <span>${esc(p.hero)}${p.rank_name ? ` · ${esc(p.rank_name)}` : ""}</span></div></div></td>
-    <td class="kda">${L(`${p.k}<i>/</i><span class="d">${p.d}</span><i>/</i>${p.a}`)}</td>
-    <td class="bar"><span style="--w:${(100 * p.souls / maxS).toFixed(1)}%">${k(p.souls)}</span></td>
-    <td class="bar"><span style="--w:${(100 * p.dmg / maxD).toFixed(1)}%">${k(p.dmg)}</span></td>
-    <td class="hide-s">${k(p.obj)}</td>
-    <td class="hide-s">${k(p.heal)}</td>
-    <td>${p.rating != null ? `<span class="rt">${seal(p.grade, p.grade_color)}${Number(p.rating).toFixed(1)}</span>` : "—"}</td>
-    <td class="hide-s">${itemRow({ items: (p.items || []).slice(0, 12) }, false)}</td>
-    <td class="chev" aria-hidden="true">▾</td>
-  </tr>`).join("")}</tbody></table></div>`;
-}
+
 async function viewMatch(soft, id, who) {
   if (!soft) view.innerHTML = `<a class="back" href="${who ? `/p/${slug(who)}` : "/games"}">${esc(t("Back"))}</a><div style="height:14px"></div>${skeleton(3, 150)}`;
   const [, m] = await Promise.all([siteData(), api(`type=match_data&match_id=${encodeURIComponent(id)}`, 600000)]);
   const fp = who ? m.players.find(p => p.squad && p.name && p.name.toLowerCase() === String(who).toLowerCase()) : null;
   const squad = m.players.filter(p => p.squad).sort((a, b) => (b === fp) - (a === fp) || (a.place ?? 99) - (b.place ?? 99));
   const order = fp ? [fp.team, 1 - fp.team] : [0, 1];
-  view.innerHTML = `<div class="mx-topbar"><a class="back" href="${fp ? `/p/${slug(fp.name)}` : "/games"}">${esc(fp ? t("Back to {name}'s history", { name: fp.name }) : t("Back to squad games"))}</a>
+  view.innerHTML = `${mxIcons()}<div class="mx-topbar"><a class="back" href="${fp ? `/p/${slug(fp.name)}` : "/games"}">${esc(fp ? t("Back to {name}'s history", { name: fp.name }) : t("Back to squad games"))}</a>
       ${m.image ? `<button class="btn" type="button" data-pic="${esc((fp && m.images?.[fp.id]) || m.image)}" data-cap="${esc(t("Match {id} for Discord", { id: m.match_id }))}">${esc(t("Discord picture"))}</button>` : ""}</div>
     ${mxBanner(m, fp)}
-    ${squad.length ? `<h2 class="mx-h2">${esc(t(squad.length === 1 ? "The squad member in this game" : "The squad in this game"))}</h2><div class="mx-cards">${squad.map(p => squadCard(m, p, p === fp)).join("")}</div>` : ""}
+    <h2 class="mx-h2">${esc(t("Scoreboard"))}</h2>
+    <p class="muted mx-note">${esc(t("Click a player for their full breakdown. The small #numbers are their place in the lobby; squad rows have a gold edge."))}</p>
+    ${order.map(x => mxTable(m, x, fp?.id)).join("")}
+    ${squad.length ? `<h2 class="mx-h2">${esc(t(squad.length === 1 ? "The squad member in this game" : "The squad in this game"))}</h2><p class="muted mx-note">${esc(t("Hover a card for their souls, build and who got them most."))}</p><div class="sq-cards">${squad.map(p => squadCard(m, p, p === fp)).join("")}</div>` : ""}
     <h2 class="mx-h2">${esc(t("How the game went"))}</h2>${mxStory(m)}
     <h2 class="mx-h2">${esc(t("The lobby side by side"))}</h2><div id="mx-compare">${mxCompare(m)}</div>
     ${m.lanes?.length ? `<h2 class="mx-h2">${esc(t("Lanes at 10:00"))}</h2>${mxLanes(m)}` : ""}
-    <h2 class="mx-h2">${esc(t("Scoreboard"))}</h2>
-    <p class="muted mx-note">${esc(t("Click any player for their full breakdown. Rating compares each player to this lobby (0–100); the coloured edge is their lane."))}</p>
-    ${order.map(x => mxTable(m, x, fp?.id)).join("")}
-    <p class="muted mx-note">${esc(t("Match {id}", { id: m.match_id }))}${m.notes?.length ? ` · ${m.notes.map(esc).join(" · ")}` : ""}</p>`;
-  // lobby comparison: switch the metric in place
+    <p class="muted mx-note" style="margin-top:22px">${esc(t("Match {id}", { id: m.match_id }))}${m.notes?.length ? ` · ${m.notes.map(esc).join(" · ")}` : ""}</p>`;
+  wireTips(view);
   const cmp = $("#mx-compare");
   cmp.addEventListener("click", e => { const b = e.target.closest("[data-metric]"); if (!b) return; mxMetric = b.dataset.metric; cmp.innerHTML = mxCompare(m); });
-  // scoreboard rows open into the player's breakdown
   const toggle = tr => {
     const open = tr.getAttribute("aria-expanded") === "true", nx = tr.nextElementSibling;
     if (open) { nx?.classList.contains("mx-xrow") && nx.remove(); tr.setAttribute("aria-expanded", "false"); return; }
@@ -431,15 +523,18 @@ async function viewMatch(soft, id, who) {
     tr.addEventListener("click", e => { if (!e.target.closest("a")) toggle(tr); });
     tr.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(tr); } });
   });
+  // touch screens can't hover: a tap opens a squad card instead
+  view.querySelectorAll(".sq-card").forEach(c => c.addEventListener("click", e => { if (!e.target.closest("a") && matchMedia("(hover: none)").matches) c.classList.toggle("open"); }));
   // the chart reads out the soul lead under the pointer
   const chart = $(".mx-chart"), cur = $(".mx-cursor"), pts = m.soul_lead || [], T = m.secs || pts.at(-1)?.t || 1;
   if (chart && pts.length > 1) {
     chart.addEventListener("pointermove", e => {
+      if (e.target.closest(".mx-ev")) { cur.hidden = true; return; }
       const r = chart.getBoundingClientRect(), f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), s = f * T;
       const p = pts.reduce((a, b) => Math.abs(b.t - s) < Math.abs(a.t - s) ? b : a);
       cur.hidden = false; cur.style.left = `${(p.t / T * 100).toFixed(2)}%`;
-      const lead = p.lead, tm = lead >= 0 ? 0 : 1;
-      cur.lastElementChild.innerHTML = `${esc(mmss(p.t))} · ${lead === 0 ? esc(t("even")) : `<b style="color:${TEAM_COLOR[tm]}">${esc(m.teams[tm].name)}</b> +${esc(k(Math.abs(lead)))}`}`;
+      const tm = p.lead >= 0 ? 0 : 1;
+      cur.lastElementChild.innerHTML = `${esc(mmss(p.t))} · ${p.lead === 0 ? esc(t("even")) : `<b style="color:${TEAM_COLOR[tm]}">${esc(m.teams[tm].name)}</b> ${esc(t("ahead by {x}", { x: k(Math.abs(p.lead)) }))}`}`;
       cur.classList.toggle("flip", f > .7);
     });
     chart.addEventListener("pointerleave", () => { cur.hidden = true; });

@@ -9418,7 +9418,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "13";
+const SITE_BUILD = "14";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9573,6 +9573,34 @@ async function handleMemories(mode, request, url, env) {
   }
 }
 
+// LIVE: squad games in progress, from deadlock-api's active-match list. That list mirrors the
+// in-game Watch tab (the top ~200 matches being played), so a game only shows up while it's on it.
+let liveCache = { t: 0, body: null };
+async function squadLiveMatches() {
+  if (liveCache.body && Date.now() - liveCache.t < 45000) return liveCache.body;
+  const ids = Object.keys(SQUAD_MAP);
+  let list = [], ok = true;
+  try {
+    const r = await fetch(`https://api.deadlock-api.com/v1/matches/active?account_ids=${ids.join(",")}`, { headers: API_HEADERS });
+    if (r.ok) list = await r.json(); else ok = false;
+  } catch (e) { ok = false; }
+  const now = Math.floor(Date.now() / 1000);
+  const matches = (Array.isArray(list) ? list : []).filter(m => (m.players || []).some(p => SQUAD_MAP[String(p.account_id)])).map(m => ({
+    match_id: m.match_id != null ? String(m.match_id) : null, start: m.start_time || null,
+    secs: m.start_time ? Math.max(0, now - m.start_time) : (m.duration_s ?? null),
+    mode: m.match_mode_parsed || null, spectators: m.spectators ?? null,
+    souls: [m.net_worth_team_0 ?? m.team_stats?.find(x => x.team === 0)?.net_worth ?? null, m.net_worth_team_1 ?? m.team_stats?.find(x => x.team === 1)?.net_worth ?? null],
+    teams: TEAM_NAMES,
+    players: (m.players || []).filter(p => p.team === 0 || p.team === 1).map(p => ({
+      squad: !!SQUAD_MAP[String(p.account_id)], name: SQUAD_MAP[String(p.account_id)] || null, team: p.team,
+      hero_id: p.hero_id ?? null, hero: HERO_DICTIONARY[p.hero_id] || null, hero_image: p.hero_id != null ? heroArt(p.hero_id, "card") : null
+    }))
+  }));
+  const body = { ok, checked_at: now, matches, note: "Only games on the in-game Watch tab (top ~200 live matches) can be seen." };
+  liveCache = { t: Date.now(), body };
+  return body;
+}
+
 const SITE_HOSTS = new Set(["fairfaxstats.com", "www.fairfaxstats.com"]);
 const SITE_PATH = /^\/(games|medals|weekly|boards|memories|test|p|match|site)(\/|$)/;
 
@@ -9590,6 +9618,7 @@ function siteMatchData(sb) {
     mvp: !!p.is_official_mvp, mvp_rank: p.official_mvp_rank ?? null, lane_souls_10: p.lane_10m?.souls ?? null,
     nemesis: p.nemesis?.hero ? { hero: p.nemesis.hero, name: p.nemesis.nickname || null, count: num(p.nemesis.count) } : null,
     badges: (p.badges_earned || []).map(b => ({ id: b.id, name: b.name, tier: b.tier })),
+    new_badges: (p.badges || []).map(b => ({ id: b.id, name: b.name, tier: b.tier })),  // first time ever for this player
     steam: p.player_name || null, rank_name: p.rank_name || null, rank_tier: p.rank_badge ? Math.floor(p.rank_badge / 10) : null,
     rank_img: p.rank_badge ? (RANK_BADGE_IMAGES[Math.floor(p.rank_badge / 10)] || null) : null,
     taken: num(p.damage_taken), absorbed: num(p.damage_absorbed), mate_heal: num(p.teammate_healing), lane_lead: p.lane_lead_10 ?? null,
@@ -9610,7 +9639,7 @@ function siteMatchData(sb) {
     soul_lead: (sb.soul_timeline?.points || []).map(x => ({ t: num(x.time_s), lead: num(x.team0_souls) - num(x.team1_souls) })),
     lanes: (sb.lane_winners || []).map(l => ({ lane: SITE_LANES[l.lane] || `Lane ${l.lane}`, draw: !!l.is_draw, team: l.winning_team, margin: num(l.margin),
       sides: (l.teams || []).map(x => ({ team: x.team, souls: num(x.total_net_worth_at_10min), dmg: num(x.total_damage_at_10min), deaths: num(x.total_deaths_at_10min),
-        heroes: (x.players || []).map(q => ({ hero_id: q.hero_id, id: String(q.account_id ?? ""), souls: num(q.net_worth_at_10min) })) })) })),
+        heroes: (x.players || []).map(q => ({ hero_id: q.hero_id, id: String(q.account_id ?? ""), souls: num(q.net_worth_at_10min), img: q.hero_image || null, won: q.won_lane ?? null })) })) })),
     events: [...(sb.midboss_kills || []).map(e => ({ kind: "midboss", team: e.team, t: num(e.window_end_s), from: num(e.window_start_s) })),
       ...(sb.urn_events || []).map(e => ({ kind: "urn", team: e.team, t: num(e.window_end_s), from: num(e.window_start_s) }))].sort((a, b) => a.t - b.t),
     avg_rank: sb.average_rank_match || null, secs: num(sb.match_duration_s),
@@ -9757,6 +9786,9 @@ async function handleSite(mode, url, env, ctx, headers) {
       body.boards = SITE_BOARDS.map(([key, group]) => ({ key, group, title: POSTER_BOARDS[key] }));
       memoryCache.set(memoKey, { t: Date.now(), body });
       return json(body, 200, 60);
+    }
+    if (mode === "live") {
+      return json(await squadLiveMatches(), 200, 30);
     }
     if (mode === "match_data") {
       const mid = String(url.searchParams.get("match_id") || "").replace(/\D/g, "");
@@ -10034,7 +10066,7 @@ export default {
     if (mode === "weekly_report") {
       return await handleWeeklyReport(url, env, ctx, RESPONSE_HEADERS);
     }
-    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board") {
+    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live") {
       return await handleSite(mode, url, env, ctx, RESPONSE_HEADERS);
     }
     if (mode === "upstream") {
