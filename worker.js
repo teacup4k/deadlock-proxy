@@ -9806,6 +9806,18 @@ async function handleSite(mode, url, env, ctx, headers) {
       memoryCache.set(memoKey, { t: Date.now(), body });
       return json(body, 200, 60);
     }
+    if (mode === "dbg_abil") {
+      // temporary probe: one player's raw item log, labelled with what each id is
+      const mid = url.searchParams.get("match_id");
+      const meta = await (await fetch(`https://api.deadlock-api.com/v1/matches/${mid}/metadata`, { headers: API_HEADERS })).json();
+      const assets = await (await fetch("https://assets.deadlock-api.com/v2/items", { headers: API_HEADERS })).json();
+      const amap = Object.fromEntries((Array.isArray(assets) ? assets : []).map(a => [a.id, { type: a.type, name: a.name, slot: a.item_slot_type || null, img: a.image_webp || a.image || null }]));
+      const players = meta?.match_info?.players || [];
+      const pl = players.find(x => SQUAD_MAP[String(x.account_id)]) || players[0];
+      const rows = (pl.items || []).slice().sort((x, y) => x.game_time_s - y.game_time_s).map(it => ({ t: it.game_time_s, id: it.item_id, up: it.upgrade_id, fl: it.flags, sold: it.sold_time_s, type: amap[it.item_id]?.type, name: amap[it.item_id]?.name }));
+      const sample = Object.entries(amap).find(([, v]) => v.type === "ability");
+      return json({ hero: pl.hero_id, n: rows.length, abilities: rows.filter(r => r.type !== "upgrade"), sample_ability_asset: sample ? (assets.find(a => String(a.id) === sample[0]) ? Object.keys(assets.find(a => String(a.id) === sample[0])) : null) : null }, 200, 0);
+    }
     if (mode === "live") {
       if (url.searchParams.get("check") === "1") {
         // one-off check: the whole unfiltered active list, to see whether a squad game is on it at all
@@ -10094,7 +10106,7 @@ export default {
     if (mode === "weekly_report") {
       return await handleWeeklyReport(url, env, ctx, RESPONSE_HEADERS);
     }
-    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live") {
+    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live" || mode === "dbg_abil") {
       return await handleSite(mode, url, env, ctx, RESPONSE_HEADERS);
     }
     if (mode === "upstream") {
