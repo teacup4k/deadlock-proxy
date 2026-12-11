@@ -9512,7 +9512,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "28";
+const SITE_BUILD = "29";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10078,6 +10078,7 @@ export default {
 
     const url = new URL(request.url);
     // Wavelength rooms: the game page's live connection goes straight to that room's Durable Object
+    if (url.pathname === "/wavelength/rooms" && env.WAVE) return env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/rooms");
     if (url.pathname === "/wavelength/ws") {
       const room = String(url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
       if (!room || !env.WAVE) return new Response("No room", { status: 400 });
@@ -11059,92 +11060,155 @@ export default {
 // dial to where they think the hint points, then locks it in. Closer = more points for the team.
 // Rooms live at fairfaxstats.com/wavelength/CODE; the page talks to this object over a WebSocket.
 const WAVE_CARDS = [
-  ["Item you'd want in real life", "Item you'd never want in real life"],
-  ["Useless item", "Must-buy item"],
-  ["Easy hero to learn", "Hard hero to learn"],
+  // heroes as people
   ["Hero you'd trust with your life", "Hero you'd never trust"],
-  ["Weak ultimate", "Game-winning ultimate"],
+  ["Hero who'd be fun at a party", "Hero who'd ruin the party"],
+  ["Hero you'd want as a roommate", "Hero you'd move out on"],
+  ["Hero who'd survive a zombie outbreak", "Hero who'd be bitten first"],
+  ["Hero who'd win a fistfight", "Hero who'd lose a fistfight"],
+  ["Hero who'd make a great boss", "Hero who'd be a terrible boss"],
+  ["Hero who'd be a good teacher", "Hero who'd be a terrible teacher"],
+  ["Hero who belongs in a horror movie", "Hero who belongs in a comedy"],
+  ["Hero who'd be a great streamer", "Hero who'd stream to 0 viewers"],
+  ["Hero who'd cook you dinner", "Hero who'd burn the kitchen down"],
+  ["Hero who's always on time", "Hero who's always late"],
+  ["Hero who'd fit right into today's New York", "Hero who'd be lost in today's New York"],
+  ["Best-dressed hero", "Worst-dressed hero"],
+  ["Hero who smells great", "Hero who smells terrible"],
+  ["Hero who'd win a dance-off", "Hero with two left feet"],
+  ["Hero you'd date", "Hero you'd never date"],
+  ["Hero who'd ace an exam", "Hero who'd fail an exam"],
+  ["Wholesome hero", "Unhinged hero"],
+  ["Hero who'd be a great pet owner", "Hero who shouldn't own a pet"],
+  ["Hero who'd keep your secret", "Hero who'd spill it within the hour"],
+  ["Selfless hero", "Selfish hero"],
+  ["Hero Fairfax Industries would hire", "Hero Fairfax Industries would fire"],
+  // items and abilities
+  ["Item you'd want in real life", "Item you'd never want in real life"],
+  ["Ability you'd want in real life", "Ability you'd never want in real life"],
+  ["Item you buy every game", "Item you've never bought"],
+  ["Underrated item", "Overrated item"],
+  ["Item that feels like cheating", "Item that feels like a waste of souls"],
+  ["Cheap item that punches above its price", "Expensive item that disappoints"],
+  ["Item with a cool name", "Item with a boring name"],
+  ["Ability that's satisfying to land", "Ability that feels bad even when it hits"],
+  ["Most fun ultimate", "Least fun ultimate"],
+  ["Ability that's fine to get hit by", "Ability that ruins your day"],
+  ["Respectable build", "Troll build"],
+  ["Gun build", "Spirit build"],
+  ["Coolest-looking weapon", "Silliest-looking weapon"],
+  // playing the game
+  ["Easy hero for a new player", "Nightmare hero for a new player"],
+  ["Hero that's fun to play", "Hero that's a chore to play"],
+  ["Fun to play against", "Miserable to play against"],
+  ["Hero I'm glad to see on my team", "Hero I'm scared to see on my team"],
+  ["Strong at minute 10", "Strong at minute 40"],
+  ["Squishy", "Unkillable"],
   ["Underrated hero", "Overrated hero"],
-  ["Cute", "Terrifying"],
-  ["Fine to lane against", "Nightmare to lane against"],
-  ["Weak early game", "Strong early game"],
-  ["Would survive in real New York", "Wouldn't last a day in New York"],
-  ["Great dinner guest", "Worst dinner guest"],
-  ["Throw", "Big-brain play"],
-  ["Calm hero", "Unhinged hero"],
-  ["Best voice lines", "Worst voice lines"],
-  ["Looks cheap", "Looks expensive"],
-  ["Support", "Carry"],
-  ["Feels fair to die to", "Feels awful to die to"],
-  ["Good first hero for a friend", "Terrible first hero for a friend"],
-  ["Short game", "Marathon game"],
-  ["Hero you'd room with", "Hero you'd never room with"],
-  ["Smells nice", "Smells terrible"],
-  ["Low skill, high reward", "High skill, low reward"],
-  ["Peaceful map spot", "Most dangerous map spot"],
-  ["Respectable way to die", "Embarrassing way to die"],
-  ["Item for beginners", "Item for experts"],
-  ["Overrated food", "Underrated food"],
-  ["Bad movie", "Great movie"],
-  ["Normal pet", "Weird pet"],
-  ["Morning person hero", "Night owl hero"],
-  ["Hero who'd win a cooking show", "Hero who'd burn the kitchen down"],
-  ["Mild", "Spicy"],
-  ["Forgettable", "Iconic"],
-  ["Hero with a sad backstory", "Hero with a happy life"],
-  ["Good at parties", "Bad at parties"],
+  ["Balanced", "Needed a nerf yesterday"],
+  ["Lane partner you want", "Lane partner you dread"],
+  ["Calm in voice chat", "Screaming in voice chat"],
+  ["Sign you're about to win", "Sign you're about to lose"],
+  ["Smart time to take the Mid-Boss", "Throwing time to take the Mid-Boss"],
+  ["Good reason to leave lane", "Terrible reason to leave lane"],
+  ["Worth dying for", "Not worth dying for"],
   ["Rookie mistake", "Pro move"],
-  ["Smells like victory", "Smells like defeat"],
-  ["Feels like a nerf", "Feels like a buff"],
-  ["Hero you'd follow into battle", "Hero you'd leave behind"],
-  ["Best squad member to duo with", "Worst squad member to duo with"],
-  ["Overpowered", "Underpowered"],
+  ["Safe play", "Galaxy-brain gamble"],
+  ["Respectable way to die", "Most embarrassing way to die"],
+  ["Thing that tilts you", "Thing you laugh off"],
+  ["Clip-worthy moment", "Moment nobody will remember"],
+  ["Good excuse after a loss", "Terrible excuse after a loss"],
+  ["Fun to watch", "Boring to watch"],
+  ["Best thing to hear in voice chat", "Worst thing to hear in voice chat"],
+  ["Hero you pick to win", "Hero you pick to have fun"],
   ["Comfort pick", "Panic pick"],
-  ["Classy", "Trashy"],
-  ["Ancient", "Modern"],
-  ["Hot take", "Cold take"],
-  ["Calm voice comms", "Screaming in voice comms"],
-  ["Good reason to be late", "Bad reason to be late"],
-  ["Healthy snack", "Unhealthy snack"],
-  ["Small", "Huge"],
-  ["Hero who'd be a good boss", "Hero who'd be a terrible boss"],
-  ["Rare thing to see in a game", "Happens every game"]
+  ["Best voice lines", "Most annoying voice lines"],
+  // the squad
+  ["Peak squad behaviour", "Something the squad has never done"],
+  ["Squad's favourite pick", "Squad's most hated pick"],
+  ["Great squad lineup idea", "Terrible squad lineup idea"]
 ];
 const WAVE_BANDS = [[3.5, 4], [10.5, 3], [17.5, 2]];
 const waveScore = (dial, target) => { const d = Math.abs(dial - target); for (const [w, p] of WAVE_BANDS) if (d <= w) return p; return 0; };
+const WAVE_LOBBY = "__lobby__";
+// Every room tells the lobby who's in it, so the Wavelength page can list live games to join.
+async function waveReport(env, info) { try { await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/report", { method: "POST", body: JSON.stringify(info) }); } catch (e) {} }
 export class WaveRoom {
-  constructor(ctx, env) { this.ctx = ctx; this.env = env; this.s = null; this.lastDialSend = 0; }
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; this.s = null; }
   async load() {
-    if (!this.s) this.s = (await this.ctx.storage.get("s")) || { phase: "lobby", players: [], psychic: 0, round: 0, card: null, target: null, clue: "", dial: 50, score: 0, log: [], deck: [] };
+    if (!this.s) this.s = (await this.ctx.storage.get("s")) || {};
+    const d = { code: "", phase: "lobby", players: [], psyTurn: 0, psychic: null, round: 0, card: null, target: null, clue: "", guesses: {}, log: [], deck: [], last: null };
+    for (const k in d) if (this.s[k] === undefined) this.s[k] = d[k];
     return this.s;
   }
   async save() { await this.ctx.storage.put("s", this.s); }
-  online() { const ids = new Set(this.ctx.getWebSockets().map(ws => ws.deserializeAttachment()?.id).filter(Boolean)); return ids; }
+  sockets() { return this.ctx.getWebSockets().filter(ws => ws !== this.closing); }
+  online() { return new Set(this.sockets().map(ws => ws.deserializeAttachment()?.id).filter(Boolean)); }
+  guessers() { const on = this.online(); return this.s.players.filter(p => on.has(p.id) && p.id !== this.s.psychic); }
   view(forId) {
-    const s = this.s, on = this.online(), active = s.players.filter(p => on.has(p.id));
-    const psy = active.length ? active[s.psychic % active.length] : null;
-    const seeTarget = s.phase === "reveal" || (psy && psy.id === forId);
-    return { t: "state", phase: s.phase, round: s.round, score: s.score, card: s.card, clue: s.clue, dial: s.dial,
-      target: seeTarget ? s.target : null, psychic: psy?.id || null, you: forId,
-      players: s.players.map(p => ({ id: p.id, name: p.name, on: on.has(p.id), pts: p.pts || 0 })), log: s.log.slice(-8), last: s.last || null };
+    const s = this.s, on = this.online(), seeAll = s.phase === "reveal" || s.psychic === forId;
+    const guesses = {};
+    for (const [id, g] of Object.entries(s.guesses)) guesses[id] = seeAll || id === forId ? { v: g.v, locked: !!g.locked, moved: !!g.moved } : { locked: !!g.locked, moved: !!g.moved };
+    return { t: "state", code: s.code, phase: s.phase, round: s.round, card: s.card, clue: s.clue,
+      target: seeAll ? s.target : null, psychic: s.psychic, you: forId, guesses,
+      players: s.players.map(p => ({ id: p.id, name: p.name, on: on.has(p.id), pts: p.pts || 0, rounds: p.rounds || 0 })), log: s.log.slice(-10), last: s.last };
   }
-  broadcast() { for (const ws of this.ctx.getWebSockets()) { try { ws.send(JSON.stringify(this.view(ws.deserializeAttachment()?.id))); } catch (e) {} } }
+  broadcast() { for (const ws of this.sockets()) { const id = ws.deserializeAttachment()?.id; if (!id) continue; try { ws.send(JSON.stringify(this.view(id))); } catch (e) {} } }
+  report() {
+    const on = this.online(), s = this.s;
+    if (!s.code) return;
+    this.ctx.waitUntil(waveReport(this.env, { code: s.code, phase: s.phase, round: s.round, players: s.players.filter(p => on.has(p.id)).map(p => p.name), at: Date.now() }));
+  }
   drawCard() {
     const s = this.s;
     if (!s.deck?.length) s.deck = WAVE_CARDS.map((_, i) => i).sort(() => Math.random() - .5);
     const c = WAVE_CARDS[s.deck.pop()];
     s.card = Math.random() < .5 ? c : [c[1], c[0]];
-    s.target = Math.round((5 + Math.random() * 90) * 10) / 10;
+    s.target = Math.round((4 + Math.random() * 92) * 10) / 10;
   }
-  newRound(rotate) {
-    const s = this.s, n = Math.max(1, this.online().size);
-    if (rotate) s.psychic = (s.psychic + 1) % n;
-    s.round++; s.clue = ""; s.dial = 50; s.phase = "clue"; s.last = null;
+  newRound() {
+    const s = this.s, on = this.online(), active = s.players.filter(p => on.has(p.id));
+    if (!active.length) return;
+    // the psychic role goes round the table in the order people joined
+    const psy = active[s.psyTurn % active.length]; s.psyTurn++;
+    s.psychic = psy.id; s.round++; s.clue = ""; s.phase = "clue"; s.last = null; s.guesses = {};
     this.drawCard();
   }
+  reveal() {
+    const s = this.s, results = [];
+    for (const p of this.guessers()) {
+      const g = s.guesses[p.id] || { v: 50 }, pts = waveScore(g.v ?? 50, s.target);
+      p.pts = (p.pts || 0) + pts; p.rounds = (p.rounds || 0) + 1;
+      results.push({ id: p.id, name: p.name, v: g.v ?? 50, pts, off: Math.round(Math.abs((g.v ?? 50) - s.target)) });
+    }
+    // the psychic scores the average of what their hint earned everyone (rounded)
+    const psy = s.players.find(p => p.id === s.psychic);
+    const psyPts = results.length ? Math.round(results.reduce((a, r) => a + r.pts, 0) / results.length) : 0;
+    if (psy) { psy.pts = (psy.pts || 0) + psyPts; psy.rounds = (psy.rounds || 0) + 1; }
+    results.sort((a, b) => a.off - b.off);
+    s.last = { target: s.target, results, psychic: psy?.name || "", psyPts };
+    s.phase = "reveal";
+    s.log.push({ round: s.round, card: s.card, clue: s.clue, psychic: psy?.name || "", psyPts, best: results[0] ? { name: results[0].name, pts: results[0].pts } : null });
+    if (s.log.length > 40) s.log = s.log.slice(-40);
+  }
   async fetch(request) {
+    const url = new URL(request.url);
+    // the lobby object: a small list of rooms with people in them
+    if (url.pathname === "/report" || url.pathname === "/rooms") {
+      const rooms = (await this.ctx.storage.get("rooms")) || {};
+      if (request.method === "POST") {
+        const r = await request.json().catch(() => null);
+        if (r?.code) { if (r.players?.length) rooms[r.code] = r; else delete rooms[r.code]; }
+        for (const [k, v] of Object.entries(rooms)) if (Date.now() - v.at > 6 * 3600e3) delete rooms[k];
+        await this.ctx.storage.put("rooms", rooms);
+        return new Response("ok");
+      }
+      return new Response(JSON.stringify({ rooms: Object.values(rooms).filter(r => Date.now() - r.at < 6 * 3600e3).sort((a, b) => b.players.length - a.players.length || b.at - a.at) }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+    }
     if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
     await this.load();
+    const code = String(url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+    if (code && this.s.code !== code) { this.s.code = code; await this.save(); }
     const pair = new WebSocketPair(), [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ id: null });
@@ -11154,39 +11218,57 @@ export class WaveRoom {
     await this.load();
     let m; try { m = JSON.parse(raw); } catch (e) { return; }
     const s = this.s, me = ws.deserializeAttachment() || {};
+    if (m.t === "ping") { try { ws.send('{"t":"pong"}'); } catch (e) {} return; }
     if (m.t === "join") {
-      const id = String(m.id || "").slice(0, 40) || crypto.randomUUID(), name = String(m.name || "").trim().slice(0, 24) || "Player";
+      const id = String(m.id || "").slice(0, 60) || crypto.randomUUID(), name = String(m.name || "").trim().slice(0, 24) || "Player";
       ws.serializeAttachment({ id });
-      const on = this.online();
-      // same name on a new device: take over that seat (keeps their points) instead of a second "zes"
-      const p = s.players.find(x => x.id === id) || s.players.find(x => x.name.toLowerCase() === name.toLowerCase() && (!on.has(x.id) || x.id === id));
-      if (p) { p.id = id; p.name = name; } else s.players.push({ id, name, pts: 0 });
+      const p = s.players.find(x => x.id === id);
+      if (p) p.name = name; else s.players.push({ id, name, pts: 0, rounds: 0 });
       if (s.players.length > 24) s.players = s.players.slice(-24);
-      await this.save(); this.broadcast(); return;
+      await this.save(); this.broadcast(); this.report(); return;
     }
     if (!me.id) return;
-    const v = this.view(me.id), isPsy = v.psychic === me.id;
+    const isPsy = s.psychic === me.id;
     if (m.t === "dial") {
       if (s.phase !== "guess" || isPsy) return;
-      s.dial = Math.round(Math.max(0, Math.min(100, Number(m.v) || 0)) * 10) / 10;
-      const msg = JSON.stringify({ t: "dial", v: s.dial, by: me.id });
-      for (const o of this.ctx.getWebSockets()) if (o !== ws) { try { o.send(msg); } catch (e) {} }
+      const g = s.guesses[me.id] || (s.guesses[me.id] = { v: 50 });
+      if (g.locked) return;
+      g.v = Math.round(Math.max(0, Math.min(100, Number(m.v) || 0)) * 10) / 10; g.moved = true;
+      // only the psychic sees where everyone is pointing while they guess
+      const out = JSON.stringify({ t: "dial", id: me.id, v: g.v });
+      const firstMove = !g.told; g.told = true;
+      for (const o of this.ctx.getWebSockets()) {
+        const oid = o.deserializeAttachment()?.id;
+        if (oid === s.psychic || (oid === me.id && o !== ws)) { try { o.send(out); } catch (e) {} }
+      }
+      if (firstMove) this.broadcast(); // everyone sees that this player has started moving
+      if (m.end || firstMove) await this.save(); // kept if the room naps while people argue
       return;
     }
-    if (m.t === "start" && (s.phase === "lobby" || s.phase === "reveal")) this.newRound(s.phase === "reveal");
+    if (m.t === "start" && (s.phase === "lobby" || s.phase === "reveal")) this.newRound();
     else if (m.t === "reroll" && s.phase === "clue" && isPsy) this.drawCard();
-    else if (m.t === "clue" && s.phase === "clue" && isPsy) { s.clue = String(m.text || "").trim().slice(0, 80) || "(said out loud)"; s.phase = "guess"; }
+    else if (m.t === "skip" && s.phase === "clue") { s.round = Math.max(0, s.round - 1); this.newRound(); }
+    else if (m.t === "clue" && s.phase === "clue" && isPsy) { s.clue = String(m.text || "").trim().slice(0, 80) || "(said out loud)"; s.phase = "guess"; s.guesses = {}; }
     else if (m.t === "lock" && s.phase === "guess" && !isPsy) {
-      const pts = waveScore(s.dial, s.target); s.score += pts; s.phase = "reveal";
-      const psy = s.players.find(x => x.id === v.psychic); if (psy) psy.pts = (psy.pts || 0) + pts;
-      s.last = { pts, dial: s.dial, target: s.target, by: me.id };
-      s.log.push({ round: s.round, card: s.card, clue: s.clue, psychic: psy?.name || "", pts, off: Math.round(Math.abs(s.dial - s.target)) });
-      if (s.log.length > 40) s.log = s.log.slice(-40);
-    } else if (m.t === "reset") { Object.assign(s, { phase: "lobby", round: 0, score: 0, log: [], card: null, target: null, clue: "", last: null }); for (const p of s.players) p.pts = 0; }
-    else if (m.t === "ping") { try { ws.send('{"t":"pong"}'); } catch (e) {} return; }
+      const g = s.guesses[me.id] || (s.guesses[me.id] = { v: 50 });
+      if (m.v != null) g.v = Math.round(Math.max(0, Math.min(100, Number(m.v) || 0)) * 10) / 10;
+      g.locked = !g.locked;
+      const left = this.guessers().filter(p => !s.guesses[p.id]?.locked);
+      if (!left.length) this.reveal();
+    } else if (m.t === "reveal" && s.phase === "guess") this.reveal();
+    else if (m.t === "reset") { Object.assign(s, { phase: "lobby", round: 0, log: [], card: null, target: null, clue: "", last: null, guesses: {}, psychic: null, psyTurn: 0 }); for (const p of s.players) { p.pts = 0; p.rounds = 0; } }
     else return;
-    await this.save(); this.broadcast();
+    await this.save(); this.broadcast(); this.report();
   }
-  async webSocketClose(ws) { await this.load(); this.broadcast(); }
-  async webSocketError(ws) { await this.load(); this.broadcast(); }
+  async onLeave(ws) {
+    this.closing = ws;
+    await this.load();
+    const s = this.s;
+    // if everyone still here has locked in, don't make them wait for someone who left
+    if (s.phase === "guess" && this.guessers().length && this.guessers().every(p => s.guesses[p.id]?.locked)) { this.reveal(); await this.save(); }
+    this.broadcast(); this.report();
+    this.closing = null;
+  }
+  async webSocketClose(ws) { await this.onLeave(ws); }
+  async webSocketError(ws) { await this.onLeave(ws); }
 }
