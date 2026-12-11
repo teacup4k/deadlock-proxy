@@ -274,7 +274,7 @@ async function startLive() {
 // → the lanes at 10:00. Everything with detail has a hover card (data-tip).
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const SLOT_COLOR = { weapon: "#D08A2C", vitality: "#5E9E3A", spirit: "#8C5FC8" };
-const TIER_NUM = ["", "I", "II", "III", "IV"];
+const TIER_NUM = ["", "I", "II", "III", "IV", "V"];
 const MX_METRICS = [["dmg", "Hero damage"], ["souls", "Souls"], ["obj", "Objective damage"], ["heal", "Healing"], ["taken", "Damage taken"], ["ka", "Kills + assists"]];
 let mxMetric = "dmg";
 const mxVal = (p, key) => key === "ka" ? p.k + p.a : (p[key] || 0);
@@ -1791,7 +1791,7 @@ async function wvRef(box) {
   });
   let qt; box.addEventListener("input", e => { if (e.target.id !== "wv-ref-q") return; clearTimeout(qt); qt = setTimeout(() => { WVR.q = e.target.value; draw(); const q = $("#wv-ref-q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 180); });
 }
-const TIERS_ITEM = [1, 2, 3, 4];
+const TIERS_ITEM = [1, 2, 3, 4, 5];
 async function wvWho() {
   if (me()) return { id: "squad:" + me().toLowerCase(), name: me() };
   const r = await askWho({ guest: true });
