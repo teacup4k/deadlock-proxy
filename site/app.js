@@ -1664,9 +1664,9 @@ const WVC = { cx: 200, cy: 212, R: 186 };
 const wvPt = (v, r = WVC.R) => { const a = Math.PI * (1 - v / 100); return [WVC.cx + r * Math.cos(a), WVC.cy - r * Math.sin(a)]; };
 const wvWedge = (a, b, r = WVC.R) => { a = Math.max(0, Math.min(100, a)); b = Math.max(0, Math.min(100, b)); if (b <= a) return ""; const [x1, y1] = wvPt(a, r), [x2, y2] = wvPt(b, r); return `M${WVC.cx} ${WVC.cy}L${x1.toFixed(1)} ${y1.toFixed(1)}A${r} ${r} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}Z`; };
 function wvBands(tg) {
-  return [[17.5, 10.5, "b2"], [10.5, 3.5, "b3"]].map(([o, i, c]) => `<path class="${c}" d="${wvWedge(tg - o, tg - i)}"/><path class="${c}" d="${wvWedge(tg + i, tg + o)}"/>`).join("")
-    + `<path class="b4" d="${wvWedge(tg - 3.5, tg + 3.5)}"/>`
-    + [[tg - 14, "2"], [tg - 7, "3"], [tg, "4"], [tg + 7, "3"], [tg + 14, "2"]].filter(([v]) => v > 1 && v < 99).map(([v, n]) => { const [x, y] = wvPt(v, WVC.R - 22); return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" class="bn">${n}</text>`; }).join("");
+  return [[12.5, 7.5, "b2"], [7.5, 2.5, "b3"]].map(([o, i, c]) => `<path class="${c}" d="${wvWedge(tg - o, tg - i)}"/><path class="${c}" d="${wvWedge(tg + i, tg + o)}"/>`).join("")
+    + `<path class="b4" d="${wvWedge(tg - 2.5, tg + 2.5)}"/>`
+    + [[tg - 10, "2"], [tg - 5, "3"], [tg, "4"], [tg + 5, "3"], [tg + 10, "2"]].filter(([v]) => v > 1 && v < 99).map(([v, n]) => { const [x, y] = wvPt(v, WVC.R - 22); return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" class="bn">${n}</text>`; }).join("");
 }
 const wvColor = (st, id) => WV_COLORS[Math.max(0, st.players.findIndex(p => p.id === id)) % WV_COLORS.length];
 const wvInit = nm => esc(String(nm || "?").slice(0, 2));
@@ -1761,6 +1761,37 @@ function wvDraw() {
     dial.addEventListener("keydown", e => { const d = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0; if (d) { e.preventDefault(); set(Math.max(0, Math.min(100, WV.mine + d * (e.shiftKey ? 5 : 1))), true); } });
   }
 }
+// every hero and item in the game, to jog your memory while you think of a hint
+const WVR = { tab: "heroes", q: "", slot: "", tier: 0, data: null };
+async function wvRef(box) {
+  if (!box) return;
+  box.innerHTML = `<div class="wv-ref-head"><h2>${esc(t("Need a hint idea?"))}</h2><p class="muted">${esc(t("Every hero and every item in the game. Hover one for its name."))}</p></div><div class="note">${esc(t("Loading the heroes and items…"))}</div>`;
+  try { WVR.data = WVR.data || await api("type=wave_ref", 3600000); } catch (e) { box.innerHTML = ""; return; }
+  const SLOTS = [["", "All"], ["weapon", "Weapon"], ["vitality", "Vitality"], ["spirit", "Spirit"]];
+  const draw = () => {
+    const d = WVR.data, q = WVR.q.trim().toLowerCase();
+    const heroes = d.heroes.filter(h => !q || h.name.toLowerCase().includes(q));
+    const items = d.items.filter(it => (!q || it.name.toLowerCase().includes(q)) && (!WVR.slot || it.slot === WVR.slot) && (!WVR.tier || it.tier === WVR.tier));
+    const body = WVR.tab === "heroes"
+      ? `<div class="wv-ref-grid heroes">${heroes.map(h => `<div class="ref-hero">${img(thumb(h.card || h.image, 160, 200), h.name)}<b>${esc(h.name)}</b></div>`).join("") || `<p class="muted">${esc(t("No hero by that name."))}</p>`}</div>`
+      : TIERS_ITEM.filter(x => !WVR.tier || x === WVR.tier).map(x => { const list = items.filter(it => it.tier === x); return list.length ? `<h3 class="ref-tier">${esc(t("Tier {n}", { n: TIER_NUM[x] }))}<small>${esc(t("{n} items", { n: list.length }))}</small></h3>
+          <div class="wv-ref-grid items">${list.map(it => `<div class="ref-item" style="--slot:${SLOT_COLOR[it.slot] || "#7A6B55"}"><span class="it t${it.tier}">${it.image ? `<img src="${esc(it.image)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span><b>${esc(it.name)}</b>${it.active ? `<small>${esc(t("active"))}</small>` : ""}</div>`).join("")}</div>` : ""; }).join("") || `<p class="muted">${esc(t("No item matches."))}</p>`;
+    box.innerHTML = `<div class="wv-ref-head"><h2>${esc(t("Need a hint idea?"))}</h2><p class="muted">${esc(t("Every hero you can pick and every item you can buy right now."))}</p></div>
+      <div class="wv-ref-bar"><div class="tg-tabs" role="tablist">${[["heroes", `Heroes (${d.heroes.length})`], ["items", `Items (${d.items.length})`]].map(([v, l]) => `<button type="button" role="tab" data-rt="${v}" aria-selected="${WVR.tab === v}">${esc(t(l))}</button>`).join("")}</div>
+        <input class="tg-q" type="search" id="wv-ref-q" placeholder="${esc(t("Search by name"))}" value="${esc(WVR.q)}">
+        ${WVR.tab === "items" ? `<div class="seg tg-seg">${SLOTS.map(([v, l]) => `<button type="button" data-rs="${v}" aria-pressed="${WVR.slot === v}">${esc(t(l))}</button>`).join("")}</div>
+          <div class="seg tg-seg">${[[0, "All tiers"], ...TIERS_ITEM.map(x => [x, TIER_NUM[x]])].map(([v, l]) => `<button type="button" data-rtier="${v}" aria-pressed="${WVR.tier === v}">${esc(t(String(l)))}</button>`).join("")}</div>` : ""}</div>
+      ${body}`;
+  };
+  draw();
+  box.addEventListener("click", e => {
+    const b = e.target.closest("[data-rt],[data-rs],[data-rtier]"); if (!b) return;
+    if (b.dataset.rt) WVR.tab = b.dataset.rt; else if (b.dataset.rs != null) WVR.slot = b.dataset.rs; else WVR.tier = Number(b.dataset.rtier);
+    draw();
+  });
+  let qt; box.addEventListener("input", e => { if (e.target.id !== "wv-ref-q") return; clearTimeout(qt); qt = setTimeout(() => { WVR.q = e.target.value; draw(); const q = $("#wv-ref-q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 180); });
+}
+const TIERS_ITEM = [1, 2, 3, 4];
 async function wvWho() {
   if (me()) return { id: "squad:" + me().toLowerCase(), name: me() };
   const r = await askWho({ guest: true });
@@ -1777,7 +1808,7 @@ async function viewWavelength(soft, room) {
       <div class="wv-card-big squad"><h2>${esc(t("The squad table"))}</h2><p>${esc(t("The squad's own game. Just click in: no code, no password."))}</p><a class="btn wv-go" href="/wavelength/SQUAD">${esc(t("Join the squad table"))}</a></div>
       <div class="wv-card-big"><h2>${esc(t("Games going on now"))}</h2><div id="wv-rooms"><p class="muted">${esc(t("Looking…"))}</p></div>
         <button class="btn link" type="button" id="wv-new">${esc(t("Or start a separate table"))}</button></div>
-      <div class="wv-card-big how"><h2>${esc(t("How a round goes"))}</h2><ol><li>${esc(t("The psychic sees a card, like “Hero who'd survive a zombie outbreak ↔ Hero who'd be bitten first”, and a hidden target on the dial."))}</li><li>${esc(t("They give one hint, like “Wraith”."))}</li><li>${esc(t("Everyone else drags their own needle and locks it in. The psychic watches every needle move."))}</li><li>${esc(t("When everyone has locked in, the target is shown: 4 points for a bullseye, then 3, then 2. The psychic gets the average, so good hints pay."))}</li><li>${esc(t("The psychic role moves round the table every round."))}</li></ol></div></div>`;
+      <div class="wv-card-big how"><h2>${esc(t("How a round goes"))}</h2><ol><li>${esc(t("The psychic sees a card, like “Hero who'd survive a zombie outbreak ↔ Hero who'd be bitten first”, and a hidden target on the dial."))}</li><li>${esc(t("They give one hint, like “Wraith”."))}</li><li>${esc(t("Everyone else drags their own needle and locks it in. The psychic watches every needle move."))}</li><li>${esc(t("When everyone has locked in, the target is shown: 4 points for a bullseye, then 3, then 2 (the zones are narrow). The psychic gets the average, so good hints pay."))}</li><li>${esc(t("The psychic role moves round the table every round."))}</li></ol></div></div>`;
     $("#wv-new").addEventListener("click", () => navigate(`/wavelength/${wvCode()}`));
     const load = async () => {
       const el = $("#wv-rooms"); if (!el) return;
@@ -1792,7 +1823,8 @@ async function viewWavelength(soft, room) {
   }
   if (WV.room === room && $("#wv-room")) { wvDraw(); return; }
   wvClose();
-  view.innerHTML = intro + `<div id="wv-room" class="wv"><div class="note">${esc(t("Joining {r}…", { r: room }))}</div></div>`;
+  view.innerHTML = intro + `<div id="wv-room" class="wv"><div class="note">${esc(t("Joining {r}…", { r: room }))}</div></div><section id="wv-ref" class="wv-ref"></section>`;
+  wvRef($("#wv-ref"));
   const who = await wvWho();
   if (!who) { view.innerHTML = intro + `<div class="note">${esc(t("Pick who you are to join the game."))} <button class="btn" type="button" id="wv-again">${esc(t("Pick"))}</button></div>`; $("#wv-again").addEventListener("click", () => { lastSection = null; route(); }); return; }
   WV.who = who; await siteData().catch(() => {}); wvConnect(room);

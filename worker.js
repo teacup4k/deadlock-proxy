@@ -418,7 +418,9 @@ function slimHeroAssets(raw) {
       const arr = h.cost_bonuses?.[slot];
       if (Array.isArray(arr) && arr.length) spikes[slot] = arr.map(b => [Number(b.gold_threshold) || 0, Number(b.bonus) || 0, Number(b.percent_on_graph) || 0]).filter(b => b[0] > 0).sort((a, b) => a[0] - b[0]);
     }
-    out[h.id] = { name: h.name || null, gloat: img.hero_card_gloat || null, critical: img.hero_card_critical || null, card: img.icon_hero_card || null, spikes };
+    out[h.id] = { name: h.name || null, gloat: img.hero_card_gloat || null, critical: img.hero_card_critical || null, card: img.icon_hero_card || null, spikes,
+      small: img.icon_image_small_webp || img.icon_image_small || null, type: h.hero_type || null,
+      live: h.player_selectable !== false && !h.disabled && !h.in_development && !h.prerelease_only && !h.limited_testing };
   }
   return out;
 }
@@ -431,7 +433,7 @@ async function ensureOfficialHeroArt(env, ctx) {
 }
 async function loadOfficialHeroArt(env, ctx) {
   try {
-    const res = await getEndpointData("assets:heroes:art:v2", `${API_BASE}/assets/heroes`, CONFIG.TTL.ITEM_ASSETS, env, ctx, false, slimHeroAssets);
+    const res = await getEndpointData("assets:heroes:art:v3", `${API_BASE}/assets/heroes`, CONFIG.TTL.ITEM_ASSETS, env, ctx, false, slimHeroAssets);
     if (res.data && Object.keys(res.data).length > 5) OFFICIAL_HERO_ART = res.data;
   } catch (e) { log("HERO ART ERR", e.message); }
   return OFFICIAL_HERO_ART;
@@ -9512,7 +9514,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "30";
+const SITE_BUILD = "31";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9927,6 +9929,7 @@ async function handleSite(mode, url, env, ctx, headers) {
       }
       return json(body, 200, 600);
     }
+    if (mode === "wave_ref") return json(await buildWaveReference(env, ctx), 200, 21600);
     if (mode === "medal_case") {
       const idx = await updateBadgeIndex(env, ctx, -1);
       if (!idx?.cursor) return json({ error: "The badge record isn't built yet." }, 503, 0);
@@ -10197,7 +10200,7 @@ export default {
     if (mode === "weekly_report") {
       return await handleWeeklyReport(url, env, ctx, RESPONSE_HEADERS);
     }
-    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live") {
+    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live" || mode === "wave_ref") {
       return await handleSite(mode, url, env, ctx, RESPONSE_HEADERS);
     }
     if (mode === "upstream") {
@@ -11052,6 +11055,21 @@ export default {
     }
   }
 };
+// Every hero you can pick and every item you can buy, for Wavelength players looking for a hint.
+async function buildWaveReference(env, ctx) {
+  const art = await ensureOfficialHeroArt(env, ctx) || {};
+  const heroes = Object.entries(art).filter(([, h]) => h.live && h.name).map(([id, h]) => ({ name: h.name, image: h.small || h.card, card: h.card, type: h.type }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  let items = [];
+  try {
+    const res = await getEndpointData("assets:shop:v1", `${API_BASE}/assets/items/by-type/upgrade`, CONFIG.TTL.ITEM_ASSETS, env, ctx, false,
+      raw => { const all = (Array.isArray(raw) ? raw : []).filter(it => it.name && !it.disabled), shop = all.filter(it => it.shopable); return (shop.length >= 20 ? shop : all) }
+        .map(it => ({ name: it.name, image: it.shop_image_small_webp || it.shop_image_webp || it.image_webp || it.image || null, slot: normalizeItemSlot(it.item_slot_type), tier: normalizeItemTier(it.item_tier), cost: it.cost ?? null, active: !!it.is_active_item })));
+    items = (res.data || []).slice().sort((a, b) => (a.tier || 0) - (b.tier || 0) || String(a.slot).localeCompare(String(b.slot)) || a.name.localeCompare(b.name));
+  } catch (e) {}
+  return { heroes, items };
+}
+
 // ============================================================
 // WAVELENGTH: a squad party game, one Durable Object per room
 // ============================================================
@@ -11128,7 +11146,7 @@ const WAVE_CARDS = [
   ["Squad's favourite pick", "Squad's most hated pick"],
   ["Great squad lineup idea", "Terrible squad lineup idea"]
 ];
-const WAVE_BANDS = [[3.5, 4], [10.5, 3], [17.5, 2]];
+const WAVE_BANDS = [[2.5, 4], [7.5, 3], [12.5, 2]]; // half-widths on a 0-100 dial
 const waveScore = (dial, target) => { const d = Math.abs(dial - target); for (const [w, p] of WAVE_BANDS) if (d <= w) return p; return 0; };
 const WAVE_LOBBY = "__lobby__";
 // Every room tells the lobby who's in it, so the Wavelength page can list live games to join.
