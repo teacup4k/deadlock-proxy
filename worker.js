@@ -768,6 +768,23 @@ function normalizeItemSlot(raw) {
   return String(raw);
 }
 
+// Hero abilities (id -> name + icon), for the scoreboard's ability order. Cached a day like items.
+async function getAbilityAssetsMap(env) {
+  const key = "assets:abilities:slim:v1";
+  if (memoryCache.has(key)) return memoryCache.get(key);
+  const kv = env.DEADLOCK_KV || env.KV;
+  try { const c = kv && await kv.get(key); if (c) { const m = JSON.parse(c); if (Object.keys(m).length > 20) { memoryCache.set(key, m); return m; } } } catch (e) {}
+  const map = {};
+  for (const u of [`${API_BASE}/assets/items/by-type/ability`, "https://assets.deadlock-api.com/v2/items/by-type/ability"]) {
+    try {
+      const r = await fetch(u, { headers: API_HEADERS });
+      if (r.ok) for (const a of await r.json()) if (a?.id != null) map[a.id] = { name: a.name || null, image: a.image_webp || a.image || null };
+    } catch (e) {}
+    if (Object.keys(map).length > 20) break;
+  }
+  if (Object.keys(map).length > 20) { memoryCache.set(key, map); try { kv && await kv.put(key, JSON.stringify(map), { expirationTtl: 86400 }); } catch (e) {} }
+  return map;
+}
 async function getItemAssetsMap(env, ctx) {
   const slimKey = "assets:items:slim:v56";
   if (memoryCache.has(slimKey)) {
@@ -5126,9 +5143,10 @@ async function buildMatchScoreboard(matchId, env, ctx, skipAccolades = false) {
   // already present in this same payload (no extra upstream API calls
   // beyond the one getItemAssetsMap makes, which is itself cached 24h).
   // Same for the accolade catalog - fetched once, both cached 24h.
-  const [{ map: itemAssetMap }, { map: accoladeAssetMap }] = await Promise.all([
+  const [{ map: itemAssetMap }, { map: accoladeAssetMap }, abilityAssetMap] = await Promise.all([
     getItemAssetsMap(env, ctx),
-                                                                               skipAccolades ? Promise.resolve({ map: {} }) : getAccoladeAssetsMap(env, ctx)
+                                                                               skipAccolades ? Promise.resolve({ map: {} }) : getAccoladeAssetsMap(env, ctx),
+    getAbilityAssetsMap(env).catch(() => ({}))
   ]);
 
   const players = rosterRaw.map(p => {
@@ -5413,6 +5431,17 @@ async function buildMatchScoreboard(matchId, env, ctx, skipAccolades = false) {
       // souls over time (one point per periodic snapshot) for the match page's per-player curve
       victim.nw_timeline = (Array.isArray(pl.raw?.stats) ? [...pl.raw.stats] : []).sort((a, b) => a.time_stamp_s - b.time_stamp_s)
         .map(x => [Math.round(Number(x.time_stamp_s) || 0), Math.round(Number(x.net_worth) || 0)]);
+      // ability order: each ability shows up once when unlocked (upgrade_id 0) and once per upgrade.
+      // Listed in the order each one reached its final level, with that level (StatLocker-style).
+      const ab = new Map();
+      for (const it of (Array.isArray(pl.raw?.items) ? [...pl.raw.items] : []).sort((a, b) => a.game_time_s - b.game_time_s)) {
+        if (itemAssetMap[it.item_id] || !abilityAssetMap[it.item_id]) continue;
+        const e = ab.get(it.item_id) || { id: it.item_id, level: 0, done: 0, unlock: null, ups: [] };
+        e.done = Math.round(Number(it.game_time_s) || 0); if (Number(it.upgrade_id)) { e.level++; e.ups.push(e.done); } else e.unlock = e.done;
+        ab.set(it.item_id, e);
+      }
+      victim.ability_order = [...ab.values()].sort((a, b) => b.level - a.level || a.done - b.done)
+        .map(e => ({ name: abilityAssetMap[e.id]?.name || null, image: abilityAssetMap[e.id]?.image || null, level: e.level, done: e.done, unlock: e.unlock, ups: e.ups }));
       for (const d of (Array.isArray(pl.raw?.death_details) ? pl.raw.death_details : [])) {
         const t = Number(d.game_time_s);
         if (!Number.isFinite(t)) continue;
@@ -9418,7 +9447,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "22";
+const SITE_BUILD = "23";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9648,7 +9677,8 @@ function siteMatchData(sb) {
     nw: p.nw_timeline || [],
     items: (p.items || []).filter(it => slotOrder[it.item_slot] != null)
       .sort((a, b) => slotOrder[a.item_slot] - slotOrder[b.item_slot] || num(b.item_tier) - num(a.item_tier))
-      .map(it => ({ name: it.item_name, image: it.item_image_png || it.item_image || null, slot: it.item_slot, tier: it.item_tier ?? null, at: it.bought_at_formatted || null }))
+      .map(it => ({ name: it.item_name, image: it.item_image_png || it.item_image || null, slot: it.item_slot, tier: it.item_tier ?? null, at: it.bought_at_formatted || null, s: it.bought_at_s ?? null, cost: it.item_cost ?? null })),
+    abilities: p.ability_order || []
   }));
   const objs = t => Object.entries(sb.objectives_destroyed?.[t] || {}).reduce((n, [, v]) => n + num(v), 0);
   return {
@@ -9805,18 +9835,6 @@ async function handleSite(mode, url, env, ctx, headers) {
       body.boards = SITE_BOARDS.map(([key, group]) => ({ key, group, title: POSTER_BOARDS[key] }));
       memoryCache.set(memoKey, { t: Date.now(), body });
       return json(body, 200, 60);
-    }
-    if (mode === "dbg_abil") {
-      // temporary probe: one player's raw item log, labelled with what each id is
-      const mid = url.searchParams.get("match_id");
-      const meta = await (await fetch(`https://api.deadlock-api.com/v1/matches/${mid}/metadata`, { headers: API_HEADERS })).json();
-      const amap = await getItemAssetsMap(env, ctx).catch(() => ({}));
-      const players = meta?.match_info?.players || [];
-      const pl = players.find(x => SQUAD_MAP[String(x.account_id)]) || players[0];
-      const rows = (pl.items || []).slice().sort((x, y) => x.game_time_s - y.game_time_s).filter(it => !amap[it.item_id]).map(it => [it.game_time_s, it.item_id, it.upgrade_id, it.flags, it.sold_time_s]);
-      let hero = null;
-      try { const h = await (await fetch(`https://assets.deadlock-api.com/v2/heroes/${pl.hero_id}`, { headers: API_HEADERS })).json(); hero = { name: h.name, items: h.items }; } catch (e) { hero = String(e); }
-      return json({ hero_id: pl.hero_id, hero, not_shop_items: rows }, 200, 0);
     }
     if (mode === "live") {
       if (url.searchParams.get("check") === "1") {
@@ -10106,7 +10124,7 @@ export default {
     if (mode === "weekly_report") {
       return await handleWeeklyReport(url, env, ctx, RESPONSE_HEADERS);
     }
-    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live" || mode === "dbg_abil") {
+    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live") {
       return await handleSite(mode, url, env, ctx, RESPONSE_HEADERS);
     }
     if (mode === "upstream") {

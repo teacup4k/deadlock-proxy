@@ -330,11 +330,52 @@ function mxBanner(m, fp) {
     ${side(1)}
   </section>`;
 }
-// items, strongest first, each with its tier (I–IV) and slot colour
+// ---- items: always in the order they were bought, left to right ----
+const itemSecs = it => it.s != null ? Number(it.s) : /^\d+:\d\d$/.test(it.at || "") ? it.at.split(":").reduce((a, b) => a * 60 + Number(b), 0) : 1e9;
+const byBuy = items => (items || []).slice().sort((a, b) => itemSecs(a) - itemSecs(b));
+const itemTipHtml = it => `<b>${esc(it.name)}</b><br>${esc(t("Tier {n}", { n: TIER_NUM[it.tier] || "?" }))} ${esc(it.slot || "")}${it.cost ? ` · ${n(it.cost)} ${esc(t("souls"))}` : ""}${it.at ? `<br>${esc(t("Bought at {t}", { t: it.at }))}` : ""}`;
+const itemTile = (it, extra = "") => `<span class="it t${it.tier || 0}" style="--slot:${SLOT_COLOR[it.slot] || "#7A6B55"}" ${tip(itemTipHtml(it), it.image)}>${it.image ? `<img src="${esc(it.image)}" alt="${esc(it.name)}" loading="lazy" onerror="this.remove()">` : `<b>${esc(it.name.slice(0, 2))}</b>`}${it.tier ? `<em>${TIER_NUM[it.tier] || it.tier}</em>` : ""}${extra}</span>`;
 function itemRow(p, withTimes) {
-  const items = (p.items || []).slice().sort((a, b) => (b.tier || 0) - (a.tier || 0) || String(a.slot).localeCompare(String(b.slot)));
+  const items = byBuy(p.items);
   if (!items.length) return "";
-  return `<div class="mx-items">${items.map(it => `<span class="it t${it.tier || 0}" style="--slot:${SLOT_COLOR[it.slot] || "#7A6B55"}" ${tip(`<b>${esc(it.name)}</b> · ${esc(t("tier {n}", { n: it.tier || "?" }))} · ${esc(it.slot || "")}${it.at ? ` · ${esc(t("bought {t}", { t: it.at }))}` : ""}`)}>${it.image ? `<img src="${esc(it.image)}" alt="${esc(it.name)}" loading="lazy" onerror="this.remove()">` : `<b>${esc(it.name.slice(0, 2))}</b>`}${it.tier ? `<em>${TIER_NUM[it.tier] || it.tier}</em>` : ""}${withTimes && it.at ? `<small>${esc(it.at)}</small>` : ""}</span>`).join("")}</div>`;
+  return `<div class="mx-items">${items.map(it => itemTile(it, withTimes && it.at ? `<small>${esc(it.at)}</small>` : "")).join("")}</div>`;
+}
+// the scoreboard cell: 12 fixed slots, first bought on the left, empty slots shown
+function itemSlots(p) {
+  const items = byBuy(p.items), n12 = Math.max(12, items.length);
+  return `<div class="slots">${Array.from({ length: n12 }, (_, i) => items[i] ? itemTile(items[i]) : `<span class="it empty" aria-hidden="true"></span>`).join("")}</div>`;
+}
+// abilities: the order they were maxed, StatLocker-style (icon, level, arrow)
+const abInit = x => esc(String(x.name || "?").split(/\s+/).map(w => w[0]).join("").slice(0, 2));
+const abTile = x => `<span class="ab lv${x.level}" ${tip(`<b>${esc(x.name || t("Ability"))}</b><br>${esc(x.level ? t("Level {n} of 3", { n: x.level }) : t("Unlocked, never upgraded"))}${x.ups?.length ? `<br>${esc(t("Upgrades at {t}", { t: x.ups.map(mmss).join(", ") }))}` : ""}`, x.image)}>${x.image ? `<img src="${esc(x.image)}" alt="${esc(x.name || "")}" loading="lazy" onerror="this.remove()">` : `<b>${abInit(x)}</b>`}<em>${x.level}</em></span>`;
+function abilOrder(p) {
+  const a = p.abilities || [];
+  if (!a.length) return `<span class="faint">—</span>`;
+  return `<div class="ab-ord">${a.map((x, i) => `${i ? `<i class="ab-arr" aria-hidden="true"></i>` : ""}${abTile(x)}`).join("")}</div>`;
+}
+// every ability point in time order: one column per point spent
+function abilGrid(p) {
+  const a = (p.abilities || []).slice().sort((x, y) => (x.unlock ?? 1e9) - (y.unlock ?? 1e9));
+  const ev = a.flatMap((x, ai) => (x.ups || []).map((s, j) => ({ ai, s, lv: j + 1 }))).sort((x, y) => x.s - y.s);
+  if (!ev.length) return `<span class="muted">${esc(t("No ability data for this game."))}</span>`;
+  return `<div class="ab-grid" style="--cols:${ev.length}">${a.map((x, ai) => `<div class="ab-name">${abTile(x)}<span>${esc(x.name || t("Ability"))}</span></div>${ev.map(e => e.ai === ai
+    ? `<span class="ab-pt on" ${tip(`<b>${esc(x.name || "")}</b> → ${esc(t("level {n}", { n: e.lv }))}<br>${esc(mmss(e.s))}`)}>${e.lv}</span>` : `<span class="ab-pt"></span>`).join("")}`).join("")}
+    <div class="ab-name ab-foot">${esc(t("time"))}</div>${ev.map(e => `<small class="ab-t">${esc(mmss(e.s))}</small>`).join("")}</div>`;
+}
+// the build on a clock: each item sits at the minute it was bought
+function itemTimeline(p, T) {
+  const items = byBuy(p.items).filter(it => itemSecs(it) < 1e9);
+  if (!items.length) return "";
+  const lanes = [], gap = 3.6; // % of width one icon needs
+  const placed = items.map(it => {
+    const x = Math.min(100, itemSecs(it) / T * 100);
+    let r = lanes.findIndex(end => x - end >= gap); if (r < 0) { r = lanes.length; lanes.push(-99); }
+    lanes[r] = x; return { it, x, r };
+  });
+  const ticks = []; for (let s = 300; s < T; s += 300) ticks.push(s);
+  return `<div class="tl" style="--rows:${lanes.length}">
+    <div class="tl-track">${ticks.map(s => `<i class="tl-tick" style="left:${(s / T * 100).toFixed(2)}%"><small>${s / 60}:00</small></i>`).join("")}
+    ${placed.map(({ it, x, r }) => `<span class="tl-it" style="left:${x.toFixed(2)}%;--r:${r}">${itemTile(it)}<small>${esc(it.at || "")}</small></span>`).join("")}</div></div>`;
 }
 function goldBar(p) {
   const g = (p.gold || []).filter(x => x.gold > 0);
@@ -352,37 +393,97 @@ function nwSpark(p, T, w = 220, h = 40) {
 }
 const placeTag = (m, p, key) => { const pl = lobbyPlace(m, p, key); return `<em class="${pl <= 3 ? "top" : ""}">#${pl}</em>`; };
 
-// ---- scoreboard ----
-function mxTable(m, team, focusId) {
-  const rows = m.players.filter(p => p.team === team).sort((a, b) => (a.place ?? 99) - (b.place ?? 99));
-  const side = m.teams[team];
-  return `<div class="mx-th" style="--team:${TEAM_COLOR[team]}"><h3>${esc(side.name)}</h3><span class="res ${side.won ? "win" : "loss"}">${esc(t(side.won ? "Won" : "Lost"))}</span>
-      <span class="mx-th-sum">${L(`${side.kills} ${esc(t("kills"))} · ${k(side.souls)} ${esc(t("souls"))}`)}</span></div>
-  <div class="scroll-x"><table class="mx-sb" style="--team:${TEAM_COLOR[team]}"><thead><tr><th>#</th><th>${esc(t("Player"))}</th><th>K / D / A</th><th>${esc(t("Souls"))}</th><th>${esc(t("Damage"))}</th><th class="hide-s">${esc(t("Obj."))}</th><th class="hide-s">${esc(t("Heal"))}</th><th>${esc(t("Rating"))}</th><th class="hide-s bld">${esc(t("Build (tier IV → I)"))}</th><th aria-hidden="true"></th></tr></thead><tbody>
-  ${rows.map(p => `<tr class="mx-r ${p.squad ? "squad" : ""} ${p.id === focusId ? "me" : ""}" data-pid="${esc(p.id + ":" + p.slot)}" tabindex="0" aria-expanded="false">
-    <td class="pl">${p.place ?? ""}</td>
-    <td><div class="mx-who">${img(thumb(p.hero_image, 88, 88), p.hero)}<div><b>${p.squad && p.name ? `<a href="/p/${slug(p.name)}">${esc(p.name)}</a>` : esc(pname(p))}${p.mvp ? `<span class="tag">MVP</span>` : p.mvp_rank && p.mvp_rank <= 3 ? `<span class="tag key">${esc(t("Key"))}</span>` : ""}</b>
-      <span>${p.lane_name ? `<i class="lane-dot" style="background:${LANE_COLOR[p.lane_name] || "#9C8763"}" title="${esc(t("{lane} lane", { lane: p.lane_name }))}"></i>` : ""}${esc(p.hero)}${p.rank_name ? ` · ${esc(p.rank_name)}` : ""}</span></div></div></td>
-    <td class="kda">${L(`${p.k}<i>/</i><span class="d">${p.d}</span><i>/</i>${p.a}`)}</td>
-    <td>${k(p.souls)}${placeTag(m, p, "souls")}</td>
-    <td>${k(p.dmg)}${placeTag(m, p, "dmg")}</td>
-    <td class="hide-s">${k(p.obj)}</td>
-    <td class="hide-s">${k(p.heal)}</td>
-    <td>${p.rating != null ? `<span class="rt">${seal(p.grade, p.grade_color)}${Number(p.rating).toFixed(1)}</span>` : "—"}</td>
-    <td class="hide-s bld">${itemRow(p, false)}</td>
-    <td class="chev" aria-hidden="true">▾</td>
-  </tr>`).join("")}</tbody></table></div>`;
+// ---- scoreboard: a ledger sheet per team (or the whole lobby), sortable, a row opens the breakdown ----
+let sbSort = { key: "place", dir: 1 }, sbMode = "team";
+const SB_STATS = [
+  { key: "souls", label: "Souls", bar: true },
+  { key: "k", label: "K", full: "Kills", fmt: n },
+  { key: "d", label: "D", full: "Deaths", fmt: n, low: true },
+  { key: "a", label: "A", full: "Assists", fmt: n },
+  { key: "dmg", label: "DMG", full: "Hero damage", bar: true },
+  { key: "obj", label: "OBJ", full: "Objective damage", bar: true },
+  { key: "heal", label: "HEAL", full: "Healing", bar: true },
+];
+const sbVal = (p, key) => key === "place" ? (p.place ?? 99) : key === "rating" ? Number(p.rating ?? -1) : key === "build" ? (p.items || []).reduce((s, it) => s + (Number(it.cost) || 0), 0) : mxVal(p, key);
+const rankTierOf = p => p.rank_name ? RANK_TIERS.indexOf(String(p.rank_name).split(/\s+/)[0]) : -1;
+const rankImgFor = nm => RANK_REPO.has(nm) ? `https://raw.githubusercontent.com/teacup4k/deadlock-proxy/refs/heads/main/${nm}.png` : null;
+function sbCell(m, p, c) {
+  const v = mxVal(p, c.key), all = m.players.map(q => mxVal(q, c.key)), max = Math.max(...all, 1);
+  const place = c.low ? 1 + all.filter(x => x < v).length : lobbyPlace(m, p, c.key);
+  const lead = place === 1 && (c.low ? true : v > 0);
+  const label = c.low ? (lead ? t("Fewest in the lobby") : t("#{n} fewest of {m}", { n: place, m: m.players.length })) : (lead ? t("Most in the lobby") : t("#{n} of {m} in the lobby", { n: place, m: m.players.length }));
+  return `<td class="num c-${c.key} ${lead ? "lead" : ""}" ${tip(`<b>${esc(t(c.full || c.label))}: ${n(v)}</b><br>${esc(label)}`)}><b>${(c.fmt || k)(v)}</b>${c.bar ? `<i class="hb" style="width:${(100 * v / max).toFixed(1)}%"></i>` : ""}</td>`;
+}
+function sbRow(m, p, focusId, lobby) {
+  const rk = p.rank_img ? `<img class="lgr-rank" src="${esc(p.rank_img)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'lgr-rank none'}))">` : `<span class="lgr-rank none"></span>`;
+  const pl = p.place ?? null;
+  return `<tr class="lgr-r ${p.squad ? "squad" : ""} ${p.id === focusId ? "me" : ""} ${p.won ? "won" : "lost"}" style="--team:${TEAM_COLOR[p.team]}" data-pid="${esc(p.id + ":" + p.slot)}" tabindex="0" aria-expanded="false">
+    <td class="c-pl"><div class="lgr-who"><span class="lgr-rk" ${tip(`<b>${esc(p.rank_name || t("Unranked"))}</b><br>${esc(t("current rank"))}`, p.rank_img)}>${rk}</span>${img(thumb(p.hero_image, 88, 88), p.hero, "lgr-hero")}
+      <div class="lgr-nm"><b>${p.squad && p.name ? `<a href="/p/${slug(p.name)}">${esc(p.name)}</a>` : esc(pname(p))}${p.mvp ? `<span class="tag">MVP</span>` : ""}</b>
+      <span>${p.lane_name ? `<i class="lane-dot" style="background:${LANE_COLOR[p.lane_name] || "#9C8763"}" title="${esc(t("{lane} lane", { lane: p.lane_name }))}"></i>` : ""}${esc(p.hero)}</span></div></div></td>
+    <td class="c-place"><span class="pc ${pl && pl <= 3 ? `p${pl}` : ""}" ${tip(`<b>${esc(t("#{n} in the lobby", { n: pl ?? "?" }))}</b><br>${esc(t("by rating"))}`)}>${pl ?? "–"}</span></td>
+    <td class="c-rating">${p.rating != null ? `<span class="rt">${seal(p.grade, p.grade_color)}${Number(p.rating).toFixed(1)}</span>` : "—"}</td>
+    ${SB_STATS.map(c => sbCell(m, p, c)).join("")}
+    <td class="c-build">${itemSlots(p)}</td>
+    <td class="c-ab">${abilOrder(p)}</td>
+    <td class="chev" aria-hidden="true"></td>
+  </tr>`;
+}
+const SB_NCOLS = 7 + SB_STATS.length;
+function sbHead(m, lobby) {
+  const th = (key, label, cls, full) => {
+    const on = sbSort.key === key;
+    return `<th class="${cls} ${on ? "on" : ""}" data-sort="${key}" ${full ? `title="${esc(t(full))}"` : ""} aria-sort="${on ? (sbSort.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button">${esc(t(label))}${on ? `<i class="${sbSort.dir > 0 ? "up" : "dn"}"></i>` : ""}</button></th>`;
+  };
+  return `<thead><tr><th class="c-pl">${lobby ? `<span class="lgr-key">${[0, 1].map(x => `<span><i style="background:${TEAM_COLOR[x]}"></i>${esc(m.teams[x].name)}</span>`).join("")}</span>` : esc(t("Player"))}</th>${th("place", "#", "c-place", "Place in the lobby")}${th("rating", "Rating", "c-rating")}
+    ${SB_STATS.map(c => th(c.key, c.label, `num c-${c.key}`, c.full)).join("")}${th("build", "Items, first bought on the left", "c-build", "Sort by what the build cost")}<th class="c-ab">${esc(t("Ability order"))}</th><th class="chev"></th></tr></thead>`;
+}
+function sbSorted(rows) {
+  const { key, dir } = sbSort;
+  return rows.slice().sort((a, b) => (sbVal(a, key) - sbVal(b, key)) * dir || (a.place ?? 99) - (b.place ?? 99));
+}
+function sbTeamHead(m, team) {
+  const side = m.teams[team], ps = m.players.filter(p => p.team === team);
+  const tiers = ps.map(rankTierOf).filter(x => x > 0), avg = tiers.length ? RANK_TIERS[Math.round(tiers.reduce((s, x) => s + x, 0) / tiers.length)] : null;
+  const ai = avg && rankImgFor(avg);
+  return `<header class="lgr-head" style="--team:${TEAM_COLOR[team]}">
+    <h3>${esc(side.name)}</h3><span class="lgr-stamp ${side.won ? "win" : "loss"}">${esc(t(side.won ? "Victory" : "Defeat"))}</span>
+    ${avg ? `<span class="lgr-avg" ${tip(esc(t("Average current rank of the {n} ranked players", { n: tiers.length })))}>${ai ? `<img src="${esc(ai)}" alt="">` : ""}${esc(t("avg {r}", { r: avg }))}</span>` : ""}
+    <div class="lgr-sum"><span><b>${n(side.kills)}</b>${esc(t("kills"))}</span><span><b>${k(side.souls)}</b>${esc(t("souls"))}</span><span><b>${n(side.objectives)}</b>${esc(t("objectives"))}</span></div>
+  </header>`;
+}
+function sbTotals(m, rows) {
+  const sum = key => rows.reduce((s, p) => s + mxVal(p, key), 0);
+  const avgR = rows.filter(p => p.rating != null), r = avgR.length ? avgR.reduce((s, p) => s + Number(p.rating), 0) / avgR.length : null;
+  return `<tfoot><tr><td class="c-pl">${esc(t("Team total"))}</td><td></td><td class="c-rating">${r != null ? `<span class="muted">${esc(t("avg"))}</span> ${r.toFixed(1)}` : ""}</td>
+    ${SB_STATS.map(c => `<td class="num">${(c.fmt || k)(sum(c.key))}</td>`).join("")}<td class="c-build"><span class="muted">${k(rows.reduce((s, p) => s + sbVal(p, "build"), 0))} ${esc(t("souls spent on items"))}</span></td><td></td><td></td></tr></tfoot>`;
+}
+function sbTable(m, rows, focusId, lobby) {
+  return `<div class="lgr-scroll"><table class="lgr">${sbHead(m, lobby)}<tbody>${sbSorted(rows).map(p => sbRow(m, p, focusId, lobby)).join("")}</tbody>${lobby ? "" : sbTotals(m, rows)}</table></div>`;
+}
+function mxBoard(m, fp) {
+  const order = fp ? [fp.team, 1 - fp.team] : [0, 1];
+  const bar = `<div class="lgr-bar"><div class="seg" role="group" aria-label="${esc(t("Scoreboard layout"))}">
+      <button type="button" data-mode="team" aria-pressed="${sbMode === "team"}">${esc(t("By team"))}</button><button type="button" data-mode="lobby" aria-pressed="${sbMode === "lobby"}">${esc(t("Whole lobby"))}</button></div>
+    <span class="muted">${esc(t("Click a column to sort it. Click a player for their build order, ability order and souls."))}</span></div>`;
+  if (sbMode === "lobby") return `${bar}<section class="lgr-sheet lobby">${sbTable(m, m.players, fp?.id, true)}</section>`;
+  return bar + order.map(tm => `<section class="lgr-sheet" style="--team:${TEAM_COLOR[tm]}">${sbTeamHead(m, tm)}${sbTable(m, m.players.filter(p => p.team === tm), fp?.id, false)}</section>`).join("");
 }
 function mxDetail(m, p) {
-  const T = m.secs || 1;
-  const stat = (key, label, v) => `<div class="ps"><small>${esc(t(label))}</small><b>${v}</b>${key ? `<span class="${lobbyPlace(m, p, key) <= 3 ? "top" : ""}">${esc(t("#{n} in lobby", { n: lobbyPlace(m, p, key) }))}</span>` : ""}</div>`;
+  const T = m.secs || 1, N = m.players.length;
+  const stat = (key, label, v, low) => {
+    const pl = key ? (low ? 1 + m.players.filter(q => mxVal(q, key) < mxVal(p, key)).length : lobbyPlace(m, p, key)) : null;
+    return `<div class="ps"><small>${esc(t(label))}</small><b>${v}</b>${pl ? `<span class="${pl <= 3 ? "top" : ""}">${esc(t("#{n} of {m}", { n: pl, m: N }))}</span>` : ""}</div>`;
+  };
+  const kda = ((p.k + p.a) / Math.max(1, p.d)).toFixed(2);
   return `<div class="mx-detail" style="--team:${TEAM_COLOR[p.team]}">
-    <div class="ps-grid">${stat("souls", "Souls", k(p.souls))}${stat("dmg", "Hero damage", k(p.dmg))}${stat("obj", "Objective damage", k(p.obj))}${stat("heal", "Healing", k(p.heal))}${stat("taken", "Damage taken", k(p.taken))}${stat(null, "Accuracy", p.acc != null ? `${Math.round(p.acc)}%` : "—")}</div>
+    <div class="ps-grid">${stat("souls", "Souls", k(p.souls))}${stat(null, "KDA", kda)}${stat("dmg", "Hero damage", k(p.dmg))}${stat("obj", "Objective damage", k(p.obj))}${stat("heal", "Healing", k(p.heal))}${stat("taken", "Damage taken", k(p.taken))}${stat("lh", "Last hits", n(p.lh))}${stat(null, "Accuracy", p.acc != null ? `${Math.round(p.acc)}%` : "—")}</div>
+    ${p.items?.length ? `<h4>${esc(t("Build order: each item at the minute it was bought"))}</h4>${itemTimeline(p, T)}` : ""}
     <div class="mx-detail-2">
-      <div><h4>${esc(t("Souls over the game"))}</h4>${nwSpark(p, T, 300, 50) || `<span class="muted">—</span>`}</div>
-      <div><h4>${esc(t("Where the souls came from"))}</h4>${goldBar(p) || `<span class="muted">—</span>`}</div>
+      <div><h4>${esc(t("Ability points, in the order they were spent"))}</h4><div class="scroll-x">${abilGrid(p)}</div></div>
+      <div><h4>${esc(t("Souls over the game"))}</h4>${nwSpark(p, T, 300, 50) || `<span class="muted">—</span>`}
+        <h4 style="margin-top:12px">${esc(t("Where the souls came from"))}</h4>${goldBar(p) || `<span class="muted">—</span>`}</div>
     </div>
-    ${p.items?.length ? `<h4>${esc(t("Full build, with when each item was bought"))}</h4>${itemRow(p, true)}` : ""}
   </div>`;
 }
 
@@ -503,8 +604,7 @@ async function viewMatch(soft, id, who) {
       ${m.image ? `<button class="btn" type="button" data-pic="${esc((fp && m.images?.[fp.id]) || m.image)}" data-cap="${esc(t("Match {id} for Discord", { id: m.match_id }))}">${esc(t("Discord picture"))}</button>` : ""}</div>
     ${mxBanner(m, fp)}
     <h2 class="mx-h2">${esc(t("Scoreboard"))}</h2>
-    <p class="muted mx-note">${esc(t("Click a player for their full breakdown. The small #numbers are their place in the lobby; squad rows have a gold edge."))}</p>
-    ${order.map(x => mxTable(m, x, fp?.id)).join("")}
+    <div id="mx-board">${mxBoard(m, fp)}</div>
     ${squad.length ? `<h2 class="mx-h2">${esc(t(squad.length === 1 ? "The squad member in this game" : "The squad in this game"))}</h2><p class="muted mx-note">${esc(t("Hover a card for their souls, build and who got them most."))}</p><div class="sq-cards">${squad.map(p => squadCard(m, p, p === fp)).join("")}</div>` : ""}
     <h2 class="mx-h2">${esc(t("How the game went"))}</h2>${mxStory(m)}
     <h2 class="mx-h2">${esc(t("The lobby side by side"))}</h2><div id="mx-compare">${mxCompare(m)}</div>
@@ -513,17 +613,27 @@ async function viewMatch(soft, id, who) {
   wireTips(view);
   const cmp = $("#mx-compare");
   cmp.addEventListener("click", e => { const b = e.target.closest("[data-metric]"); if (!b) return; mxMetric = b.dataset.metric; cmp.innerHTML = mxCompare(m); });
+  const board = $("#mx-board");
   const toggle = tr => {
     const open = tr.getAttribute("aria-expanded") === "true", nx = tr.nextElementSibling;
     if (open) { nx?.classList.contains("mx-xrow") && nx.remove(); tr.setAttribute("aria-expanded", "false"); return; }
     const [pid, slot] = tr.dataset.pid.split(":"), p = m.players.find(q => q.id === pid && String(q.slot) === slot);
-    tr.insertAdjacentHTML("afterend", `<tr class="mx-xrow"><td colspan="10">${mxDetail(m, p)}</td></tr>`);
+    tr.insertAdjacentHTML("afterend", `<tr class="mx-xrow" style="--team:${TEAM_COLOR[p.team]}"><td colspan="${SB_NCOLS}">${mxDetail(m, p)}</td></tr>`);
     tr.setAttribute("aria-expanded", "true");
   };
-  view.querySelectorAll(".mx-r").forEach(tr => {
-    tr.addEventListener("click", e => { if (!e.target.closest("a")) toggle(tr); });
-    tr.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(tr); } });
+  board.addEventListener("click", e => {
+    const md = e.target.closest("[data-mode]");
+    if (md) { sbMode = md.dataset.mode; board.innerHTML = mxBoard(m, fp); return; }
+    const th = e.target.closest("th[data-sort]");
+    if (th) {
+      const key = th.dataset.sort, lowFirst = key === "place" || key === "d";
+      sbSort = sbSort.key === key ? { key, dir: -sbSort.dir } : { key, dir: lowFirst ? 1 : -1 };
+      board.innerHTML = mxBoard(m, fp); board.querySelector(`th[data-sort="${key}"] button`)?.focus(); return;
+    }
+    const tr = e.target.closest(".lgr-r");
+    if (tr && !e.target.closest("a")) toggle(tr);
   });
+  board.addEventListener("keydown", e => { const tr = e.target.closest(".lgr-r"); if (tr && e.target === tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(tr); } });
   // touch screens can't hover: a tap opens a squad card instead
   view.querySelectorAll(".sq-card").forEach(c => c.addEventListener("click", e => { if (!e.target.closest("a") && matchMedia("(hover: none)").matches) c.classList.toggle("open"); }));
   // the chart reads out the soul lead under the pointer
