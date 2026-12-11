@@ -263,9 +263,18 @@ h3{font:600 20px/1.25 var(--cond);letter-spacing:.3px}
 .rs-core{position:absolute;inset:0;z-index:-2;border-radius:14px;background:radial-gradient(circle at 50% 36%,#FFF8E6,color-mix(in srgb,var(--rc) 85%,#fff) 22%,var(--rc) 45%,color-mix(in srgb,var(--rc) 55%,#000) 90%)}
 /* pieces: resting gap on `translate` (Eternus breathes it), hover spread and mouse lean on `transform` */
 /* at rest the pieces sit almost together (a hairline of light); on hover they come apart like broken glass */
-.rs-plate.piece{--spread:0px;--lean:0;translate:calc(var(--ox) * 1.2px) calc(var(--oy) * 1.2px);transform:translate(calc(var(--ox) * var(--spread) + var(--mx,0) * var(--k) * var(--lean)),calc(var(--oy) * var(--spread) + var(--my,0) * var(--k) * var(--lean)));transition:transform .5s cubic-bezier(.2,1.35,.4,1);will-change:transform}
-.rank-show.t10:hover .rs-plate.piece,.rank-show.t10:focus-visible .rs-plate.piece{--spread:8px;--lean:1}
-.rank-show.t11:hover .rs-plate.piece,.rank-show.t11:focus-visible .rs-plate.piece{--spread:13px;--lean:1}
+.rank-show.hi{--spread:0px;--lean:0}
+.rank-show.t10:hover,.rank-show.t10:focus-visible{--spread:8px;--lean:1}
+.rank-show.t11:hover,.rank-show.t11:focus-visible{--spread:13px;--lean:1}
+.rs-plate.piece{translate:calc(var(--ox) * 1.2px) calc(var(--oy) * 1.2px);transform:translate(calc(var(--ox) * var(--spread) + var(--mx,0) * var(--k) * var(--lean)),calc(var(--oy) * var(--spread) + var(--my,0) * var(--k) * var(--lean)));transition:transform .5s cubic-bezier(.2,1.35,.4,1);will-change:transform}
+/* the name, pips and points ride on whichever piece they sit on */
+.rs-label{position:relative;z-index:4;display:block}
+.rank-show.t10 .rs-label,.rank-show.t11 .rs-label{translate:calc(var(--lox,0) * 1.2px) calc(var(--loy,0) * 1.2px);transform:translate(calc(var(--lox,0) * var(--spread) + var(--mx,0) * var(--lk,0px) * var(--lean)),calc(var(--loy,0) * var(--spread) + var(--my,0) * var(--lk,0px) * var(--lean)));transition:transform .5s cubic-bezier(.2,1.35,.4,1);will-change:transform}
+/* glass: each piece carries its own cracks, a bright bevelled edge and a sheen that slides with the mouse */
+.rs-cracks-in{position:absolute;pointer-events:none;overflow:visible}
+.rs-edge{fill:none;stroke:color-mix(in srgb,var(--rc) 35%,#fff);stroke-width:2.6;stroke-opacity:.75;stroke-linejoin:round}
+.rs-sheen{position:absolute;inset:-25%;pointer-events:none;background:linear-gradient(115deg,transparent 38%,rgba(255,255,255,.2) 46%,rgba(255,255,255,.06) 50%,transparent 57%);
+  transform:translate(calc(var(--sh,0px) + var(--mx,0) * 34px),calc(var(--my,0) * 16px));transition:transform .45s cubic-bezier(.2,.8,.2,1);will-change:transform}
 
 .rs-crack-ink path{fill:#0A0604;stroke:#0A0604;stroke-width:2.4;stroke-linejoin:round;opacity:.9}
 .rs-crack-glow{filter:drop-shadow(0 0 3px var(--rc)) drop-shadow(0 0 9px var(--rc))}

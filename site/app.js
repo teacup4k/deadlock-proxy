@@ -888,8 +888,8 @@ function rankShow(p) {
     <canvas class="rs-fx" aria-hidden="true"></canvas>${tier >= 9 ? `<svg class="rs-cracks" aria-hidden="true"></svg>` : ""}
     <span class="rs-stage" aria-hidden="true">${tier >= 8 ? `<span class="rs-rays"></span>` : ""}<span class="rs-halo"></span>
       ${src ? `<img class="rs-emblem" src="${esc(src)}" data-alt="${esc(r.image_live && r.image ? r.image : "")}" alt="" onerror="if(this.dataset.alt){this.src=this.dataset.alt;this.dataset.alt=''}else{this.remove()}">` : ""}</span>
-    <span class="rs-name">${esc(r.name)}</span>${pips}
-    <span class="rs-pts">${r.points != null ? esc(t("{n} pts", { n: n(r.points) })) : ""}${r.subrank && r.subrank < 6 ? "" : ""}</span>
+    <span class="rs-label"><span class="rs-name">${esc(r.name)}</span>${pips}
+    <span class="rs-pts">${r.points != null ? esc(t("{n} pts", { n: n(r.points) })) : ""}</span></span>
   </div>`;
 }
 // Phantom and up: the aura has broken the plaque.
@@ -960,8 +960,6 @@ function breakBox(el) {
       return { pts, ox: (mx - X.x) / len, oy: (my - X.y) / len, k: (tier >= 11 ? 3 + rnd() * 4 : 1.5 + rnd() * 2) * (rnd() < .5 ? -1 : 1) };
     });
   }
-  el.insertAdjacentHTML("afterbegin", `<div class="rs-aura" aria-hidden="true"></div><div class="rs-core" aria-hidden="true" style="clip-path:${poly(outline)}"></div>` +
-    pieces.map(pc => `<div class="rs-plate ${pieces.length > 1 ? "piece" : ""}" aria-hidden="true" style="clip-path:${poly(pc.pts)};--ox:${pc.ox.toFixed(3)};--oy:${pc.oy.toFixed(3)};--k:${pc.k.toFixed(2)}px"></div>`).join(""));
   // cracks: tapered filled shapes, wide at the start and a hairline at the end
   const taper = (pts, w0, w1) => {
     const L = [], Rr = [];
@@ -982,12 +980,19 @@ function breakBox(el) {
   svg.setAttribute("viewBox", `0 0 ${W + 2 * P} ${H + 2 * P}`);
   svg.style.cssText = `left:${-P}px;top:${-P}px;width:${W + 2 * P}px;height:${H + 2 * P}px`;
   const uid = `rs${tier}${Math.random().toString(36).slice(2, 7)}`;
+  // light beams out of the holes stay on the page layer
   svg.innerHTML = `<defs>${notches.map((nt, i) => `<linearGradient id="${uid}b${i}" gradientUnits="userSpaceOnUse" x1="${f(nt.x + P)}" y1="${f(nt.y + P)}" x2="${f(nt.x + nt.nx * 70 + P)}" y2="${f(nt.y + nt.ny * 70 + P)}"><stop offset="0" stop-color="var(--rc)" stop-opacity=".75"/><stop offset="1" stop-color="var(--rc)" stop-opacity="0"/></linearGradient>`).join("")}</defs>
-    <g class="rs-beams">${notches.map((nt, i) => { const p1 = nt.pts[0], p2 = nt.pts[4]; return `<path d="M${f(p1.x + P)},${f(p1.y + P)}L${f(p2.x + P)},${f(p2.y + P)}L${f(p2.x + nt.nx * 64 + (p2.x - nt.x) * 1.8 + P)},${f(p2.y + nt.ny * 64 + (p2.y - nt.y) * 1.8 + P)}L${f(p1.x + nt.nx * 64 + (p1.x - nt.x) * 1.8 + P)},${f(p1.y + nt.ny * 64 + (p1.y - nt.y) * 1.8 + P)}Z" fill="url(#${uid}b${i})" style="--i:${i}"/>`; }).join("")}</g>
-    <g class="rs-crack-ink">${cracks.map(c => `<path d="${c.d}"/>`).join("")}</g>
-    <g class="rs-crack-glow">${cracks.map((c, i) => `<path d="${c.d}" style="--i:${i}"/>`).join("")}</g>
-    <g class="rs-crack-core">${cracks.filter(c => c.big).map((c, i) => `<path d="${c.d}" style="--i:${i}"/>`).join("")}</g>
-`;
+    <g class="rs-beams">${notches.map((nt, i) => { const p1 = nt.pts[0], p2 = nt.pts[4]; return `<path d="M${f(p1.x + P)},${f(p1.y + P)}L${f(p2.x + P)},${f(p2.y + P)}L${f(p2.x + nt.nx * 64 + (p2.x - nt.x) * 1.8 + P)},${f(p2.y + nt.ny * 64 + (p2.y - nt.y) * 1.8 + P)}L${f(p1.x + nt.nx * 64 + (p1.x - nt.x) * 1.8 + P)},${f(p1.y + nt.ny * 64 + (p1.y - nt.y) * 1.8 + P)}Z" fill="url(#${uid}b${i})"/>`; }).join("")}</g>`;
+  // every piece carries the cracks (its clip shows only its own part), so cracks move with their piece
+  const crackArt = `<g class="rs-crack-ink">${cracks.map(c => `<path d="${c.d}"/>`).join("")}</g><g class="rs-crack-glow">${cracks.map(c => `<path d="${c.d}"/>`).join("")}</g><g class="rs-crack-core">${cracks.filter(c => c.big).map(c => `<path d="${c.d}"/>`).join("")}</g>`;
+  const glass = pts => `<polygon class="rs-edge" points="${pts.map(p => `${f(p.x + P)},${f(p.y + P)}`).join(" ")}"/>`;
+  const label = { x: W / 2, y: H - 46 };
+  const inside = (pt, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b2 = poly[j]; if ((a.y > pt.y) !== (b2.y > pt.y) && pt.x < (b2.x - a.x) * (pt.y - a.y) / (b2.y - a.y) + a.x) c = !c; } return c; };
+  const host = pieces.find(pc => inside(label, pc.pts)) || pieces[0];
+  el.style.setProperty("--lox", host.ox.toFixed(3)); el.style.setProperty("--loy", host.oy.toFixed(3)); el.style.setProperty("--lk", `${host.k.toFixed(2)}px`);
+  el.insertAdjacentHTML("afterbegin", `<div class="rs-aura" aria-hidden="true"></div><div class="rs-core" aria-hidden="true" style="clip-path:${poly(outline)}"></div>` +
+    pieces.map((pc, i) => `<div class="rs-plate ${pieces.length > 1 ? "piece" : ""}" aria-hidden="true" style="clip-path:${poly(pc.pts)};--ox:${pc.ox.toFixed(3)};--oy:${pc.oy.toFixed(3)};--k:${pc.k.toFixed(2)}px;--sh:${(i * 37 % 100) - 50}px">
+      <svg class="rs-cracks-in" viewBox="0 0 ${W + 2 * P} ${H + 2 * P}" style="left:${-P}px;top:${-P}px;width:${W + 2 * P}px;height:${H + 2 * P}px">${crackArt}${pieces.length > 1 ? glass(pc.pts) : ""}</svg><i class="rs-sheen"></i></div>`).join(""));
   // chunks and glows as their own elements, so the GPU moves them without redrawing anything
   el.insertAdjacentHTML("beforeend", notches.map((nt, i) => {
     const xs = nt.pts.map(p => p.x), ys = nt.pts.map(p => p.y), x0 = Math.min(...xs) - 3, y0 = Math.min(...ys) - 3, w = Math.max(...xs) - x0 + 3, h = Math.max(...ys) - y0 + 3;
