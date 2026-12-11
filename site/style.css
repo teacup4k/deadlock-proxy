@@ -1252,6 +1252,10 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
 .mx-ev{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#1F150E;color:#F4ECDA;font-size:18px;
   box-shadow:0 0 0 2.5px var(--team),0 4px 10px rgba(0,0,0,.3);pointer-events:auto;cursor:help;transition:transform .15s}
 .mx-ev:hover{transform:translate(-50%,-50%) scale(1.18)}
+.mx-ev .obj-ic{width:24px;height:24px;object-fit:contain;filter:drop-shadow(0 1px 1px rgba(0,0,0,.5))}
+.mx-ev.midboss .obj-ic{width:23px;height:23px}
+.obj-ic{width:18px;height:18px;object-fit:contain;vertical-align:-4px}
+.mx-story-key .obj-ic{padding:2px;border-radius:50%;background:#1F150E;width:20px;height:20px}
 .mx-cursor{position:absolute;top:0;bottom:0;width:0;pointer-events:none}
 .mx-cursor i{position:absolute;top:0;bottom:0;border-inline-start:1.5px solid var(--ink-2)}
 .mx-cursor span{position:absolute;top:8px;left:8px;white-space:nowrap;font:600 14px var(--cond);background:var(--ink);color:var(--paper-hi);padding:4px 9px;border-radius:6px}

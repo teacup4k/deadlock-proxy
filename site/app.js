@@ -421,6 +421,9 @@ const SB_STATS = [
 ];
 const sbVal = (p, key) => key === "place" ? (p.place ?? 99) : key === "rating" ? Number(p.rating ?? -1) : key === "build" ? (p.items || []).reduce((s, it) => s + (Number(it.cost) || 0), 0) : mxVal(p, key);
 const rankTierOf = p => p.rank_name ? RANK_TIERS.indexOf(String(p.rank_name).split(/\s+/)[0]) : -1;
+// real in-game icons (the minimap markers), kept in our own repo so they always load
+const OBJ_IMG = { midboss: "https://raw.githubusercontent.com/teacup4k/deadlock-proxy/refs/heads/main/Mid_Boss.png", urn: "https://raw.githubusercontent.com/teacup4k/deadlock-proxy/refs/heads/main/Soul_Urn.png" };
+const objImg = (kind, cls = "obj-ic") => `<img class="${cls}" src="${OBJ_IMG[kind === "midboss" ? "midboss" : "urn"]}" alt="" aria-hidden="true">`;
 const rankImgFor = nm => RANK_REPO.has(nm) ? `https://raw.githubusercontent.com/teacup4k/deadlock-proxy/refs/heads/main/${nm}.png` : null;
 function sbCell(m, p, c) {
   const v = mxVal(p, c.key), all = m.players.map(q => mxVal(q, c.key)), max = Math.max(...all, 1);
@@ -551,12 +554,12 @@ function mxStory(m) {
   const ev = (m.events || []).map(e => {
     const who = m.teams[e.team]?.name || "";
     const what = e.kind === "midboss" ? t("Mid-Boss") : t("Soul Urn");
-    return `<span class="mx-ev ${e.kind}" style="left:${pct(e.t)};top:${ytop(leadAt(e.t))};--team:${TEAM_COLOR[e.team]}" ${tip(`<b>${esc(what)}</b> · ${esc(t("taken by {team}", { team: who }))}<br>${esc(t("between {a} and {b}", { a: mmss(e.from), b: mmss(e.t) }))}`)}>${ico(e.kind === "midboss" ? "i-boss" : "i-urn")}</span>`;
+    return `<span class="mx-ev ${e.kind}" style="left:${pct(e.t)};top:${ytop(leadAt(e.t))};--team:${TEAM_COLOR[e.team]}" ${tip(`<b>${esc(what)}</b> · ${esc(t("taken by {team}", { team: who }))}<br>${esc(t("between {a} and {b}", { a: mmss(e.from), b: mmss(e.t) }))}`)}>${objImg(e.kind)}</span>`;
   }).join("");
   const squad = m.players.filter(p => p.squad).sort((a, b) => a.team - b.team || (a.place ?? 99) - (b.place ?? 99));
   return `${mxIcons()}<div class="mx-story" data-T="${T}">
     <div class="mx-story-key"><span><i style="background:${TEAM_COLOR[0]}"></i>${esc(t("Above the line: {team} has more souls", { team: m.teams[0].name }))}</span><span><i style="background:${TEAM_COLOR[1]}"></i>${esc(t("Below: {team}", { team: m.teams[1].name }))}</span>
-      <span>${ico("i-boss")} ${esc(t("Mid-Boss"))}</span><span>${ico("i-urn")} ${esc(t("Soul Urn"))}</span></div>
+      <span>${objImg("midboss")} ${esc(t("Mid-Boss"))}</span><span>${objImg("urn")} ${esc(t("Soul Urn"))}</span></div>
     <div class="mx-chart">
       <span class="mx-y top">+${esc(scale)}</span><span class="mx-y mid">0</span><span class="mx-y bot">−${esc(scale)}</span>
       <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="${esc(t("Soul lead over the game"))}">
