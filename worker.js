@@ -9810,13 +9810,13 @@ async function handleSite(mode, url, env, ctx, headers) {
       // temporary probe: one player's raw item log, labelled with what each id is
       const mid = url.searchParams.get("match_id");
       const meta = await (await fetch(`https://api.deadlock-api.com/v1/matches/${mid}/metadata`, { headers: API_HEADERS })).json();
-      const assets = await (await fetch("https://assets.deadlock-api.com/v2/items", { headers: API_HEADERS })).json();
-      const amap = Object.fromEntries((Array.isArray(assets) ? assets : []).map(a => [a.id, { type: a.type, name: a.name, slot: a.item_slot_type || null, img: a.image_webp || a.image || null }]));
+      const amap = await getItemAssetsMap(env, ctx).catch(() => ({}));
       const players = meta?.match_info?.players || [];
       const pl = players.find(x => SQUAD_MAP[String(x.account_id)]) || players[0];
-      const rows = (pl.items || []).slice().sort((x, y) => x.game_time_s - y.game_time_s).map(it => ({ t: it.game_time_s, id: it.item_id, up: it.upgrade_id, fl: it.flags, sold: it.sold_time_s, type: amap[it.item_id]?.type, name: amap[it.item_id]?.name }));
-      const sample = Object.entries(amap).find(([, v]) => v.type === "ability");
-      return json({ hero: pl.hero_id, n: rows.length, abilities: rows.filter(r => r.type !== "upgrade"), sample_ability_asset: sample ? (assets.find(a => String(a.id) === sample[0]) ? Object.keys(assets.find(a => String(a.id) === sample[0])) : null) : null }, 200, 0);
+      const rows = (pl.items || []).slice().sort((x, y) => x.game_time_s - y.game_time_s).filter(it => !amap[it.item_id]).map(it => [it.game_time_s, it.item_id, it.upgrade_id, it.flags, it.sold_time_s]);
+      let hero = null;
+      try { const h = await (await fetch(`https://assets.deadlock-api.com/v2/heroes/${pl.hero_id}`, { headers: API_HEADERS })).json(); hero = { name: h.name, items: h.items }; } catch (e) { hero = String(e); }
+      return json({ hero_id: pl.hero_id, hero, not_shop_items: rows }, 200, 0);
     }
     if (mode === "live") {
       if (url.searchParams.get("check") === "1") {
