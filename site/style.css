@@ -245,6 +245,7 @@ h3{font:600 20px/1.25 var(--cond);letter-spacing:.3px}
   .rs-beams path{animation:rs-beam 3s ease-in-out calc(var(--i) * -.8s) infinite}
   .rs-chunk{animation:rs-float-off var(--d) ease-in-out calc(var(--i) * -1.1s) infinite alternate}
   .rs-aura{animation:rs-aura 3.2s ease-in-out infinite}
+  .rank-show.t11{animation:rs-gap 3.4s ease-in-out infinite alternate}
   .rank-show.hi:hover .rs-crack-glow{filter:drop-shadow(0 0 5px var(--rc)) drop-shadow(0 0 14px var(--rc)) drop-shadow(0 0 26px var(--rc))}
   .rank-show.hi:hover .rs-aura{animation-duration:1.4s}
 }
@@ -252,6 +253,7 @@ h3{font:600 20px/1.25 var(--cond);letter-spacing:.3px}
 @keyframes rs-pulse{50%{opacity:.6}}
 @keyframes rs-flare{50%{opacity:.5;transform:scale(.75)}}
 @keyframes rs-beam{50%{opacity:.45}}
+@keyframes rs-gap{from{--gap:6px}to{--gap:11px}}
 @keyframes rs-aura{50%{opacity:.7;transform:scale(1.015)}}
 @keyframes rs-float-off{from{transform:translate(calc(var(--dx) * .55),calc(var(--dy) * .55)) rotate(calc(var(--rot) * .5))}to{transform:translate(var(--dx),var(--dy)) rotate(var(--rot))}}
 .rank-show.hi{overflow:visible}
@@ -261,9 +263,19 @@ h3{font:600 20px/1.25 var(--cond);letter-spacing:.3px}
 .rs-plate{position:absolute;inset:0;z-index:-1;border-radius:14px;
   background:radial-gradient(120% 80% at 50% 32%,color-mix(in srgb,var(--rc) calc(8% + var(--lvl) * 34%),#2A1C13),#140D08 80%);
   box-shadow:inset 0 0 0 1.5px rgba(217,184,102,.55),inset 0 0 0 6px #1F150E,inset 0 0 0 7px rgba(217,184,102,.25),inset 0 0 40px color-mix(in srgb,var(--rc) 25%,transparent)}
-.rs-aura{position:absolute;inset:0;z-index:-2;border-radius:14px;pointer-events:none;
+.rs-aura{position:absolute;inset:0;z-index:-3;border-radius:14px;pointer-events:none;
   box-shadow:0 0 18px 2px color-mix(in srgb,var(--rc) 75%,transparent),0 0 46px 10px color-mix(in srgb,var(--rc) 45%,transparent),0 0 90px 26px color-mix(in srgb,var(--rc) 22%,transparent),0 16px 34px rgba(28,20,13,.4)}
 .rs-cracks{position:absolute;z-index:1;pointer-events:none;overflow:visible}
+/* the light inside the plaque, seen through the splits between pieces */
+.rs-core{position:absolute;inset:0;z-index:-2;border-radius:14px;background:radial-gradient(circle at 50% 36%,#FFF8E6,color-mix(in srgb,var(--rc) 85%,#fff) 22%,var(--rc) 45%,color-mix(in srgb,var(--rc) 55%,#000) 90%)}
+@property --gap{syntax:"<length>";inherits:true;initial-value:0px}
+@property --spread{syntax:"<length>";inherits:true;initial-value:0px}
+.rank-show.hi{transition:--spread .45s cubic-bezier(.2,.8,.2,1)}
+.rank-show.t10{--gap:5px}.rank-show.t11{--gap:7px}
+.rank-show.t10:hover,.rank-show.t10:focus-visible{--spread:6px}
+.rank-show.t11:hover,.rank-show.t11:focus-visible{--spread:9px}
+.rs-plate.piece{transform:translate(calc(var(--ox) * (var(--gap) + var(--spread)) + var(--mx,0) * var(--k)),calc(var(--oy) * (var(--gap) + var(--spread)) + var(--my,0) * var(--k)));will-change:transform}
+
 .rs-crack-ink path{fill:#0A0604;stroke:#0A0604;stroke-width:2.4;stroke-linejoin:round;opacity:.9}
 .rs-crack-glow{filter:drop-shadow(0 0 3px var(--rc)) drop-shadow(0 0 9px var(--rc));transition:filter .4s}
 .rs-crack-glow path{fill:var(--rc);stroke:var(--rc);stroke-width:1;stroke-linejoin:round}

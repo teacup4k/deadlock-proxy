@@ -892,61 +892,77 @@ function rankShow(p) {
     <span class="rs-pts">${r.points != null ? esc(t("{n} pts", { n: n(r.points) })) : ""}${r.subrank && r.subrank < 6 ? "" : ""}</span>
   </div>`;
 }
-// Phantom and up: the aura has broken the plaque. Tapered cracks spread from the emblem to the
-// edge, where a chunk of the plaque is knocked out (the plate is clipped there) and floats away,
-// with light pouring through the gap. Seeded by tier, so the same rank always breaks the same way.
+// Phantom and up: the aura has broken the plaque.
+//   Phantom   - three chunks knocked out of the frame, floating off
+//   Ascendant - one big fracture splits the plaque in two, plus two chunks
+//   Eternus   - the plaque is shattered into four pieces that drift apart and follow the mouse
+// The plate is its own layer (clip-path), so holes show the page and splits show the light behind.
+const BREAKS = {
+  9: { notches: [["t", .76, 17, 19], ["l", .34, 15, 18], ["r", .72, 15, 17]], rays: null },
+  10: { notches: [["t", .86, 14, 16], ["r", .62, 13, 15]], rays: { at: [-6, 6], ends: [["t", .6], ["l", .66]] } },
+  11: { notches: [["t", .84, 12, 14], ["r", .7, 12, 14]], rays: { at: [4, 8], ends: [["t", .44], ["r", .42], ["l", .88], ["l", .36]] } }
+};
 function breakBox(el) {
   const svg = el.querySelector(".rs-cracks"), stage = el.querySelector(".rs-stage");
   if (!svg || !stage) return null;
-  el.querySelectorAll(".rs-plate,.rs-aura").forEach(x => x.remove());
-  const tier = +el.dataset.tier, W = el.offsetWidth, H = el.offsetHeight, P = 60;
+  el.querySelectorAll(".rs-plate,.rs-aura,.rs-core").forEach(x => x.remove());
+  const tier = Math.min(11, +el.dataset.tier), plan = BREAKS[tier], W = el.offsetWidth, H = el.offsetHeight, P = 60;
   const sr = stage.getBoundingClientRect(), er = el.getBoundingClientRect();
   const cx = sr.left - er.left + sr.width / 2, cy = sr.top - er.top + sr.height / 2;
   let seed = tier * 7919 + 13;
   const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const f = v => v.toFixed(1);
-  // where a ray from the emblem leaves the plate
-  const exitAt = a => {
-    const dx = Math.cos(a), dy = Math.sin(a); let tt = Infinity;
-    if (dx > 0) tt = Math.min(tt, (W - cx) / dx); if (dx < 0) tt = Math.min(tt, -cx / dx);
-    if (dy > 0) tt = Math.min(tt, (H - cy) / dy); if (dy < 0) tt = Math.min(tt, -cy / dy);
-    const x = cx + dx * tt, y = cy + dy * tt;
-    const side = Math.abs(x) < .5 ? "l" : Math.abs(x - W) < .5 ? "r" : Math.abs(y) < .5 ? "t" : "b";
-    return { x, y, side };
-  };
-  const per = (x, y, side) => side === "t" ? x : side === "r" ? W + y : side === "b" ? W + H + (W - x) : 2 * W + H + (H - y);
-  const n = tier >= 11 ? 5 : tier >= 10 ? 4 : 3;
-  const angs = [-2.25, -0.85, 0.35, 2.55, -1.55, 1.15].slice(0, n).map(a => a + (rnd() - .5) * .3);
-  const notches = angs.map(a => {
-    let e = exitAt(a);
-    // keep breaks away from the rounded corners
-    const clampE = () => { if (e.side === "t" || e.side === "b") e.x = Math.max(34, Math.min(W - 34, e.x)); else e.y = Math.max(34, Math.min(H - 34, e.y)); };
-    clampE();
-    const nx = e.side === "l" ? -1 : e.side === "r" ? 1 : 0, ny = e.side === "t" ? -1 : e.side === "b" ? 1 : 0;
-    const tx = -ny, ty = nx;                               // along the edge
-    const w = 13 + rnd() * 12, d = 13 + rnd() * 13;
+  // the plate outline: a rounded rectangle, clockwise from the top-left, densely sampled with distance s
+  const R = 14, base = [];
+  const pushLine = (x0, y0, x1, y1) => { const k = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / 4)); for (let i = 0; i < k; i++) base.push({ x: x0 + (x1 - x0) * i / k, y: y0 + (y1 - y0) * i / k }); };
+  const pushArc = (x, y, a0) => { for (let i = 0; i < 6; i++) { const a = a0 + i * Math.PI / 12; base.push({ x: x + Math.cos(a) * R, y: y + Math.sin(a) * R }); } };
+  pushLine(R, 0, W - R, 0); pushArc(W - R, R, -Math.PI / 2); pushLine(W, R, W, H - R); pushArc(W - R, H - R, 0);
+  pushLine(W - R, H, R, H); pushArc(R, H - R, Math.PI / 2); pushLine(0, H - R, 0, R); pushArc(R, R, Math.PI);
+  let acc = 0; base.forEach((p, i) => { if (i) acc += Math.hypot(p.x - base[i - 1].x, p.y - base[i - 1].y); p.s = acc; });
+  const total = acc + Math.hypot(base[0].x - base.at(-1).x, base[0].y - base.at(-1).y);
+  const sOf = (x, y) => base.reduce((best, p) => { const d = (p.x - x) ** 2 + (p.y - y) ** 2; return d < best.d ? { d, s: p.s } : best; }, { d: Infinity, s: 0 }).s;
+  const edgePt = (side, fr) => side === "t" ? { x: W * fr, y: 0 } : side === "b" ? { x: W * fr, y: H } : side === "l" ? { x: 0, y: H * fr } : { x: W, y: H * fr };
+  const normal = side => side === "l" ? [-1, 0] : side === "r" ? [1, 0] : side === "t" ? [0, -1] : [0, 1];
+  // chunks knocked out of the edge
+  const notches = plan.notches.map(([side, fr, w0, d0]) => {
+    const e = edgePt(side, fr), [nx, ny] = normal(side), tx = -ny, ty = nx;
+    const w = w0 + rnd() * 4, d = d0 + rnd() * 5;
     const a1 = { x: e.x - tx * w, y: e.y - ty * w }, a2 = { x: e.x + tx * w, y: e.y + ty * w };
-    const tip = { x: e.x - nx * d + tx * (rnd() - .5) * w * .6, y: e.y - ny * d + ty * (rnd() - .5) * w * .6 };
-    const mid1 = { x: (a1.x + tip.x) / 2 - nx * (rnd() * 4) + tx * (rnd() - .5) * 5, y: (a1.y + tip.y) / 2 - ny * (rnd() * 4) + ty * (rnd() - .5) * 5 };
-    const mid2 = { x: (a2.x + tip.x) / 2 - nx * (rnd() * 4) + tx * (rnd() - .5) * 5, y: (a2.y + tip.y) / 2 - ny * (rnd() * 4) + ty * (rnd() - .5) * 5 };
-    return { ...e, nx, ny, a: Math.atan2(e.y - cy, e.x - cx), pts: [a1, mid1, tip, mid2, a2], tip, s: per(e.x, e.y, e.side) - w, drift: 18 + rnd() * 18, rot: (rnd() - .5) * 40 };
-  }).sort((p, q) => p.s - q.s);
-  // the plate outline, clockwise, with rounded corners and the notches cut in
-  const R = 14, corner = (x, y, a0) => [0, 1, 2, 3].map(i => { const a = a0 + i * Math.PI / 6; return { x: x + Math.cos(a) * R, y: y + Math.sin(a) * R }; });
-  const perim = [
-    ...corner(R, R, Math.PI), { s: R, x: R, y: 0 }, { s: W - R, x: W - R, y: 0 },
-    ...corner(W - R, R, -Math.PI / 2), { s: W + R, x: W, y: R }, { s: W + H - R, x: W, y: H - R },
-    ...corner(W - R, H - R, 0), { s: W + H + R, x: W - R, y: H }, { s: 2 * W + H - R, x: R, y: H },
-    ...corner(R, H - R, Math.PI / 2), { s: 2 * W + H + R, x: 0, y: H - R }, { s: 2 * W + 2 * H - R, x: 0, y: R }];
+    const tip = { x: e.x - nx * d + tx * (rnd() - .5) * w * .5, y: e.y - ny * d + ty * (rnd() - .5) * w * .5 };
+    const m1 = { x: (a1.x + tip.x) / 2 - nx * rnd() * 4 + tx * (rnd() - .5) * 4, y: (a1.y + tip.y) / 2 - ny * rnd() * 4 + ty * (rnd() - .5) * 4 };
+    const m2 = { x: (a2.x + tip.x) / 2 - nx * rnd() * 4 + tx * (rnd() - .5) * 4, y: (a2.y + tip.y) / 2 - ny * rnd() * 4 + ty * (rnd() - .5) * 4 };
+    return { ...e, side, nx, ny, pts: [a1, m1, tip, m2, a2], tip, sa: sOf(a1.x, a1.y), sb: sOf(a2.x, a2.y), drift: 16 + rnd() * 14, rot: (rnd() - .5) * 46 };
+  });
+  // outline with the notches cut in (each notch replaces the stretch of edge it spans)
   const outline = [];
-  let lastS = -1;
-  for (const pt of perim) {
-    if (pt.s != null) { for (const nt of notches) if (nt.s > lastS && nt.s <= pt.s) outline.push(...(nt.side === "t" || nt.side === "r" ? nt.pts : nt.pts)); lastS = pt.s; }
-    outline.push(pt);
+  for (const p of base) {
+    const nt = notches.find(n => p.s >= n.sa && p.s <= n.sb);
+    if (!nt) { outline.push(p); continue; }
+    if (!nt.done) { nt.done = true; nt.pts.forEach((q, i) => outline.push({ ...q, s: nt.sa + (nt.sb - nt.sa) * i / 4 })); }
   }
-  const clip = `polygon(${outline.map(p => `${f(p.x)}px ${f(p.y)}px`).join(",")})`;
-  el.insertAdjacentHTML("afterbegin", `<div class="rs-aura" aria-hidden="true"></div><div class="rs-plate" aria-hidden="true" style="clip-path:${clip}"></div>`);
-  // tapered crack as a filled shape: wide where it starts, a hairline where it ends
+  const poly = pts => `polygon(${pts.map(p => `${f(p.x)}px ${f(p.y)}px`).join(",")})`;
+  const jag = (x0, y0, x1, y1, step, amp) => {
+    const len = Math.hypot(x1 - x0, y1 - y0), k = Math.max(2, Math.round(len / step)), nx = -(y1 - y0) / len, ny = (x1 - x0) / len, out = [];
+    for (let i = 0; i <= k; i++) { const tt = i / k, j = i === 0 || i === k ? 0 : (rnd() - .5) * 2 * amp; out.push({ x: x0 + (x1 - x0) * tt + nx * j, y: y0 + (y1 - y0) * tt + ny * j }); }
+    return out;
+  };
+  // split the plate into pieces along rays from one point near the emblem
+  let pieces = [{ pts: outline, ox: 0, oy: 0, k: 0 }], rays = [];
+  if (plan.rays) {
+    const X = { x: cx + plan.rays.at[0], y: cy + plan.rays.at[1] };
+    rays = plan.rays.ends.map(([side, fr]) => { const e = edgePt(side, fr); return { e, s: sOf(e.x, e.y), path: jag(X.x, X.y, e.x, e.y, 13, 4.5) }; }).sort((p, q) => p.s - q.s);
+    pieces = rays.map((r, i) => {
+      const nx = rays[(i + 1) % rays.length], from = r.s, to = nx.s > from ? nx.s : nx.s + total;
+      const edge = outline.filter(p => { const ss = p.s < from ? p.s + total : p.s; return ss > from && ss < to; }).sort((p, q) => ((p.s < from ? p.s + total : p.s) - (q.s < from ? q.s + total : q.s)));
+      const pts = [X, ...r.path.slice(1), ...edge, ...nx.path.slice(1).reverse()];
+      const mx = pts.reduce((t, p) => t + p.x, 0) / pts.length, my = pts.reduce((t, p) => t + p.y, 0) / pts.length;
+      const len = Math.hypot(mx - X.x, my - X.y) || 1;
+      return { pts, ox: (mx - X.x) / len, oy: (my - X.y) / len, k: (tier >= 11 ? 3 + rnd() * 4 : 1.5 + rnd() * 2) * (rnd() < .5 ? -1 : 1) };
+    });
+  }
+  el.insertAdjacentHTML("afterbegin", `<div class="rs-aura" aria-hidden="true"></div><div class="rs-core" aria-hidden="true" style="clip-path:${poly(outline)}"></div>` +
+    pieces.map(pc => `<div class="rs-plate ${pieces.length > 1 ? "piece" : ""}" aria-hidden="true" style="clip-path:${poly(pc.pts)};--ox:${pc.ox.toFixed(3)};--oy:${pc.oy.toFixed(3)};--k:${pc.k.toFixed(2)}px"></div>`).join(""));
+  // cracks: tapered filled shapes, wide at the start and a hairline at the end
   const taper = (pts, w0, w1) => {
     const L = [], Rr = [];
     pts.forEach((p, i) => {
@@ -957,41 +973,37 @@ function breakBox(el) {
     });
     return `M${L.join("L")}L${Rr.reverse().join("L")}Z`;
   };
-  const jag = (x0, y0, x1, y1, step, amp) => {
-    const len = Math.hypot(x1 - x0, y1 - y0), k = Math.max(2, Math.round(len / step)), nx = -(y1 - y0) / len, ny = (x1 - x0) / len, out = [];
-    for (let i = 0; i <= k; i++) { const tt = i / k, j = i === 0 || i === k ? 0 : (rnd() - .5) * 2 * amp; out.push({ x: x0 + (x1 - x0) * tt + nx * j, y: y0 + (y1 - y0) * tt + ny * j }); }
-    return out;
-  };
-  const cracks = [];
-  const R0 = 86;
+  const cracks = [], R0 = 86;
   for (const nt of notches) {
     const a = Math.atan2(nt.tip.y - cy, nt.tip.x - cx);
-    const main = jag(cx + Math.cos(a) * R0, cy + Math.sin(a) * R0, nt.tip.x, nt.tip.y, 11, 3.2);
-    cracks.push({ d: taper(main, 3.6, 1.6), big: 1 });
-    const branches = 1 + (rnd() * 2 | 0);
-    for (let b = 0; b < branches; b++) {
-      const at = main[Math.max(1, Math.min(main.length - 2, Math.round(main.length * (.25 + rnd() * .45))))];
-      const ba = a + (rnd() < .5 ? -1 : 1) * (.45 + rnd() * .5), bl = 16 + rnd() * 30;
-      cracks.push({ d: taper(jag(at.x, at.y, at.x + Math.cos(ba) * bl, at.y + Math.sin(ba) * bl, 8, 2), 2, .2), big: 0 });
-    }
+    const main = jag(cx + Math.cos(a) * R0, cy + Math.sin(a) * R0, nt.tip.x, nt.tip.y, 11, 3);
+    cracks.push({ d: taper(main, 3.4, 1.4), big: 1 });
+    const at = main[Math.max(1, Math.round(main.length * (.3 + rnd() * .35)))], ba = a + (rnd() < .5 ? -1 : 1) * (.5 + rnd() * .4), bl = 14 + rnd() * 24;
+    if (at) cracks.push({ d: taper(jag(at.x, at.y, at.x + Math.cos(ba) * bl, at.y + Math.sin(ba) * bl, 8, 2), 1.8, .2), big: 0 });
   }
-  for (let i = 0; i < n + 1; i++) {                       // short fractures around the emblem that stop short
-    const a = rnd() * Math.PI * 2, l = 18 + rnd() * 34;
-    cracks.push({ d: taper(jag(cx + Math.cos(a) * R0, cy + Math.sin(a) * R0, cx + Math.cos(a) * (R0 + l), cy + Math.sin(a) * (R0 + l), 8, 2.2), 2.4, .2), big: 0 });
+  for (const r of rays) for (let b = 0; b < 2; b++) {                         // hairlines off each fracture
+    const at = r.path[Math.max(1, Math.min(r.path.length - 2, Math.round(r.path.length * (.25 + rnd() * .5))))];
+    const a = Math.atan2(r.e.y - at.y, r.e.x - at.x) + (rnd() < .5 ? -1 : 1) * (.6 + rnd() * .5), bl = 14 + rnd() * 26;
+    cracks.push({ d: taper(jag(at.x, at.y, at.x + Math.cos(a) * bl, at.y + Math.sin(a) * bl, 7, 1.8), 1.8, .2), big: 0 });
+  }
+  for (let i = 0; i < 3; i++) {
+    const a = rnd() * Math.PI * 2, l = 16 + rnd() * 28;
+    cracks.push({ d: taper(jag(cx + Math.cos(a) * R0, cy + Math.sin(a) * R0, cx + Math.cos(a) * (R0 + l), cy + Math.sin(a) * (R0 + l), 8, 2), 2.2, .2), big: 0 });
   }
   svg.setAttribute("viewBox", `0 0 ${W + 2 * P} ${H + 2 * P}`);
   svg.style.cssText = `left:${-P}px;top:${-P}px;width:${W + 2 * P}px;height:${H + 2 * P}px`;
   const uid = `rs${tier}${Math.random().toString(36).slice(2, 7)}`;
   svg.innerHTML = `<defs>${notches.map((nt, i) => `<linearGradient id="${uid}b${i}" gradientUnits="userSpaceOnUse" x1="${f(nt.x + P)}" y1="${f(nt.y + P)}" x2="${f(nt.x + nt.nx * 70 + P)}" y2="${f(nt.y + nt.ny * 70 + P)}"><stop offset="0" stop-color="var(--rc)" stop-opacity=".75"/><stop offset="1" stop-color="var(--rc)" stop-opacity="0"/></linearGradient>`).join("")}</defs>
-    <g class="rs-beams">${notches.map((nt, i) => { const [p1, , , , p2] = nt.pts; return `<path d="M${f(p1.x + P)},${f(p1.y + P)}L${f(p2.x + P)},${f(p2.y + P)}L${f(p2.x + nt.nx * 66 + (p2.x - nt.x) * 1.8 + P)},${f(p2.y + nt.ny * 66 + (p2.y - nt.y) * 1.8 + P)}L${f(p1.x + nt.nx * 66 + (p1.x - nt.x) * 1.8 + P)},${f(p1.y + nt.ny * 66 + (p1.y - nt.y) * 1.8 + P)}Z" fill="url(#${uid}b${i})" style="--i:${i}"/>`; }).join("")}</g>
+    <g class="rs-beams">${notches.map((nt, i) => { const p1 = nt.pts[0], p2 = nt.pts[4]; return `<path d="M${f(p1.x + P)},${f(p1.y + P)}L${f(p2.x + P)},${f(p2.y + P)}L${f(p2.x + nt.nx * 64 + (p2.x - nt.x) * 1.8 + P)},${f(p2.y + nt.ny * 64 + (p2.y - nt.y) * 1.8 + P)}L${f(p1.x + nt.nx * 64 + (p1.x - nt.x) * 1.8 + P)},${f(p1.y + nt.ny * 64 + (p1.y - nt.y) * 1.8 + P)}Z" fill="url(#${uid}b${i})" style="--i:${i}"/>`; }).join("")}</g>
     <g class="rs-crack-ink">${cracks.map(c => `<path d="${c.d}"/>`).join("")}</g>
     <g class="rs-crack-glow">${cracks.map((c, i) => `<path d="${c.d}" style="--i:${i}"/>`).join("")}</g>
     <g class="rs-crack-core">${cracks.filter(c => c.big).map((c, i) => `<path d="${c.d}" style="--i:${i}"/>`).join("")}</g>
-    ${notches.map((nt, i) => `<circle class="rs-flare" cx="${f(nt.x + P)}" cy="${f(nt.y + P)}" r="16" style="--i:${i}"/>`).join("")}
-    <g class="rs-chunks">${notches.map((nt, i) => `<g class="rs-chunk" style="--dx:${f(nt.nx * nt.drift + (rnd() - .5) * 8)}px;--dy:${f(nt.ny * nt.drift + (rnd() - .5) * 8 - 4)}px;--rot:${f(nt.rot)}deg;--d:${(3.2 + rnd() * 1.8).toFixed(2)}s;--i:${i}">
+    ${notches.map((nt, i) => `<circle class="rs-flare" cx="${f(nt.x + P)}" cy="${f(nt.y + P)}" r="15" style="--i:${i}"/>`).join("")}
+    ${rays.map((r, i) => `<circle class="rs-flare" cx="${f(r.e.x + P)}" cy="${f(r.e.y + P)}" r="18" style="--i:${i + 3}"/>`).join("")}
+    <g class="rs-chunks">${notches.map((nt, i) => `<g class="rs-chunk" style="--dx:${f(nt.nx * nt.drift + (rnd() - .5) * 6)}px;--dy:${f(nt.ny * nt.drift + (rnd() - .5) * 6 - 3)}px;--rot:${f(nt.rot)}deg;--d:${(3.2 + rnd() * 1.8).toFixed(2)}s;--i:${i}">
         <polygon points="${nt.pts.map(p => `${f(p.x + P)},${f(p.y + P)}`).join(" ")}"/>
         <polyline points="${f(nt.pts[0].x + P)},${f(nt.pts[0].y + P)} ${f(nt.pts[4].x + P)},${f(nt.pts[4].y + P)}" class="rim"/></g>`).join("")}</g>`;
-  return { notches, cx, cy, W, H };
+  return { notches: [...notches, ...rays.map(r => { const side = r.e.y < .5 ? "t" : r.e.y > H - .5 ? "b" : r.e.x < .5 ? "l" : "r"; const [nx, ny] = normal(side); return { x: r.e.x, y: r.e.y, nx, ny }; })], cx, cy, W, H };
 }
 function startRankFx(el) {
   if (!el) return;
