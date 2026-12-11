@@ -415,11 +415,14 @@ function sbCell(m, p, c) {
   return `<td class="num c-${c.key} ${lead ? "lead" : ""}" ${tip(`<b>${esc(t(c.full || c.label))}: ${n(v)}</b><br>${esc(label)}`)}><b>${(c.fmt || k)(v)}</b>${c.bar ? `<i class="hb" style="width:${(100 * v / max).toFixed(1)}%"></i>` : ""}</td>`;
 }
 function sbRow(m, p, focusId, lobby) {
-  const rk = p.rank_img ? `<img class="lgr-rank" src="${esc(p.rank_img)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'lgr-rank none'}))">` : `<span class="lgr-rank none"></span>`;
+  // our own copy of the badge first (deadlock.wiki blocks images shown on other sites), then the wiki one through a proxy
+  const rnm = p.rank_name ? String(p.rank_name).split(/\s+/)[0] : null, sub = p.rank_name ? String(p.rank_name).split(/\s+/)[1] || "" : "";
+  const rsrc = (rnm && rankImgFor(rnm)) || (p.rank_img ? thumb(p.rank_img, 64) : null), ralt = p.rank_img ? thumb(p.rank_img, 64) : "";
+  const rk = rsrc ? `<span class="lgr-rank"><img src="${esc(rsrc)}" data-alt="${esc(ralt !== rsrc ? ralt : "")}" alt="${esc(p.rank_name || "")}" loading="lazy" onerror="if(this.dataset.alt){this.src=this.dataset.alt;this.dataset.alt=''}else{this.remove()}">${sub ? `<em>${esc(sub)}</em>` : ""}</span>` : `<span class="lgr-rank none"></span>`;
   const pl = p.place ?? null;
   return `<tr class="lgr-r ${p.squad ? "squad" : ""} ${p.id === focusId ? "me" : ""} ${p.won ? "won" : "lost"}" style="--team:${TEAM_COLOR[p.team]}" data-pid="${esc(p.id + ":" + p.slot)}" tabindex="0" aria-expanded="false">
-    <td class="c-pl"><div class="lgr-who"><span class="lgr-rk" ${tip(`<b>${esc(p.rank_name || t("Unranked"))}</b><br>${esc(t("current rank"))}`, p.rank_img)}>${rk}</span>${img(thumb(p.hero_image, 88, 88), p.hero, "lgr-hero")}
-      <div class="lgr-nm"><b>${p.squad && p.name ? `<a href="/p/${slug(p.name)}">${esc(p.name)}</a>` : esc(pname(p))}${p.mvp ? `<span class="tag">MVP</span>` : ""}</b>
+    <td class="c-pl"><div class="lgr-who"><span class="lgr-rk" ${tip(`<b>${esc(p.rank_name || t("Unranked"))}</b><br>${esc(t("current rank"))}`, rsrc)}>${rk}</span>${img(thumb(p.hero_image, 88, 88), p.hero, "lgr-hero")}
+      <div class="lgr-nm"><b title="${esc(pname(p))}">${p.squad && p.name ? `<a class="nmx" href="/p/${slug(p.name)}">${esc(p.name)}</a>` : `<span class="nmx">${esc(pname(p))}</span>`}${p.mvp ? `<span class="tag">MVP</span>` : ""}</b>
       <span>${p.lane_name ? `<i class="lane-dot" style="background:${LANE_COLOR[p.lane_name] || "#9C8763"}" title="${esc(t("{lane} lane", { lane: p.lane_name }))}"></i>` : ""}${esc(p.hero)}</span></div></div></td>
     <td class="c-place"><span class="pc ${pl && pl <= 3 ? `p${pl}` : ""}" ${tip(`<b>${esc(t("#{n} in the lobby", { n: pl ?? "?" }))}</b><br>${esc(t("by rating"))}`)}>${pl ?? "–"}</span></td>
     <td class="c-rating">${p.rating != null ? `<span class="rt">${seal(p.grade, p.grade_color)}${Number(p.rating).toFixed(1)}</span>` : "—"}</td>
@@ -431,12 +434,12 @@ function sbRow(m, p, focusId, lobby) {
 }
 const SB_NCOLS = 7 + SB_STATS.length;
 function sbHead(m, lobby) {
-  const th = (key, label, cls, full) => {
+  const th = (key, label, cls, full, more = "") => {
     const on = sbSort.key === key;
-    return `<th class="${cls} ${on ? "on" : ""}" data-sort="${key}" ${full ? `title="${esc(t(full))}"` : ""} aria-sort="${on ? (sbSort.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button">${esc(t(label))}${on ? `<i class="${sbSort.dir > 0 ? "up" : "dn"}"></i>` : ""}</button></th>`;
+    return `<th class="${cls} ${on ? "on" : ""}" data-sort="${key}" ${full ? `title="${esc(t(full))}"` : ""} aria-sort="${on ? (sbSort.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button">${esc(t(label))}${more}${on ? `<i class="${sbSort.dir > 0 ? "up" : "dn"}"></i>` : ""}</button></th>`;
   };
   return `<thead><tr><th class="c-pl">${lobby ? `<span class="lgr-key">${[0, 1].map(x => `<span><i style="background:${TEAM_COLOR[x]}"></i>${esc(m.teams[x].name)}</span>`).join("")}</span>` : esc(t("Player"))}</th>${th("place", "#", "c-place", "Place in the lobby")}${th("rating", "Rating", "c-rating")}
-    ${SB_STATS.map(c => th(c.key, c.label, `num c-${c.key}`, c.full)).join("")}${th("build", "Items, first bought on the left", "c-build", "Sort by what the build cost")}<th class="c-ab">${esc(t("Ability order"))}</th><th class="chev"></th></tr></thead>`;
+    ${SB_STATS.map(c => th(c.key, c.label, `num c-${c.key}`, c.full)).join("")}${th("build", "Items", "c-build", "First bought on the left. Click to sort by what the build cost.", `<span>, first bought on the left</span>`)}<th class="c-ab">${esc(t("Ability order"))}</th><th class="chev"></th></tr></thead>`;
 }
 function sbSorted(rows) {
   const { key, dir } = sbSort;
@@ -456,7 +459,7 @@ function sbTotals(m, rows) {
   const sum = key => rows.reduce((s, p) => s + mxVal(p, key), 0);
   const avgR = rows.filter(p => p.rating != null), r = avgR.length ? avgR.reduce((s, p) => s + Number(p.rating), 0) / avgR.length : null;
   return `<tfoot><tr><td class="c-pl">${esc(t("Team total"))}</td><td></td><td class="c-rating">${r != null ? `<span class="muted">${esc(t("avg"))}</span> ${r.toFixed(1)}` : ""}</td>
-    ${SB_STATS.map(c => `<td class="num">${(c.fmt || k)(sum(c.key))}</td>`).join("")}<td class="c-build"><span class="muted">${k(rows.reduce((s, p) => s + sbVal(p, "build"), 0))} ${esc(t("souls spent on items"))}</span></td><td></td><td></td></tr></tfoot>`;
+    ${SB_STATS.map(c => `<td class="num">${(c.fmt || k)(sum(c.key))}</td>`).join("")}<td class="c-build" title="${esc(t("Souls the team spent on items"))}">${k(rows.reduce((s, p) => s + sbVal(p, "build"), 0))} <span class="muted">${esc(t("on items"))}</span></td><td></td><td></td></tr></tfoot>`;
 }
 function sbTable(m, rows, focusId, lobby) {
   return `<div class="lgr-scroll"><table class="lgr">${sbHead(m, lobby)}<tbody>${sbSorted(rows).map(p => sbRow(m, p, focusId, lobby)).join("")}</tbody>${lobby ? "" : sbTotals(m, rows)}</table></div>`;
