@@ -993,6 +993,7 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
 
 /* ---------- match report ---------- */
 .ico{width:1em;height:1em;display:inline-block;vertical-align:-.14em;fill:currentColor}
+[hidden]{display:none!important}
 .mx-tip{position:fixed;left:0;top:0;z-index:1000;display:flex;align-items:center;gap:9px;max-width:300px;padding:8px 11px;border-radius:8px;background:#1F150E;color:var(--paper-hi);font:500 14.5px/1.35 var(--cond);box-shadow:0 10px 26px rgba(0,0,0,.4),inset 0 0 0 1px rgba(217,184,102,.4);pointer-events:none}
 .mx-tip img{width:40px;height:40px;border-radius:7px;object-fit:cover;object-position:top;flex:none}
 .mx-tip b{color:#FFF6DC}
