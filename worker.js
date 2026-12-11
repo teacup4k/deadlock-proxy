@@ -11063,8 +11063,8 @@ async function buildWaveReference(env, ctx) {
   let items = [];
   try {
     const res = await getEndpointData("assets:shop:v1", `${API_BASE}/assets/items/by-type/upgrade`, CONFIG.TTL.ITEM_ASSETS, env, ctx, false,
-      raw => { const all = (Array.isArray(raw) ? raw : []).filter(it => it.name && !it.disabled), shop = all.filter(it => it.shopable); return (shop.length >= 20 ? shop : all) }
-        .map(it => ({ name: it.name, image: it.shop_image_small_webp || it.shop_image_webp || it.image_webp || it.image || null, slot: normalizeItemSlot(it.item_slot_type), tier: normalizeItemTier(it.item_tier), cost: it.cost ?? null, active: !!it.is_active_item })));
+      raw => { const all = (Array.isArray(raw) ? raw : []).filter(it => it.name && !it.disabled), shop = all.filter(it => it.shopable); return (shop.length >= 20 ? shop : all)
+        .map(it => ({ name: it.name, image: it.shop_image_small_webp || it.shop_image_webp || it.image_webp || it.image || null, slot: normalizeItemSlot(it.item_slot_type), tier: normalizeItemTier(it.item_tier), cost: it.cost ?? null, active: !!it.is_active_item })); });
     items = (res.data || []).slice().sort((a, b) => (a.tier || 0) - (b.tier || 0) || String(a.slot).localeCompare(String(b.slot)) || a.name.localeCompare(b.name));
   } catch (e) {}
   return { heroes, items };
