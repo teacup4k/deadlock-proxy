@@ -243,14 +243,12 @@ h3{font:600 20px/1.25 var(--cond);letter-spacing:.3px}
   .rs-flare{animation:rs-flare 2.2s ease-in-out calc(var(--i) * -.6s) infinite}
   .rs-chunk{animation:rs-float-off var(--d) ease-in-out calc(var(--i) * -1.1s) infinite alternate}
   .rs-aura{animation:rs-aura 3.2s ease-in-out infinite}
-  .rank-show.t11 .rs-plate.piece{animation:rs-breath 3.4s ease-in-out infinite alternate}
 }
 @keyframes rs-spin{to{transform:rotate(360deg)}}
 @keyframes rs-pulse{50%{opacity:.78}}
 @keyframes rs-flare{50%{opacity:.4}}
-@keyframes rs-breath{from{translate:calc(var(--ox) * 6px) calc(var(--oy) * 6px)}to{translate:calc(var(--ox) * 11px) calc(var(--oy) * 11px)}}
 @keyframes rs-aura{50%{opacity:.65}}
-@keyframes rs-float-off{from{transform:translate(calc(var(--dx) * .55),calc(var(--dy) * .55)) rotate(calc(var(--rot) * .5))}to{transform:translate(var(--dx),var(--dy)) rotate(var(--rot))}}
+@keyframes rs-float-off{from{transform:translate(calc(var(--dx) * .15),calc(var(--dy) * .15)) rotate(calc(var(--rot) * .15))}to{transform:translate(calc(var(--dx) * .35),calc(var(--dy) * .35)) rotate(calc(var(--rot) * .35))}}
 .rank-show.hi{overflow:visible}
 .rank-show.hi .rs-fx{inset:auto;left:-60px;top:-70px;width:calc(100% + 120px);height:calc(100% + 140px)}
 /* Phantom+: the plate is its own clipped layer so chunks can be knocked out of the frame */
@@ -264,10 +262,10 @@ h3{font:600 20px/1.25 var(--cond);letter-spacing:.3px}
 /* the light inside the plaque, seen through the splits between pieces */
 .rs-core{position:absolute;inset:0;z-index:-2;border-radius:14px;background:radial-gradient(circle at 50% 36%,#FFF8E6,color-mix(in srgb,var(--rc) 85%,#fff) 22%,var(--rc) 45%,color-mix(in srgb,var(--rc) 55%,#000) 90%)}
 /* pieces: resting gap on `translate` (Eternus breathes it), hover spread and mouse lean on `transform` */
-.rs-plate.piece{--spread:0px;translate:calc(var(--ox) * 5px) calc(var(--oy) * 5px);transform:translate(calc(var(--ox) * var(--spread) + var(--mx,0) * var(--k)),calc(var(--oy) * var(--spread) + var(--my,0) * var(--k)));transition:transform .3s cubic-bezier(.2,.8,.2,1);will-change:transform}
-.rank-show.t11 .rs-plate.piece{translate:calc(var(--ox) * 7px) calc(var(--oy) * 7px)}
-.rank-show.t10:hover .rs-plate.piece,.rank-show.t10:focus-visible .rs-plate.piece{--spread:6px}
-.rank-show.t11:hover .rs-plate.piece,.rank-show.t11:focus-visible .rs-plate.piece{--spread:9px}
+/* at rest the pieces sit almost together (a hairline of light); on hover they come apart like broken glass */
+.rs-plate.piece{--spread:0px;--lean:0;translate:calc(var(--ox) * 1.2px) calc(var(--oy) * 1.2px);transform:translate(calc(var(--ox) * var(--spread) + var(--mx,0) * var(--k) * var(--lean)),calc(var(--oy) * var(--spread) + var(--my,0) * var(--k) * var(--lean)));transition:transform .5s cubic-bezier(.2,1.35,.4,1);will-change:transform}
+.rank-show.t10:hover .rs-plate.piece,.rank-show.t10:focus-visible .rs-plate.piece{--spread:8px;--lean:1}
+.rank-show.t11:hover .rs-plate.piece,.rank-show.t11:focus-visible .rs-plate.piece{--spread:13px;--lean:1}
 
 .rs-crack-ink path{fill:#0A0604;stroke:#0A0604;stroke-width:2.4;stroke-linejoin:round;opacity:.9}
 .rs-crack-glow{filter:drop-shadow(0 0 3px var(--rc)) drop-shadow(0 0 9px var(--rc))}
@@ -275,7 +273,7 @@ h3{font:600 20px/1.25 var(--cond);letter-spacing:.3px}
 .rs-crack-core path{fill:#FFF9EA;opacity:.95}
 .rs-flare{position:absolute;z-index:1;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;pointer-events:none;background:radial-gradient(circle,color-mix(in srgb,var(--rc) 60%,#fff) 0,var(--rc) 25%,transparent 70%);will-change:transform,opacity}
 .rs-beams{filter:blur(3px)}
-.rs-chunk{position:absolute;z-index:1;pointer-events:none;overflow:visible;transform:translate(var(--dx),var(--dy)) rotate(var(--rot));filter:drop-shadow(0 0 4px var(--rc)) drop-shadow(0 0 9px var(--rc));will-change:transform}
+.rs-chunk{position:absolute;z-index:1;pointer-events:none;overflow:visible;transform:translate(calc(var(--dx) * .3),calc(var(--dy) * .3)) rotate(calc(var(--rot) * .3));translate:0 0;transition:translate .5s cubic-bezier(.2,1.35,.4,1);filter:drop-shadow(0 0 4px var(--rc)) drop-shadow(0 0 9px var(--rc));will-change:transform}
 .rs-chunk polygon{fill:color-mix(in srgb,var(--rc) 34%,#22170F);stroke:color-mix(in srgb,var(--rc) 65%,#fff);stroke-width:1.6;stroke-linejoin:round}
 .rs-chunk .rim{fill:none;stroke:rgba(217,184,102,.75);stroke-width:1.6}
 @media (max-width:720px){.sheet{overflow-x:clip}}
@@ -1280,3 +1278,5 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
 .rank-show.hi:hover .rs-parts{opacity:1}
 /* paused while off screen */
 .rank-show.rs-off *,.rank-show.rs-off{animation-play-state:paused!important}
+
+.rank-show.hi:hover .rs-chunk,.rank-show.hi:focus-visible .rs-chunk{translate:calc(var(--nx) * 16px) calc(var(--ny) * 16px)}

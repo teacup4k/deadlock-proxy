@@ -978,17 +978,6 @@ function breakBox(el) {
     const a = Math.atan2(nt.tip.y - cy, nt.tip.x - cx);
     const main = jag(cx + Math.cos(a) * R0, cy + Math.sin(a) * R0, nt.tip.x, nt.tip.y, 11, 3);
     cracks.push({ d: taper(main, 3.4, 1.4), big: 1 });
-    const at = main[Math.max(1, Math.round(main.length * (.3 + rnd() * .35)))], ba = a + (rnd() < .5 ? -1 : 1) * (.5 + rnd() * .4), bl = 14 + rnd() * 24;
-    if (at) cracks.push({ d: taper(jag(at.x, at.y, at.x + Math.cos(ba) * bl, at.y + Math.sin(ba) * bl, 8, 2), 1.8, .2), big: 0 });
-  }
-  for (const r of rays) for (let b = 0; b < 2; b++) {                         // hairlines off each fracture
-    const at = r.path[Math.max(1, Math.min(r.path.length - 2, Math.round(r.path.length * (.25 + rnd() * .5))))];
-    const a = Math.atan2(r.e.y - at.y, r.e.x - at.x) + (rnd() < .5 ? -1 : 1) * (.6 + rnd() * .5), bl = 14 + rnd() * 26;
-    cracks.push({ d: taper(jag(at.x, at.y, at.x + Math.cos(a) * bl, at.y + Math.sin(a) * bl, 7, 1.8), 1.8, .2), big: 0 });
-  }
-  for (let i = 0; i < 3; i++) {
-    const a = rnd() * Math.PI * 2, l = 16 + rnd() * 28;
-    cracks.push({ d: taper(jag(cx + Math.cos(a) * R0, cy + Math.sin(a) * R0, cx + Math.cos(a) * (R0 + l), cy + Math.sin(a) * (R0 + l), 8, 2), 2.2, .2), big: 0 });
   }
   svg.setAttribute("viewBox", `0 0 ${W + 2 * P} ${H + 2 * P}`);
   svg.style.cssText = `left:${-P}px;top:${-P}px;width:${W + 2 * P}px;height:${H + 2 * P}px`;
@@ -1002,7 +991,7 @@ function breakBox(el) {
   // chunks and glows as their own elements, so the GPU moves them without redrawing anything
   el.insertAdjacentHTML("beforeend", notches.map((nt, i) => {
     const xs = nt.pts.map(p => p.x), ys = nt.pts.map(p => p.y), x0 = Math.min(...xs) - 3, y0 = Math.min(...ys) - 3, w = Math.max(...xs) - x0 + 3, h = Math.max(...ys) - y0 + 3;
-    return `<svg class="rs-chunk" aria-hidden="true" viewBox="0 0 ${f(w)} ${f(h)}" style="left:${f(x0)}px;top:${f(y0)}px;width:${f(w)}px;height:${f(h)}px;--dx:${f(nt.nx * nt.drift + (rnd() - .5) * 6)}px;--dy:${f(nt.ny * nt.drift + (rnd() - .5) * 6 - 3)}px;--rot:${f(nt.rot)}deg;--d:${(3.2 + rnd() * 1.8).toFixed(2)}s;--i:${i}"><polygon points="${nt.pts.map(p => `${f(p.x - x0)},${f(p.y - y0)}`).join(" ")}"/><polyline class="rim" points="${f(nt.pts[0].x - x0)},${f(nt.pts[0].y - y0)} ${f(nt.pts[4].x - x0)},${f(nt.pts[4].y - y0)}"/></svg>`;
+    return `<svg class="rs-chunk" aria-hidden="true" viewBox="0 0 ${f(w)} ${f(h)}" style="left:${f(x0)}px;top:${f(y0)}px;width:${f(w)}px;height:${f(h)}px;--nx:${nt.nx};--ny:${nt.ny};--dx:${f(nt.nx * nt.drift + (rnd() - .5) * 6)}px;--dy:${f(nt.ny * nt.drift + (rnd() - .5) * 6 - 3)}px;--rot:${f(nt.rot)}deg;--d:${(3.2 + rnd() * 1.8).toFixed(2)}s;--i:${i}"><polygon points="${nt.pts.map(p => `${f(p.x - x0)},${f(p.y - y0)}`).join(" ")}"/><polyline class="rim" points="${f(nt.pts[0].x - x0)},${f(nt.pts[0].y - y0)} ${f(nt.pts[4].x - x0)},${f(nt.pts[4].y - y0)}"/></svg>`;
   }).join("") + [...notches.map(nt => [nt.x, nt.y]), ...rays.map(r => [r.e.x, r.e.y])].map(([x, y], i) => `<span class="rs-flare" aria-hidden="true" style="left:${f(x)}px;top:${f(y)}px;--i:${i}"></span>`).join(""));
   return { notches: [...notches, ...rays.map(r => { const side = r.e.y < .5 ? "t" : r.e.y > H - .5 ? "b" : r.e.x < .5 ? "l" : "r"; const [nx, ny] = normal(side); return { x: r.e.x, y: r.e.y, nx, ny }; })], cx, cy, W, H };
 }
