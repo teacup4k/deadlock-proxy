@@ -905,7 +905,7 @@ const BREAKS = {
 function breakBox(el) {
   const svg = el.querySelector(".rs-cracks"), stage = el.querySelector(".rs-stage");
   if (!svg || !stage) return null;
-  el.querySelectorAll(".rs-plate,.rs-aura,.rs-core").forEach(x => x.remove());
+  el.querySelectorAll(".rs-plate,.rs-aura,.rs-core,.rs-chunk,.rs-flare").forEach(x => x.remove());
   const tier = Math.min(11, +el.dataset.tier), plan = BREAKS[tier], W = el.offsetWidth, H = el.offsetHeight, P = 60;
   const sr = stage.getBoundingClientRect(), er = el.getBoundingClientRect();
   const cx = sr.left - er.left + sr.width / 2, cy = sr.top - er.top + sr.height / 2;
@@ -998,80 +998,42 @@ function breakBox(el) {
     <g class="rs-crack-ink">${cracks.map(c => `<path d="${c.d}"/>`).join("")}</g>
     <g class="rs-crack-glow">${cracks.map((c, i) => `<path d="${c.d}" style="--i:${i}"/>`).join("")}</g>
     <g class="rs-crack-core">${cracks.filter(c => c.big).map((c, i) => `<path d="${c.d}" style="--i:${i}"/>`).join("")}</g>
-    ${notches.map((nt, i) => `<circle class="rs-flare" cx="${f(nt.x + P)}" cy="${f(nt.y + P)}" r="15" style="--i:${i}"/>`).join("")}
-    ${rays.map((r, i) => `<circle class="rs-flare" cx="${f(r.e.x + P)}" cy="${f(r.e.y + P)}" r="18" style="--i:${i + 3}"/>`).join("")}
-    <g class="rs-chunks">${notches.map((nt, i) => `<g class="rs-chunk" style="--dx:${f(nt.nx * nt.drift + (rnd() - .5) * 6)}px;--dy:${f(nt.ny * nt.drift + (rnd() - .5) * 6 - 3)}px;--rot:${f(nt.rot)}deg;--d:${(3.2 + rnd() * 1.8).toFixed(2)}s;--i:${i}">
-        <polygon points="${nt.pts.map(p => `${f(p.x + P)},${f(p.y + P)}`).join(" ")}"/>
-        <polyline points="${f(nt.pts[0].x + P)},${f(nt.pts[0].y + P)} ${f(nt.pts[4].x + P)},${f(nt.pts[4].y + P)}" class="rim"/></g>`).join("")}</g>`;
+`;
+  // chunks and glows as their own elements, so the GPU moves them without redrawing anything
+  el.insertAdjacentHTML("beforeend", notches.map((nt, i) => {
+    const xs = nt.pts.map(p => p.x), ys = nt.pts.map(p => p.y), x0 = Math.min(...xs) - 3, y0 = Math.min(...ys) - 3, w = Math.max(...xs) - x0 + 3, h = Math.max(...ys) - y0 + 3;
+    return `<svg class="rs-chunk" aria-hidden="true" viewBox="0 0 ${f(w)} ${f(h)}" style="left:${f(x0)}px;top:${f(y0)}px;width:${f(w)}px;height:${f(h)}px;--dx:${f(nt.nx * nt.drift + (rnd() - .5) * 6)}px;--dy:${f(nt.ny * nt.drift + (rnd() - .5) * 6 - 3)}px;--rot:${f(nt.rot)}deg;--d:${(3.2 + rnd() * 1.8).toFixed(2)}s;--i:${i}"><polygon points="${nt.pts.map(p => `${f(p.x - x0)},${f(p.y - y0)}`).join(" ")}"/><polyline class="rim" points="${f(nt.pts[0].x - x0)},${f(nt.pts[0].y - y0)} ${f(nt.pts[4].x - x0)},${f(nt.pts[4].y - y0)}"/></svg>`;
+  }).join("") + [...notches.map(nt => [nt.x, nt.y]), ...rays.map(r => [r.e.x, r.e.y])].map(([x, y], i) => `<span class="rs-flare" aria-hidden="true" style="left:${f(x)}px;top:${f(y)}px;--i:${i}"></span>`).join(""));
   return { notches: [...notches, ...rays.map(r => { const side = r.e.y < .5 ? "t" : r.e.y > H - .5 ? "b" : r.e.x < .5 ? "l" : "r"; const [nx, ny] = normal(side); return { x: r.e.x, y: r.e.y, nx, ny }; })], cx, cy, W, H };
 }
 function startRankFx(el) {
   if (!el) return;
-  const cv = el.querySelector(".rs-fx"), tier = +el.dataset.tier;
+  const tier = +el.dataset.tier;
   if (tier < 9) return;                      // below Phantom the plaque stays still
   const broken = breakBox(el);
-  if (!cv || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const ctx = cv.getContext("2d"), dpr = Math.min(2, devicePixelRatio || 1);
-  const col = getComputedStyle(el).getPropertyValue("--rc").trim() || "#D9B866";
-  const rgb = (() => { const h = col.replace("#", ""); const v = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16); return [v >> 16 & 255, v >> 8 & 255, v & 255]; })();
-  const power = tier - 8;                    // 1 Phantom, 2 Ascendant, 3 Eternus
-  let W = 0, H = 0, OX = 0, OY = 0, CX = 0, CY = 0, PW = 0, PH = 0, hot = false, last = performance.now();
-  const size = () => {
-    const b = cv.getBoundingClientRect(), e = el.getBoundingClientRect(), s = el.querySelector(".rs-stage").getBoundingClientRect();
-    W = b.width; H = b.height; OX = e.left - b.left; OY = e.top - b.top; PW = e.width; PH = e.height;
-    CX = s.left - b.left + s.width / 2; CY = s.top - b.top + s.height / 2;
-    cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  };
-  size();
-  // aura: soft coloured smoke that rolls up off the plate's edges and out of the breaks
-  const smoke = Array.from({ length: 16 + power * 8 }, () => ({}));
-  const spawnSmoke = (p, fresh) => {
-    const notch = broken?.notches?.length && Math.random() < .35 ? broken.notches[Math.random() * broken.notches.length | 0] : null;
-    if (notch) { p.x = OX + notch.x; p.y = OY + notch.y; p.vx = notch.nx * 22 + (Math.random() - .5) * 10; p.vy = notch.ny * 22 - 18; }
-    else { const side = Math.random(); if (side < .5) { p.x = OX + Math.random() * PW; p.y = OY + 4; } else { p.x = OX + (side < .75 ? 2 : PW - 2); p.y = OY + Math.random() * PH * .8; } p.vx = (p.x - (OX + PW / 2)) / PW * 18 + (Math.random() - .5) * 8; p.vy = -(16 + Math.random() * 22); }
-    p.r = 14 + Math.random() * 22; p.grow = 10 + Math.random() * 16; p.life = fresh ? 0 : Math.random() * 3; p.max = 2.2 + Math.random() * 1.8; p.a = .1 + Math.random() * .12 + power * .025; return p;
-  };
-  smoke.forEach(p => spawnSmoke(p, false));
-  // embers: bright sparks rising round the emblem and spitting out of the breaks
-  const embers = Array.from({ length: 30 + power * 22 }, () => ({}));
-  const spawnEmber = (p, fresh) => {
-    const notch = broken?.notches?.length && Math.random() < .3 ? broken.notches[Math.random() * broken.notches.length | 0] : null;
-    if (notch) { p.x = OX + notch.x; p.y = OY + notch.y; const sp = 40 + Math.random() * 70; p.vx = notch.nx * sp + (Math.random() - .5) * 30; p.vy = notch.ny * sp + (Math.random() - .5) * 30 - 20; }
-    else { const a = Math.random() * Math.PI * 2, r0 = 60 + Math.random() * 50; p.x = CX + Math.cos(a) * r0; p.y = CY + Math.sin(a) * r0 * .85; p.vx = (Math.random() - .5) * 16; p.vy = -(18 + Math.random() * 30) * (.8 + power * .15); }
-    p.life = fresh ? 0 : Math.random() * 2; p.max = 1 + Math.random() * 1.6; p.r = .8 + Math.random() * 1.6 + power * .25; p.tw = Math.random() * 6; return p;
-  };
-  embers.forEach(p => spawnEmber(p, false));
-  el.addEventListener("pointerenter", () => { hot = true; });
-  el.addEventListener("pointerleave", () => { hot = false; });
-  el.addEventListener("focus", () => { hot = true; }); el.addEventListener("blur", () => { hot = false; });
-  const [r, g, b] = rgb;
-  const frame = now => {
-    if (!el.isConnected) return;
-    const dt = Math.min(.05, (now - last) / 1000) * (hot ? 1.8 : 1); last = now;
-    if (cv.width !== Math.round(cv.getBoundingClientRect().width * dpr)) size();
-    ctx.clearRect(0, 0, W, H);
-    ctx.globalCompositeOperation = "source-over";
-    for (const p of smoke) {
-      p.life += dt; if (p.life > p.max) spawnSmoke(p, true);
-      p.x += p.vx * dt + Math.sin(now / 700 + p.r) * .3; p.y += p.vy * dt; p.vx *= .995;
-      const k = p.life / p.max, rad = p.r + p.grow * k, al = Math.sin(Math.PI * k) * p.a * (hot ? 1.5 : 1);
-      const gr = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
-      gr.addColorStop(0, `rgba(${r},${g},${b},${al})`); gr.addColorStop(.6, `rgba(${r},${g},${b},${al * .35})`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
-      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.globalCompositeOperation = "lighter";
-    for (const p of embers) {
-      p.life += dt; if (p.life > p.max) spawnEmber(p, true);
-      p.vy -= 12 * dt; p.x += p.vx * dt + Math.sin((p.life + p.tw) * 4) * .3; p.y += p.vy * dt; p.vx *= .985;
-      const k = p.life / p.max, a = Math.sin(Math.PI * k) * (.65 + .35 * Math.sin(now / 80 + p.tw * 9));
-      const rad = p.r * 3.2, gr = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
-      gr.addColorStop(0, `rgba(255,250,235,${a})`); gr.addColorStop(.3, `rgba(${r},${g},${b},${a * .9})`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
-      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.globalCompositeOperation = "source-over";
-    requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
+  el.querySelector(".rs-fx")?.remove();
+  if (!broken || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  // sparks and smoke as a few dozen small elements the GPU animates on its own (no per-frame script)
+  const power = tier - 8, W = broken.W, H = broken.H, cx = broken.cx, cy = broken.cy, br = broken.notches;
+  const rn = (a, b) => a + Math.random() * (b - a), f = v => v.toFixed(1);
+  const parts = [];
+  for (let i = 0; i < 6 + power * 3; i++) {             // smoke rolling up off the edges and out of the breaks
+    const nt = br.length && i % 3 === 0 ? br[i % br.length] : null;
+    const x = nt ? nt.x : (i % 2 ? rn(10, W - 10) : (i % 4 < 2 ? 4 : W - 4)), y = nt ? nt.y : (i % 2 ? rn(0, 20) : rn(20, H * .7));
+    const dx = nt ? nt.nx * rn(20, 40) : rn(-16, 16), dy = nt ? nt.ny * rn(20, 40) - rn(30, 50) : -rn(60, 100);
+    parts.push(`<b class="sm" style="left:${f(x)}px;top:${f(y)}px;--dx:${f(dx)}px;--dy:${f(dy)}px;--d:${rn(2.8, 4.4).toFixed(2)}s;--del:-${rn(0, 4).toFixed(2)}s;--a:${(rn(.35, .55) + power * .06).toFixed(2)};--s:${rn(.8, 1.3).toFixed(2)}"></b>`);
+  }
+  for (let i = 0; i < 12 + power * 7; i++) {            // sparks round the emblem and spitting out of the breaks
+    const nt = br.length && i % 4 === 0 ? br[i % br.length] : null;
+    let x, y, dx, dy;
+    if (nt) { x = nt.x; y = nt.y; const sp = rn(50, 110); dx = nt.nx * sp + rn(-20, 20); dy = nt.ny * sp + rn(-20, 10) - 30; }
+    else { const a = rn(0, Math.PI * 2), r0 = rn(60, 108); x = cx + Math.cos(a) * r0; y = cy + Math.sin(a) * r0 * .85; dx = rn(-18, 18); dy = -rn(50, 110) * (.8 + power * .15); }
+    parts.push(`<i class="em" style="left:${f(x)}px;top:${f(y)}px;--dx:${f(dx)}px;--dy:${f(dy)}px;--d:${rn(1.2, 2.6).toFixed(2)}s;--del:-${rn(0, 2.6).toFixed(2)}s;--s:${(rn(.6, 1.2) + power * .12).toFixed(2)}"></i>`);
+  }
+  el.insertAdjacentHTML("afterbegin", `<span class="rs-parts" aria-hidden="true">${parts.join("")}</span>`);
+  // nothing animates while the plaque is off screen
+  const io = new IntersectionObserver(es => { if (!el.isConnected) return io.disconnect(); el.classList.toggle("rs-off", !es.some(e => e.isIntersecting)); });
+  io.observe(el);
 }
 
 // boards: real tables, the picture is one button away
