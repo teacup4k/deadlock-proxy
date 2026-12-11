@@ -1670,6 +1670,9 @@ function wvBands(tg) {
 }
 const wvColor = (st, id) => WV_COLORS[Math.max(0, st.players.findIndex(p => p.id === id)) % WV_COLORS.length];
 const wvInit = nm => esc(String(nm || "?").slice(0, 2));
+// a player's face: their squad photo, or their initials for guests
+const wvPhoto = nm => { const ph = photoOf(nm); return ph ? thumb(ph, 72, 72) : null; };
+const wvAv = (nm, extra = "") => { const ph = wvPhoto(nm); return ph ? `<img class="wv-av" src="${esc(ph)}" alt="" ${extra}>` : `<i ${extra}>${wvInit(nm)}</i>`; };
 // one needle per player that we may see: yours (while guessing), everyone's (psychic, or after the reveal)
 function wvNeedleList(st) {
   const mk = (id, name, v, extra = {}) => ({ id, name, v, me: id === st.you, color: wvColor(st, id), ...extra });
@@ -1680,9 +1683,13 @@ function wvNeedleList(st) {
   return [mk(st.you, st.players.find(p => p.id === st.you)?.name, WV.mine, { locked: !!st.guesses[st.you]?.locked })];
 }
 function wvNeedleSvg(n) {
-  const [x, y] = wvPt(n.v, WVC.R - 4);
+  const [x, y] = wvPt(n.v, WVC.R - 4), r = n.me ? 16 : 14, ph = wvPhoto(n.name), cid = "wvc-" + String(n.id).replace(/[^a-z0-9]/gi, "");
+  const X = x.toFixed(1), Y = y.toFixed(1);
   return `<g class="ndl ${n.me ? "me" : ""} ${n.locked ? "locked" : ""} ${n.idle ? "idle" : ""}" data-id="${esc(n.id)}" style="--c:${n.color}">
-    <line x1="200" y1="212" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="13"/><text x="${x.toFixed(1)}" y="${y.toFixed(1)}">${wvInit(n.name)}</text></g>`;
+    <line class="halo" x1="200" y1="212" x2="${X}" y2="${Y}"/><line x1="200" y1="212" x2="${X}" y2="${Y}"/>
+    <circle class="disc" cx="${X}" cy="${Y}" r="${r}"/>
+    ${ph ? `<clipPath id="${cid}"><circle cx="${X}" cy="${Y}" r="${r - 2}"/></clipPath><image href="${esc(ph)}" x="${(x - r + 2).toFixed(1)}" y="${(y - r + 2).toFixed(1)}" width="${2 * r - 4}" height="${2 * r - 4}" preserveAspectRatio="xMidYMin slice" clip-path="url(#${cid})"/>`
+      : `<text x="${X}" y="${Y}">${wvInit(n.name)}</text>`}</g>`;
 }
 function wvNeedles() {
   const g = $(".wv-dial .ndls"), st = WV.st; if (!g || !st) return;
@@ -1695,7 +1702,7 @@ function wvDialSvg(st, canTurn) {
   return `<svg class="wv-dial ${canTurn ? "turn" : ""}" viewBox="-12 -12 424 246" role="slider" aria-label="${esc(t("Your guess"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(WV.mine)}" tabindex="${canTurn ? 0 : -1}">
     <path class="face" d="${wvWedge(0, 100)}"/>
     <g class="bands">${show ? wvBands(st.target) : ""}</g>
-    ${covered ? `<path class="screen" d="${wvWedge(0, 100, WVC.R - 2)}"/><text x="200" y="120" class="screen-t">${esc(t(st.phase === "clue" ? "The psychic is looking…" : "Where does the hint point?"))}</text>` : ""}
+    ${covered ? `<path class="screen" d="${wvWedge(0, 100, WVC.R - 2)}"/><text x="200" y="168" class="screen-t">${esc(t(st.phase === "clue" ? "The psychic is looking…" : "Where does the hint point?"))}</text>` : ""}
     <g class="ticks">${ticks}</g>
     <g class="ndls">${wvNeedleList(st).map(wvNeedleSvg).join("")}</g>
     <circle cx="200" cy="212" r="15" class="hub"/>
@@ -1722,8 +1729,8 @@ function wvDraw() {
     const L2 = st.last || { results: [] }, mine = L2.results.find(r => r.id === meId);
     const word = p => p === 4 ? t("Bullseye!") : p === 3 ? t("So close.") : p === 2 ? t("In the zone.") : t("Missed it.");
     panel = `<p class="wv-pts p${iAmPsy ? L2.psyPts : mine?.pts ?? 0}"><b>+${iAmPsy ? L2.psyPts : mine?.pts ?? 0}</b> ${esc(iAmPsy ? t("for your hint (the average of everyone's points)") : mine ? word(mine.pts) : t("You watched this one."))}</p>
-      <ol class="wv-results">${L2.results.map(r => `<li style="--c:${wvColor(st, r.id)}"><i>${wvInit(r.name)}</i><b>${esc(r.name)}</b><span>${esc(t("off by {n}", { n: r.off }))}</span><em class="p${r.pts}">+${r.pts}</em></li>`).join("")}
-        <li class="psy"><i>★</i><b>${esc(L2.psychic)}</b><span>${esc(t("psychic"))}</span><em class="p${L2.psyPts}">+${L2.psyPts}</em></li></ol>
+      <ol class="wv-results">${L2.results.map(r => `<li style="--c:${wvColor(st, r.id)}">${wvAv(r.name)}<b>${esc(r.name)}</b><span>${esc(t("off by {n}", { n: r.off }))}</span><em class="p${r.pts}">+${r.pts}</em></li>`).join("")}
+        <li class="psy">${wvAv(L2.psychic)}<b>${esc(L2.psychic)} ★</b><span>${esc(t("psychic"))}</span><em class="p${L2.psyPts}">+${L2.psyPts}</em></li></ol>
       <button class="btn wv-go" data-wv="start" type="button">${esc(t("Next round"))}</button>`;
   }
   const table = st.players.filter(p => p.on || p.pts).sort((a, b) => b.pts - a.pts);
@@ -1737,7 +1744,7 @@ function wvDraw() {
         <h3>${esc(t("Players"))}</h3>
         <ul class="wv-players">${table.map(p => { const g = st.guesses[p.id], isP = p.id === st.psychic && st.phase !== "lobby";
           const state = st.phase === "guess" && !isP && p.on ? (g?.locked ? `<em class="ok">${esc(t("locked"))}</em>` : g?.moved ? `<em class="mv">${esc(t("turning"))}</em>` : `<em class="wait">${esc(t("thinking"))}</em>`) : isP ? `<em>${esc(t("psychic"))}</em>` : `<em class="none"></em>`;
-          return `<li class="${p.on ? "on" : "off"}" style="--c:${wvColor(st, p.id)}"><i>${wvInit(p.name)}</i><b>${esc(p.name)}${p.id === meId ? ` <small>${esc(t("you"))}</small>` : ""}</b>${state}<span class="pp">${p.pts}</span></li>`; }).join("")}</ul>
+          return `<li class="${p.on ? "on" : "off"}" style="--c:${wvColor(st, p.id)}">${wvAv(p.name)}<b>${esc(p.name)}${p.id === meId ? ` <small>${esc(t("you"))}</small>` : ""}</b>${state}<span class="pp">${p.pts}</span></li>`; }).join("")}</ul>
         <p class="wv-rule">${esc(t("Guessers score their own needle: 4 for a bullseye, then 3, then 2. The psychic scores the average."))}</p>
         ${st.log.length ? `<h3>${esc(t("Last rounds"))}</h3><ol class="wv-log">${st.log.slice().reverse().map(l => `<li><span class="lp p${l.best?.pts ?? 0}">+${l.best?.pts ?? 0}</span><span><b>“${esc(l.clue)}”</b> ${esc(t("by {name}", { name: l.psychic }))}<small>${esc(l.card[0])} ↔ ${esc(l.card[1])}${l.best ? ` · ${esc(t("closest: {name}", { name: l.best.name }))}` : ""}</small></span></li>`).join("")}</ol>` : ""}
         ${st.round ? `<button class="btn link" data-wv="reset" type="button">${esc(t("New game (scores to 0)"))}</button>` : ""}
@@ -1788,7 +1795,7 @@ async function viewWavelength(soft, room) {
   view.innerHTML = intro + `<div id="wv-room" class="wv"><div class="note">${esc(t("Joining {r}…", { r: room }))}</div></div>`;
   const who = await wvWho();
   if (!who) { view.innerHTML = intro + `<div class="note">${esc(t("Pick who you are to join the game."))} <button class="btn" type="button" id="wv-again">${esc(t("Pick"))}</button></div>`; $("#wv-again").addEventListener("click", () => { lastSection = null; route(); }); return; }
-  WV.who = who; wvConnect(room);
+  WV.who = who; await siteData().catch(() => {}); wvConnect(room);
   $("#wv-room").addEventListener("click", async e => {
     const b = e.target.closest("[data-wv]"); if (!b) return;
     const k = b.dataset.wv;
