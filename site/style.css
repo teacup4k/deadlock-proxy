@@ -1172,20 +1172,22 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
 .it.t4 em{background:#B07F16;color:#FFF6DC}
 .it small{position:absolute;bottom:-15px;left:50%;transform:translateX(-50%);font:500 10.5px var(--cond);color:var(--ink-3);white-space:nowrap}
 /* build order on a clock */
-.tl{padding:0 20px;overflow-x:auto}
-.tl-track{position:relative;min-width:700px;height:calc(var(--rows) * 50px + 24px);border-bottom:2px solid var(--rule);margin-bottom:18px}
-.tl-tick{position:absolute;top:0;bottom:0;border-left:1px dashed rgba(156,135,99,.5)}
+.tl{padding:0 20px}
+.tl-track{position:relative;height:calc(var(--rows) * 50px + 30px)}
+.tl-track::after{content:"";position:absolute;left:-20px;right:-20px;bottom:22px;border-bottom:2px solid var(--rule)}
+.tl-tick{position:absolute;top:0;bottom:22px;border-left:1px dashed rgba(156,135,99,.5)}
 .tl-tick small{position:absolute;bottom:-20px;left:0;transform:translateX(-50%);font:500 12px var(--cond);color:var(--ink-3)}
 .tl-it{position:absolute;top:calc(var(--r) * 50px + 4px);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:1px}
 .tl-it .it{width:34px;height:34px}.tl-it .it img{width:26px;height:26px}
 .tl-it>small{font:600 11px var(--cond);color:var(--ink-3)}
 /* ability points grid */
-.ab-grid{display:grid;grid-template-columns:auto repeat(var(--cols),30px);gap:4px 3px;align-items:center;width:max-content}
+.ab-grid{display:grid;grid-template-columns:auto repeat(var(--cols),minmax(16px,30px));gap:4px 3px;align-items:center;max-width:100%}
 .ab-name{display:flex;align-items:center;gap:8px;padding-inline-end:10px;font:600 14px var(--cond);white-space:nowrap}
 .ab-pt{height:24px;border-radius:4px;background:rgba(156,135,99,.16);display:grid;place-items:center;font:700 13px var(--cond)}
 .ab-pt.on{background:var(--leather);color:var(--paper-hi)}
 .ab-foot{font:500 12px var(--cond);color:var(--ink-3)}
-.ab-t{font:500 10.5px var(--cond);color:var(--ink-3);text-align:center}
+.ab-t{font:500 10.5px var(--cond);color:var(--ink-3);text-align:center;white-space:nowrap;overflow:hidden}
+@container (max-width:880px){.ab-name>span{display:none}.ab-name{padding-inline-end:4px}}
 .spark{display:block;width:100%;height:44px}
 .gold-bar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--paper-lo)}
 .gold-bar i{display:block;height:100%}

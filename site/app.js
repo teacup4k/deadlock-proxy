@@ -289,23 +289,38 @@ function mxIcons() {
 }
 const ico = (id, cls = "") => `<svg class="ico ${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
 // hover cards: any element with data-tip (text, may contain <b>) and optionally data-tip-img
-let tipEl = null;
-function wireTips(root) {
-  if (!tipEl) { tipEl = document.createElement("div"); tipEl.className = "mx-tip"; tipEl.hidden = true; document.body.appendChild(tipEl); }
+let tipEl = null, tipOn = null;
+// One hover card for the whole site. It follows the pointer and hides the moment the pointer is
+// over anything without a tip, scrolls, clicks, or leaves the window, so it can never get stuck.
+function hideTip() { if (tipEl) tipEl.hidden = true; tipOn = null; }
+function wireTips() {
+  if (tipEl) return;
+  tipEl = document.createElement("div"); tipEl.className = "mx-tip"; tipEl.hidden = true; document.body.appendChild(tipEl);
   const place = e => {
     const r = tipEl.getBoundingClientRect(), pad = 14;
     let x = e.clientX + pad, y = e.clientY + pad;
     if (x + r.width > innerWidth - 8) x = e.clientX - r.width - pad;
     if (y + r.height > innerHeight - 8) y = e.clientY - r.height - pad;
-    tipEl.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
+    tipEl.style.transform = `translate(${Math.round(Math.max(4, x))}px,${Math.round(Math.max(4, y))}px)`;
   };
-  root.addEventListener("pointerover", e => {
-    const el = e.target.closest("[data-tip]"); if (!el || !root.contains(el)) return;
-    tipEl.innerHTML = `${el.dataset.tipImg ? `<img src="${esc(el.dataset.tipImg)}" alt="">` : ""}<span>${el.dataset.tip}</span>`;
-    tipEl.hidden = false; place(e);
-  });
-  root.addEventListener("pointermove", e => { if (!tipEl.hidden && e.target.closest("[data-tip]")) place(e); });
-  root.addEventListener("pointerout", e => { if (e.target.closest("[data-tip]") && !e.relatedTarget?.closest?.("[data-tip]")) tipEl.hidden = true; });
+  const track = e => {
+    if (e.pointerType === "touch") return;
+    const el = e.target.closest?.("[data-tip]");
+    if (!el || !el.isConnected) return hideTip();
+    if (el !== tipOn) {
+      tipOn = el;
+      tipEl.innerHTML = `${el.dataset.tipImg ? `<img src="${esc(el.dataset.tipImg)}" alt="">` : ""}<span>${el.dataset.tip}</span>`;
+      tipEl.hidden = false;
+    }
+    place(e);
+  };
+  document.addEventListener("pointerover", track);
+  document.addEventListener("pointermove", track, { passive: true });
+  document.addEventListener("pointerout", e => { if (!e.relatedTarget) hideTip(); });
+  document.addEventListener("pointerdown", hideTip);
+  addEventListener("scroll", hideTip, { passive: true, capture: true });
+  addEventListener("blur", hideTip);
+  addEventListener("popstate", hideTip);
 }
 const tip = (html, imgUrl) => `data-tip="${esc(html)}"${imgUrl ? ` data-tip-img="${esc(imgUrl)}"` : ""}`;
 
@@ -366,7 +381,7 @@ function abilGrid(p) {
 function itemTimeline(p, T) {
   const items = byBuy(p.items).filter(it => itemSecs(it) < 1e9);
   if (!items.length) return "";
-  const lanes = [], gap = 3.6; // % of width one icon needs
+  const trackPx = Math.max(300, Math.min(innerWidth, 1240) - 110), lanes = [], gap = 44 / trackPx * 100; // % of width one icon + its time needs
   const placed = items.map(it => {
     const x = Math.min(100, itemSecs(it) / T * 100);
     let r = lanes.findIndex(end => x - end >= gap); if (r < 0) { r = lanes.length; lanes.push(-99); }
@@ -483,7 +498,7 @@ function mxDetail(m, p) {
     <div class="ps-grid">${stat("souls", "Souls", k(p.souls))}${stat(null, "KDA", kda)}${stat("dmg", "Hero damage", k(p.dmg))}${stat("obj", "Objective damage", k(p.obj))}${stat("heal", "Healing", k(p.heal))}${stat("taken", "Damage taken", k(p.taken))}${stat("lh", "Last hits", n(p.lh))}${stat(null, "Accuracy", p.acc != null ? `${Math.round(p.acc)}%` : "—")}</div>
     ${p.items?.length ? `<h4>${esc(t("Build order: each item at the minute it was bought"))}</h4>${itemTimeline(p, T)}` : ""}
     <div class="mx-detail-2">
-      <div><h4>${esc(t("Ability points, in the order they were spent"))}</h4><div class="scroll-x">${abilGrid(p)}</div></div>
+      <div><h4>${esc(t("Ability points, in the order they were spent"))}</h4>${abilGrid(p)}</div>
       <div><h4>${esc(t("Souls over the game"))}</h4>${nwSpark(p, T, 300, 50) || `<span class="muted">—</span>`}
         <h4 style="margin-top:12px">${esc(t("Where the souls came from"))}</h4>${goldBar(p) || `<span class="muted">—</span>`}</div>
     </div>
