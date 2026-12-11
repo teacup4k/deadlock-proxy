@@ -24,6 +24,14 @@
     { "binding": "MEMORIES", "bucket_name": "fairfax-memories" }
   ],
 
+  // Wavelength party game: one small Durable Object per room (SQLite-backed, free plan)
+  "durable_objects": {
+    "bindings": [{ "name": "WAVE", "class_name": "WaveRoom" }]
+  },
+  "migrations": [
+    { "tag": "wave-v1", "new_sqlite_classes": ["WaveRoom"] }
+  ],
+
   "kv_namespaces": [
     // deadlock-cache
     { "binding": "DEADLOCK_KV", "id": "8236e98365f1488489cc0d93c7d8c38c" }

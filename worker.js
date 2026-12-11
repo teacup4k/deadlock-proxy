@@ -1883,6 +1883,33 @@ const LINEUP_MIN_GAMES = 3; // filters out noise from a single lucky/unlucky gam
 // for the group is taken from the first participant (squad-mates in a
 // shared match are virtually always on the same team, same assumption used
 // throughout squad_carry/weekly_moments).
+// Every game two or more of the squad played on the same team, small enough for the site to filter
+// any way it likes (lineups, duos, hero pairs; by mode, time, who). Built from the same match
+// histories as the lineup/pair leaderboards, kept in memory for 10 minutes.
+// games: [start, mode (1 ranked, 0 unranked, 2 other, 3 street brawl), won (1/0), [squad index...], [hero id...], match_id]
+async function buildTogetherData(env, ctx) {
+  const key = "site:together:v1", hit = memoryCache.get(key);
+  if (hit && hit.at > Date.now() - 600000) return hit.data;
+  const hist = await Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, `https://api.deadlock-api.com/v1/players/${id}/match-history`, CONFIG.TTL.HISTORY, env, ctx, false).catch(() => ({ data: null }))));
+  const byMatch = new Map();
+  squadIds.forEach((id, i) => {
+    for (const m of extractMatchList(hist[i]?.data)) {
+      const k = `${m.match_id}:${m.player_team}`;
+      let e = byMatch.get(k);
+      if (!e) byMatch.set(k, e = { id: num(m.match_id), s: num(m.start_time), won: m.match_result === m.player_team ? 1 : 0,
+        mode: isStreetBrawlMatch(m) ? 3 : (m.match_mode === 4 || m.match_mode === 8) ? 1 : m.match_mode === 1 ? 0 : 2, who: [], heroes: [] });
+      e.who.push(i); e.heroes.push(num(m.hero_id));
+    }
+  });
+  const games = [...byMatch.values()].filter(e => e.who.length >= 2).sort((a, b) => b.s - a.s)
+    .map(e => { const o = e.who.map((w, j) => [w, e.heroes[j]]).sort((x, y) => x[0] - y[0]); return [e.s, e.mode, e.won, o.map(x => x[0]), o.map(x => x[1]), e.id]; });
+  const heroes = {};
+  for (const g of games) for (const h of g[4]) if (!heroes[h]) heroes[h] = [heroName(h), heroArt(h, "card")];
+  const data = { squad: squadIds.map(id => ({ name: SQUAD_MAP[id], photo: SQUAD_PHOTOS[id] || null })), heroes, games };
+  memoryCache.set(key, { at: Date.now(), data });
+  return data;
+}
+
 async function buildLineupLeaderboard(env, ctx) {
   const matchRecords = await fetchAllTimeSharedMatches(env, ctx);
   const lineupStats = {}; // "name1|name2|name3" -> {members, size, games, wins}
@@ -6296,7 +6323,7 @@ async function updateBadgeIndex(env, ctx, wantMatchId = 0) {
         list.sort((a, b) => num(a.match_id) - num(b.match_id));
         for (const m of list) {
           // remember the newest games (who played, how they rated, what they unlocked) for automatic posts
-          const entry = { match_id: num(m.match_id), start: unixTime(m.start_time), dur_s: num(m.duration_s), rows: [] };
+          const entry = { match_id: num(m.match_id), start: unixTime(m.start_time), dur_s: num(m.duration_s), mm: m.match_mode ?? null, rows: [] };
           const labRows = labRowsForMatch(m, itemMap || {});
           if (labRows.length) weekNew.push({ id: entry.match_id, s: entry.start, d: entry.dur_s, r: labRows.map(r => [r.id, r.row]) });
           for (const r of labRows) {
@@ -6399,14 +6426,14 @@ async function fillSkippedGames(env, ctx) {
     rows = rows.filter(r => rmap?.m?.[r.id]?.[c.match_id] == null);
     if (!rows.length) { state.dead[c.match_id] = -1; stateChanged = true; report.failed.push({ match_id: c.match_id, error: "can't be rated (missing player stats)" }); continue; }
     const s = unixTime(mi.start_time) || c.start;
-    found.push({ id: c.match_id, s, d: num(mi.duration_s), r: rows.map(r => [r.id, r.row]) });
+    found.push({ id: c.match_id, s, d: num(mi.duration_s), mm: mi.match_mode ?? null, r: rows.map(r => [r.id, r.row]) });
   }
 
   if (found.length) {
     // re-read the index right before changing it, so a scan that finished meanwhile isn't overwritten
     try { const rawIdx = await kv.get(BADGE_INDEX_KEY); if (rawIdx) { const k = JSON.parse(rawIdx); if (k?.v === 3 && num(k.cursor) >= num(idx?.cursor)) idx = k; } } catch (e) {}
     for (const g of found) {
-      const entry = { match_id: g.id, start: g.s, dur_s: g.d, rows: [] };
+      const entry = { match_id: g.id, start: g.s, dur_s: g.d, mm: g.mm ?? null, rows: [] };
       for (const [id, row] of g.r) {
         const ro = labRowObject(row);
         const fresh = addRowToBadgeIndex(idx, id, g.id, ro);
@@ -7583,7 +7610,7 @@ async function buildPosterSvg(board, env, ctx, opts = {}) {
     sub = "Rank points gained or lost · last 7 days";
     rows = d.map(r => ({ account_id: r.account_id, name: r.nickname, label: "Rank points", value: r.points_delta == null ? "—" : `${r.points_delta > 0 ? "+" : ""}${fmtNum(r.points_delta)}`,
       valueColor: r.points_delta > 0 ? K.win : r.points_delta < 0 ? K.loss : null, pct: Math.abs(r.points_delta || 0) / max,
-      chips: [["From", cutStr(r.baseline_rank_name || "—", 13)], ["Now", cutStr(r.current_rank_name || "—", 13)]] }));
+      chips: [[r.placed_this_week ? "Placed at" : "From", cutStr(r.baseline_rank_name || "—", 13)], ["Now", cutStr(r.current_rank_name || "—", 13)]] }));
   } else if (board === "stats" || board === "commends") {
     const d = (await getCachedLeaderboard(board, env, ctx)) || [];
     const val = r => board === "stats" ? r.metrics?.records?.most_kills ?? 0 : r.metrics?.mvp_count ?? 0;
@@ -9063,9 +9090,17 @@ async function buildWeeklyMovementLeaderboard(env, ctx) {
     // every snapshot we have is younger than 7 days (e.g. this feature just
     // launched), fall back to the very first snapshot we have and note that
     // it's a shorter window than a full week.
-    const inWindow = history.filter(h => h.ts >= cutoff);
-    const baseline = inWindow.length > 0 ? inWindow[0] : history[0];
+    // Obscurus (rank 0) just means "not placed yet", so it is never the starting point:
+    // someone who placed this week is measured from the rank they placed at.
+    const ranked = history.filter(h => num(h.rank) > 0);
     const current = history[history.length - 1];
+    if (!ranked.length || !(num(current.rank) > 0)) {
+      return { account_id: id, nickname: SQUAD_MAP[id], photo_url: SQUAD_PHOTOS[id] || DEFAULT_PHOTO_URL,
+        has_data: false, current_rank_name: current.rank_name || "Unranked", baseline_rank_name: null, points_delta: null, direction: null };
+    }
+    const inWindow = ranked.filter(h => h.ts >= cutoff);
+    const baseline = inWindow.length > 0 ? inWindow[0] : ranked[0];
+    const placed = history.some(h => h.ts < baseline.ts && !(num(h.rank) > 0));
 
     // NEW: uses the shared computeRankSortScore() helper (see its comment
     // near computeRankTrend) instead of hand-rolling this same fallback
@@ -9081,6 +9116,7 @@ async function buildWeeklyMovementLeaderboard(env, ctx) {
       has_data: true,
       current_rank_name: current.rank_name,
       baseline_rank_name: baseline.rank_name,
+      placed_this_week: placed && baseline.ts >= cutoff,
       points_delta: delta,
       direction: delta > 0 ? "up" : delta < 0 ? "down" : "same",
       window_is_full_week: inWindow.length > 0 && baseline.ts <= cutoff + (24 * 60 * 60 * 1000), // rough sanity check
@@ -9376,7 +9412,34 @@ async function handleHealthRequest(env, RESPONSE_HEADERS) {
 //   ?type=history_page&warm=0    - match history pages (warm=0: no Discord picture is made or saved)
 //   ?type=weekly_report          - the weekly report and its awards
 // ============================================================
-function siteGameEntry(e) {
+// Ranked or not, for each recent game. New games carry it; older ones are looked up once in one
+// light call (match info only) and remembered, so a KV write happens only when something was missing.
+const modeKind = mm => mm == null ? null : (mm === 4 || mm === 8 || mm === "Ranked") ? "ranked" : (mm === 1 || mm === "Unranked") ? "unranked" : (mm === 2 || mm === "PrivateLobby") ? "private" : "other";
+async function siteMatchModes(env, entries) {
+  const key = "site:modes:v1", kv = env.DEADLOCK_KV || env.KV;
+  let map = memoryCache.get(key);
+  if (!map) { try { map = kv ? JSON.parse(await kv.get(key) || "{}") : {}; } catch (e) { map = {}; } memoryCache.set(key, map); }
+  const missing = entries.filter(e => e.mm == null && map[e.match_id] == null).map(e => e.match_id);
+  if (missing.length && !memoryCache.get(key + ":tried")) {
+    memoryCache.set(key + ":tried", 1);
+    try {
+      const r = await siteTimeout(fetch(`${API_BASE}/matches/metadata?match_ids=${missing.join(",")}&include_info=true&limit=${missing.length}`, { headers: API_HEADERS }), 3500, null);
+      const list = r && r.ok ? await r.json() : [];
+      let got = 0;
+      for (const x of Array.isArray(list) ? list : []) {
+        const mm = x?.match_mode ?? x?.match_info?.match_mode;
+        if (x?.match_id != null && mm != null) { map[x.match_id] = mm; got++; }
+      }
+      if (got) {
+        const keep = Object.keys(map).sort((a, b) => b - a).slice(0, 200);
+        map = Object.fromEntries(keep.map(k => [k, map[k]])); memoryCache.set(key, map);
+        if (kv) { try { await kv.put(key, JSON.stringify(map)); } catch (e) {} }
+      }
+    } catch (e) {}
+  }
+  return map;
+}
+function siteGameEntry(e, modes = {}) {
   const rows = [...e.rows].sort((a, b) => b.rating - a.rating);
   const allWon = rows.every(r => r.won === 1), allLost = rows.every(r => r.won !== 1);
   const best = rows[0];
@@ -9384,12 +9447,13 @@ function siteGameEntry(e) {
   return {
     match_id: String(e.match_id), start: e.start || null, duration: fmtTime(num(e.dur_s)),
     result: allWon ? "win" : allLost ? "loss" : "split", together: squadTogether(e).short,
+    mode: modeKind(e.mm ?? modes[e.match_id] ?? null),
     image: img.image, page: img.page,
     rows: rows.map(r => ({
       id: String(r.id), name: SQUAD_MAP[r.id] || String(r.id), hero_id: r.hero_id, hero: heroName(r.hero_id), hero_image: heroArt(r.hero_id, "card"),
       k: num(r.k), d: num(r.d), a: num(r.a), rating: Math.round(num(r.rating) * 10) / 10, grade: gradeFor(num(r.rating)).grade, grade_color: gradeFor(num(r.rating)).grade_color, won: r.won === 1,
       souls: r.nw != null ? num(r.nw) : null,
-      new_badges: (r.new || []).map(id => BADGES_V2.find(b => b.id === id)).filter(Boolean).map(b => ({ id: b.id, name: b.name, tier: b.tier }))
+      new_badges: (r.new || []).map(id => BADGES_V2.find(b => b.id === id)).filter(Boolean).map(b => ({ id: b.id, name: b.name, tier: b.tier, cat: b.l }))
     }))
   };
 }
@@ -9402,7 +9466,8 @@ async function buildSiteData(env, ctx) {
     siteTimeout(buildWeeklyReport(env, ctx, "current"), 4000, null) // the home page never waits long on the week
   ]);
   const recent = [...(idx?.recent || [])].sort((a, b) => b.match_id - a.match_id);
-  const games = recent.map(siteGameEntry);
+  const modes = await siteMatchModes(env, recent).catch(() => ({}));
+  const games = recent.map(e => siteGameEntry(e, modes));
   const rankOf = id => (Array.isArray(rankLb) ? rankLb : []).find(r => String(r.account_id) === id) || null;
   const players = squadIds.map(id => {
     const rk = rankOf(id), mine = idx?.firsts?.[id] || {};
@@ -9441,13 +9506,13 @@ function buildMedalCase(idx) {
         : g ? { times: 0, best: fmtGoal(g[0], best), goal: fmtGoal(g[0], g[1]), pct: Math.floor(Math.max(0, Math.min(0.999, best / g[1])) * 100),
                 ratio: Math.round(Math.max(0, best / g[1]) * 1e6) / 1e6 } : { times: 0 }; // ratio: unrounded, so 99.4 beats 98.9 even though both show 99%
     }
-    return { id: b.id, name: b.name, tier: b.tier, how: BADGE_SHORT[b.id] || b.desc, desc: b.desc, holders: Object.values(players).filter(p => p.times).length, players };
+    return { id: b.id, name: b.name, tier: b.tier, cat: b.l, how: BADGE_SHORT[b.id] || b.desc, desc: b.desc, holders: Object.values(players).filter(p => p.times).length, players };
   });
   return { squad: squadIds.map(id => SQUAD_MAP[id]), total: BADGES_V2.length, tiers, badges };
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "27";
+const SITE_BUILD = "28";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9650,7 +9715,7 @@ async function squadLiveMatches(env) {
 }
 
 const SITE_HOSTS = new Set(["fairfaxstats.com", "www.fairfaxstats.com"]);
-const SITE_PATH = /^\/(games|medals|weekly|boards|memories|test|p|match|site)(\/|$)/;
+const SITE_PATH = /^\/(games|medals|weekly|boards|memories|wavelength|test|p|match|site)(\/|$)/;
 
 // One match, trimmed down for the website's scoreboard (the full scoreboard JSON is over 1 MB).
 const SITE_LANES = { 1: "Yellow", 4: "Blue", 6: "Green" };
@@ -9665,8 +9730,8 @@ function siteMatchData(sb) {
     rating: p.rating ?? null, grade: p.grade ?? null, grade_color: p.grade_color ?? null, place: p.rank ?? null,
     mvp: !!p.is_official_mvp, mvp_rank: p.official_mvp_rank ?? null, lane_souls_10: p.lane_10m?.souls ?? null,
     nemesis: p.nemesis?.hero ? { hero: p.nemesis.hero, name: p.nemesis.nickname || null, count: num(p.nemesis.count) } : null,
-    badges: (p.badges_earned || []).map(b => ({ id: b.id, name: b.name, tier: b.tier })),
-    new_badges: (p.badges || []).map(b => ({ id: b.id, name: b.name, tier: b.tier })),  // first time ever for this player
+    badges: (p.badges_earned || []).map(b => ({ id: b.id, name: b.name, tier: b.tier, cat: b.l })),
+    new_badges: (p.badges || []).map(b => ({ id: b.id, name: b.name, tier: b.tier, cat: b.l })),  // first time ever for this player
     steam: p.player_name || null, rank_name: p.rank_name || null, rank_tier: p.rank_badge ? Math.floor(p.rank_badge / 10) : null,
     rank_img: p.rank_badge ? (RANK_BADGE_IMAGES[Math.floor(p.rank_badge / 10)] || null) : null,
     taken: num(p.damage_taken), absorbed: num(p.damage_absorbed), mate_heal: num(p.teammate_healing), lane_lead: p.lane_lead_10 ?? null,
@@ -9713,8 +9778,8 @@ const SITE_BOARD_SUB = {
   movement: "Rank points gained or lost in the last 7 days", best_game: "Highest-rated game on record", kill_record: "Most kills in a single game",
   assist_record: "Most assists in a single game", stats: "Lifetime numbers, ranked by most kills in one game", commends: "Valve's end-of-game MVP awards, all time",
   weekly_stats: "Rolling last 7 days", weekly_recap: "Last Friday to Friday", squad_carry: "Best player in squad wins this week",
-  weekly_moments: "The games worth remembering since Friday", lineup: "Groups of 3 or more who queued together, by win rate",
-  synergy: "Two of you, one hero each, by win rate", badges: "Medal points: Legendary 50, Rare 15, Uncommon 5, Common 1"
+  weekly_moments: "The games worth remembering since Friday", lineup: "Who plays best together: every lineup, duo and hero pair, filtered by who, mode and time",
+  synergy: "Two of you, one hero each: which picks win together", badges: "Medal points: Legendary 50, Rare 15, Uncommon 5, Common 1"
 };
 async function buildSiteBoard(board, env, ctx) {
   if (!SITE_BOARDS.some(b => b[0] === board)) board = "squad";
@@ -9729,6 +9794,7 @@ async function buildSiteBoard(board, env, ctx) {
     out.rows = data.slice(0, 12).map(e => board === "lineup"
       ? { people: e.members.map(m => ({ name: m, image: photo(nameId(m)) })), win_rate: e.win_rate, wins: e.wins, losses: e.games - e.wins, note: `${e.size}-stack` }
       : { people: e.players.map(p => ({ name: p.nickname, hero: p.hero, image: heroArt(p.hero_id, "card") })), win_rate: e.win_rate, wins: e.wins, losses: e.games - e.wins });
+    out.together = await siteTimeout(buildTogetherData(env, ctx), 8000, null);
     return out;
   }
   if (board === "weekly_moments") {
@@ -9760,7 +9826,7 @@ async function buildSiteBoard(board, env, ctx) {
     const d = (await getCachedLeaderboard("movement", env, ctx)) || [];
     const max = Math.max(...d.map(r => Math.abs(r.points_delta || 0)), 1);
     out.rows = d.map(r => pr(r.account_id, { label: "Rank points", value: sign(r.points_delta), tone: r.points_delta > 0 ? "win" : r.points_delta < 0 ? "loss" : null, pct: Math.abs(r.points_delta || 0) / max,
-      chips: [["From", r.baseline_rank_name || "—"], ["Now", r.current_rank_name || "—"]] }));
+      chips: [[r.placed_this_week ? "Placed at" : "From", r.baseline_rank_name || "—"], ["Now", r.current_rank_name || "—"]] }));
   } else if (board === "stats" || board === "commends") {
     const d = (await getCachedLeaderboard(board, env, ctx)) || [];
     const val = r => board === "stats" ? r.metrics?.records?.most_kills ?? 0 : r.metrics?.mvp_count ?? 0;
@@ -10011,6 +10077,12 @@ export default {
     await ensureOfficialHeroArt(env, ctx);
 
     const url = new URL(request.url);
+    // Wavelength rooms: the game page's live connection goes straight to that room's Durable Object
+    if (url.pathname === "/wavelength/ws") {
+      const room = String(url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+      if (!room || !env.WAVE) return new Response("No room", { status: 400 });
+      return env.WAVE.get(env.WAVE.idFromName(room)).fetch(request);
+    }
     const accountId = url.searchParams.get("account_id") || url.searchParams.get("accountId");
     const reqType = url.searchParams.get("type");
     // NEW: "rank" added to the default include list so player lookups get
@@ -10979,3 +11051,142 @@ export default {
     }
   }
 };
+// ============================================================
+// WAVELENGTH: a squad party game, one Durable Object per room
+// ============================================================
+// One player (the psychic) sees where the target sits on a dial between two ideas, e.g. "an item
+// you'd want in real life" and "one you'd never want", and gives a hint. Everyone else turns the
+// dial to where they think the hint points, then locks it in. Closer = more points for the team.
+// Rooms live at fairfaxstats.com/wavelength/CODE; the page talks to this object over a WebSocket.
+const WAVE_CARDS = [
+  ["Item you'd want in real life", "Item you'd never want in real life"],
+  ["Useless item", "Must-buy item"],
+  ["Easy hero to learn", "Hard hero to learn"],
+  ["Hero you'd trust with your life", "Hero you'd never trust"],
+  ["Weak ultimate", "Game-winning ultimate"],
+  ["Underrated hero", "Overrated hero"],
+  ["Cute", "Terrifying"],
+  ["Fine to lane against", "Nightmare to lane against"],
+  ["Weak early game", "Strong early game"],
+  ["Would survive in real New York", "Wouldn't last a day in New York"],
+  ["Great dinner guest", "Worst dinner guest"],
+  ["Throw", "Big-brain play"],
+  ["Calm hero", "Unhinged hero"],
+  ["Best voice lines", "Worst voice lines"],
+  ["Looks cheap", "Looks expensive"],
+  ["Support", "Carry"],
+  ["Feels fair to die to", "Feels awful to die to"],
+  ["Good first hero for a friend", "Terrible first hero for a friend"],
+  ["Short game", "Marathon game"],
+  ["Hero you'd room with", "Hero you'd never room with"],
+  ["Smells nice", "Smells terrible"],
+  ["Low skill, high reward", "High skill, low reward"],
+  ["Peaceful map spot", "Most dangerous map spot"],
+  ["Respectable way to die", "Embarrassing way to die"],
+  ["Item for beginners", "Item for experts"],
+  ["Overrated food", "Underrated food"],
+  ["Bad movie", "Great movie"],
+  ["Normal pet", "Weird pet"],
+  ["Morning person hero", "Night owl hero"],
+  ["Hero who'd win a cooking show", "Hero who'd burn the kitchen down"],
+  ["Mild", "Spicy"],
+  ["Forgettable", "Iconic"],
+  ["Hero with a sad backstory", "Hero with a happy life"],
+  ["Good at parties", "Bad at parties"],
+  ["Rookie mistake", "Pro move"],
+  ["Smells like victory", "Smells like defeat"],
+  ["Feels like a nerf", "Feels like a buff"],
+  ["Hero you'd follow into battle", "Hero you'd leave behind"],
+  ["Best squad member to duo with", "Worst squad member to duo with"],
+  ["Overpowered", "Underpowered"],
+  ["Comfort pick", "Panic pick"],
+  ["Classy", "Trashy"],
+  ["Ancient", "Modern"],
+  ["Hot take", "Cold take"],
+  ["Calm voice comms", "Screaming in voice comms"],
+  ["Good reason to be late", "Bad reason to be late"],
+  ["Healthy snack", "Unhealthy snack"],
+  ["Small", "Huge"],
+  ["Hero who'd be a good boss", "Hero who'd be a terrible boss"],
+  ["Rare thing to see in a game", "Happens every game"]
+];
+const WAVE_BANDS = [[3.5, 4], [10.5, 3], [17.5, 2]];
+const waveScore = (dial, target) => { const d = Math.abs(dial - target); for (const [w, p] of WAVE_BANDS) if (d <= w) return p; return 0; };
+export class WaveRoom {
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; this.s = null; this.lastDialSend = 0; }
+  async load() {
+    if (!this.s) this.s = (await this.ctx.storage.get("s")) || { phase: "lobby", players: [], psychic: 0, round: 0, card: null, target: null, clue: "", dial: 50, score: 0, log: [], deck: [] };
+    return this.s;
+  }
+  async save() { await this.ctx.storage.put("s", this.s); }
+  online() { const ids = new Set(this.ctx.getWebSockets().map(ws => ws.deserializeAttachment()?.id).filter(Boolean)); return ids; }
+  view(forId) {
+    const s = this.s, on = this.online(), active = s.players.filter(p => on.has(p.id));
+    const psy = active.length ? active[s.psychic % active.length] : null;
+    const seeTarget = s.phase === "reveal" || (psy && psy.id === forId);
+    return { t: "state", phase: s.phase, round: s.round, score: s.score, card: s.card, clue: s.clue, dial: s.dial,
+      target: seeTarget ? s.target : null, psychic: psy?.id || null, you: forId,
+      players: s.players.map(p => ({ id: p.id, name: p.name, on: on.has(p.id), pts: p.pts || 0 })), log: s.log.slice(-8), last: s.last || null };
+  }
+  broadcast() { for (const ws of this.ctx.getWebSockets()) { try { ws.send(JSON.stringify(this.view(ws.deserializeAttachment()?.id))); } catch (e) {} } }
+  drawCard() {
+    const s = this.s;
+    if (!s.deck?.length) s.deck = WAVE_CARDS.map((_, i) => i).sort(() => Math.random() - .5);
+    const c = WAVE_CARDS[s.deck.pop()];
+    s.card = Math.random() < .5 ? c : [c[1], c[0]];
+    s.target = Math.round((5 + Math.random() * 90) * 10) / 10;
+  }
+  newRound(rotate) {
+    const s = this.s, n = Math.max(1, this.online().size);
+    if (rotate) s.psychic = (s.psychic + 1) % n;
+    s.round++; s.clue = ""; s.dial = 50; s.phase = "clue"; s.last = null;
+    this.drawCard();
+  }
+  async fetch(request) {
+    if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
+    await this.load();
+    const pair = new WebSocketPair(), [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ id: null });
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  async webSocketMessage(ws, raw) {
+    await this.load();
+    let m; try { m = JSON.parse(raw); } catch (e) { return; }
+    const s = this.s, me = ws.deserializeAttachment() || {};
+    if (m.t === "join") {
+      const id = String(m.id || "").slice(0, 40) || crypto.randomUUID(), name = String(m.name || "").trim().slice(0, 24) || "Player";
+      ws.serializeAttachment({ id });
+      const on = this.online();
+      // same name on a new device: take over that seat (keeps their points) instead of a second "zes"
+      const p = s.players.find(x => x.id === id) || s.players.find(x => x.name.toLowerCase() === name.toLowerCase() && (!on.has(x.id) || x.id === id));
+      if (p) { p.id = id; p.name = name; } else s.players.push({ id, name, pts: 0 });
+      if (s.players.length > 24) s.players = s.players.slice(-24);
+      await this.save(); this.broadcast(); return;
+    }
+    if (!me.id) return;
+    const v = this.view(me.id), isPsy = v.psychic === me.id;
+    if (m.t === "dial") {
+      if (s.phase !== "guess" || isPsy) return;
+      s.dial = Math.round(Math.max(0, Math.min(100, Number(m.v) || 0)) * 10) / 10;
+      const msg = JSON.stringify({ t: "dial", v: s.dial, by: me.id });
+      for (const o of this.ctx.getWebSockets()) if (o !== ws) { try { o.send(msg); } catch (e) {} }
+      return;
+    }
+    if (m.t === "start" && (s.phase === "lobby" || s.phase === "reveal")) this.newRound(s.phase === "reveal");
+    else if (m.t === "reroll" && s.phase === "clue" && isPsy) this.drawCard();
+    else if (m.t === "clue" && s.phase === "clue" && isPsy) { s.clue = String(m.text || "").trim().slice(0, 80) || "(said out loud)"; s.phase = "guess"; }
+    else if (m.t === "lock" && s.phase === "guess" && !isPsy) {
+      const pts = waveScore(s.dial, s.target); s.score += pts; s.phase = "reveal";
+      const psy = s.players.find(x => x.id === v.psychic); if (psy) psy.pts = (psy.pts || 0) + pts;
+      s.last = { pts, dial: s.dial, target: s.target, by: me.id };
+      s.log.push({ round: s.round, card: s.card, clue: s.clue, psychic: psy?.name || "", pts, off: Math.round(Math.abs(s.dial - s.target)) });
+      if (s.log.length > 40) s.log = s.log.slice(-40);
+    } else if (m.t === "reset") { Object.assign(s, { phase: "lobby", round: 0, score: 0, log: [], card: null, target: null, clue: "", last: null }); for (const p of s.players) p.pts = 0; }
+    else if (m.t === "ping") { try { ws.send('{"t":"pong"}'); } catch (e) {} return; }
+    else return;
+    await this.save(); this.broadcast();
+  }
+  async webSocketClose(ws) { await this.load(); this.broadcast(); }
+  async webSocketError(ws) { await this.load(); this.broadcast(); }
+}

@@ -24,7 +24,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const view = $("#view");
 const TIERS = ["legendary", "rare", "uncommon", "common"];
 const TIER_NAME = { legendary: "Legendary", rare: "Rare", uncommon: "Uncommon", common: "Common" };
-const TIER_COLOR = { legendary: "#D4A62A", rare: "#C7352B", uncommon: "#2F6FB5", common: "#2E8B57" };
+const TIER_COLOR = { legendary: "#B8862B", rare: "#A3262A", uncommon: "#2C4F8F", common: "#2F6B4A" };
 const TEAM_COLOR = { 0: "#C9A227", 1: "#2B6FA8" };
 const LANE_COLOR = { Yellow: "#C9A227", Blue: "#2B6FA8", Green: "#3D8B4F" };
 const LIGHT_SEALS = ["#A8A8A8", "#F2B705", "#18C8F0"];
@@ -134,6 +134,9 @@ function rankBadge(p, cls = "rankb") {
 const matchHref = (id, who) => `/match/${encodeURIComponent(id)}${who ? `/${slug(who)}` : ""}`;
 // One squad game as a "dispatch slip": a fan of the heroes the squad played (fading into the paper),
 // who played what, and the result as an ink stamp. The whole card clips to its rounded corners.
+const MODE_WORD = { ranked: "Ranked", unranked: "Unranked", private: "Private lobby", other: "Other mode" };
+const modeTag = mode => mode && MODE_WORD[mode] ? `<span class="mode ${mode}">${esc(t(MODE_WORD[mode]))}</span>` : "";
+const modeOf = label => { const x = String(label || "").toLowerCase(); return !x ? null : x.includes("unranked") ? "unranked" : x.includes("ranked") || x.includes("placement") ? "ranked" : x.includes("private") ? "private" : "other"; };
 const sizeWord = n => n === 1 ? t("Solo") : n === 2 ? t("Duo") : n >= 5 ? t("Full squad") : t("Squad of {n}", { n });
 function gameSlip(g, compact = false) {
   const lead = g.rows[0], n = g.rows.length;
@@ -146,7 +149,7 @@ function gameSlip(g, compact = false) {
   return `<a class="slip ${g.result} ${compact ? "compact" : ""}" href="${matchHref(g.match_id, lead?.name)}" style="--n:${Math.min(n, 5)}" aria-label="${esc(t("Open the scoreboard: {who}, {res}", { who: tx(g.together), res: word }))}">
     <span class="fan" aria-hidden="true">${fan}</span>
     <span class="slip-body">
-      <span class="slip-head"><span class="size">${esc(sizeWord(n))}</span><span class="when">${esc(ago(g.start))} · ${L(esc(g.duration))}</span></span>
+      <span class="slip-head"><span class="size">${esc(sizeWord(n))}</span>${modeTag(g.mode)}<span class="when">${esc(ago(g.start))} · ${L(esc(g.duration))}</span></span>
       <ul class="who">${lines}</ul>
       ${badges.length ? `<span class="g-badges">${badges.slice(0, 4).map(b => `<span class="chip"><span class="dot" style="background:${TIER_COLOR[b.tier]}"></span>${esc(b.who)}: ${esc(medalName(b.id, b.name))}</span>`).join("")}${badges.length > 4 ? `<span class="chip">+${badges.length - 4}</span>` : ""}</span>` : ""}
     </span>
@@ -330,7 +333,7 @@ function mxBanner(m, fp) {
     return `<div class="mx-side t${tm} ${x.won ? "won" : "lost"}" style="--team:${TEAM_COLOR[tm]}">
       <span class="mx-team">${esc(x.name)}</span>
       <span class="mx-res">${esc(t(x.won ? "Won" : "Lost"))}</span>
-      <div class="mx-heroes">${ps.map(p => `<span class="mx-h ${p.squad ? "sq" : ""}" ${tip(`<b>${esc(pname(p))}</b> · ${esc(p.hero)}`)}>${img(thumb(p.hero_image, 96, 96), p.hero)}${p.squad ? `<i>${esc(p.name)}</i>` : ""}</span>`).join("")}</div>
+      <div class="mx-heroes" style="--hn:${ps.length}">${ps.map(p => `<span class="mx-h ${p.squad ? "sq" : ""}" ${tip(`<b>${esc(pname(p))}</b> · ${esc(p.hero)}`)}>${img(thumb(p.hero_image, 96, 96), p.hero)}${p.squad ? `<i>${esc(p.name)}</i>` : ""}</span>`).join("")}</div>
       <div class="mx-tot"><span><b>${k(x.souls)}</b> ${esc(t("souls"))}</span><span><b>${n(x.objectives)}</b> ${esc(t("objectives"))}</span></div></div>`;
   };
   const verdict = fp ? t(fp.won ? "Victory" : "Defeat") : t("{team} won", { team: m.teams.find(x => x.won)?.name || "" });
@@ -340,7 +343,7 @@ function mxBanner(m, fp) {
       <span class="mx-verdict">${esc(verdict)}</span>
       <div class="mx-score"><b style="color:${TEAM_COLOR[0]}">${m.teams[0].kills}</b><i></i><b style="color:${TEAM_COLOR[1]}">${m.teams[1].kills}</b></div>
       <span class="mx-sub">${esc(t("kills"))}</span>
-      <div class="mx-meta"><span>${esc(m.duration)}</span><span>${esc(m.mode || t("Match"))}</span>${m.start ? `<span>${esc(day(m.start))}</span>` : ""}${m.avg_rank ? `<span>${esc(t("Lobby avg {r}", { r: m.avg_rank }))}</span>` : ""}</div>
+      <div class="mx-meta"><span>${esc(m.duration)}</span><span>${modeTag(modeOf(m.mode)) || esc(m.mode || t("Match"))}</span>${m.start ? `<span>${esc(day(m.start))}</span>` : ""}${m.avg_rank ? `<span>${esc(t("Lobby avg {r}", { r: m.avg_rank }))}</span>` : ""}</div>
     </div>
     ${side(1)}
   </section>`;
@@ -525,7 +528,7 @@ function squadCard(m, p, isFocus) {
         <span><small>${esc(t("Healing"))}</small><b>${k(p.heal)}</b>${placeTag(m, p, "heal")}</span>
         <span><small>${esc(t("Accuracy"))}</small><b>${p.acc != null ? `${Math.round(p.acc)}%` : "—"}</b></span>
       </div>
-      ${fresh.length ? `<div class="sq-new">${fresh.map(b => `<span class="sq-medal" style="--tc:${TIER_COLOR[b.tier]}">${medalArt(b.tier, "have")}${esc(t("First time: {m}", { m: medalName(b.id, b.name) }))}</span>`).join("")}</div>` : ""}
+      ${fresh.length ? `<div class="sq-new">${fresh.map(b => `<span class="sq-medal" style="--tc:${TIER_COLOR[b.tier]}">${medalArt(b.tier, "have", "", b.cat)}${esc(t("First time: {m}", { m: medalName(b.id, b.name) }))}</span>`).join("")}</div>` : ""}
     </div>
     <div class="sq-more"><div>
       <div class="sq-more-grid">
@@ -763,32 +766,78 @@ async function tabHistory(box, p, page) {
   if (h.page < h.pages) api(`type=history_page&player=${encodeURIComponent(p.name)}&page=${h.page + 1}&warm=0`).catch(() => {});
 }
 
-// medals: one tier at a time, so the page stays short
-// ---------- medals, drawn: a striped tier ribbon and a struck metal disc ----------
-// Medals: flat and simple. A short ribbon in the tier colour and a plain metal disc with one ring.
-const METAL = { legendary: ["#E2B33E", "#7C5410"], rare: ["#CBD3DC", "#56616E"], uncommon: ["#CB8650", "#6A3815"], common: ["#BDB5A6", "#57503F"] };
-const RIBBON = { legendary: "#B07F16", rare: "#C7352B", uncommon: "#2F6FB5", common: "#2E8B57" };
-const EMBLEM = {
-  legendary: "M30 50l3.3 6.7 7.4 1.1-5.4 5.2 1.3 7.3-6.6-3.5-6.6 3.5 1.3-7.3-5.4-5.2 7.4-1.1z",
-  rare: "M30 50l9 11-9 11-9-11z",
-  uncommon: "M21 56l9 7 9-7v6l-9 7-9-7z",
-  common: "M30 54a7 7 0 1 1 0 14 7 7 0 0 1 0-14z"
+// ---------- medals as postage stamps ----------
+// Each medal is a Fairfax stamp: perforated paper, an engraved picture of what it is for, the tier's
+// ink, and its worth in medal points as the stamp's value. A claimed one carries a postmark.
+const STAMP_INK = { legendary: "#B8862B", rare: "#A3262A", uncommon: "#2C4F8F", common: "#2F6B4A" };
+const STAMP_VALUE = { legendary: 50, rare: 15, uncommon: 5, common: 1 };
+const STAMP_PERF = (() => {
+  // perforations: half-circle bites along each edge, walking clockwise (the bite curls into the paper)
+  const W = 60, H = 72, r = 2.1, step = 6, f = x => +x.toFixed(2);
+  const edge = (len, ux, uy) => {
+    const n = Math.floor(len / step), g0 = (len - n * step) / 2 + (step - 2 * r) / 2;
+    let d = `l${f(ux * g0)} ${f(uy * g0)} `;
+    for (let i = 0; i < n; i++) { d += `a${r} ${r} 0 0 0 ${f(ux * 2 * r)} ${f(uy * 2 * r)} `; const g = i === n - 1 ? g0 : step - 2 * r; d += `l${f(ux * g)} ${f(uy * g)} `; }
+    return d;
+  };
+  return `M0 0 ${edge(W, 1, 0)}${edge(H, 0, 1)}${edge(W, -1, 0)}${edge(H, 0, -1)}Z`;
+})();
+const STAMP_ICON = {
+  kills: `<circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/>`,
+  multi: `<path class="f" d="M13.5 2L5 13.5h6L9.5 22 19 10h-6.5z"/>`,
+  ka: `<path d="M5 5l14 14M19 5L5 19M15 18.5l3.5-3.5M5.5 15l3.5 3.5"/>`,
+  assists: `<circle cx="8.5" cy="12" r="5.5"/><circle cx="15.5" cy="12" r="5.5"/>`,
+  deathless: `<path d="M6 20.5V11a6 6 0 0 1 12 0v9.5l-2-1.8-2 1.8-2-1.8-2 1.8-2-1.8z"/><circle class="f" cx="9.8" cy="11" r="1.3"/><circle class="f" cx="14.2" cy="11" r="1.3"/>`,
+  rating: `<path class="f" d="M12 2.5l2.9 6.2 6.6.8-4.9 4.6 1.3 6.6L12 17.4l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/>`,
+  lane: `<path d="M8 3L5 21M16 3l3 18M12 4v3M12 10.5v3M12 17v3"/>`,
+  top: `<path class="f" d="M3 18.5h18l-1.3-11-5 4.2L12 5l-2.7 6.7-5-4.2z"/><path d="M3.5 21h17"/>`,
+  spike: `<path d="M3 18l6-6 4 4 8-9M15 7h6v6"/>`,
+  rejuv: `<path class="f" d="M12 1.5l6.5 9.5L12 22.5 5.5 11z"/><path class="c" d="M12 5v14M8.5 11h7"/>`,
+  obj: `<path d="M7 21V10h10v11M5.5 10V5h3v2.5h2V5h3v2.5h2V5h3v5M10 21v-5h4v5"/>`,
+  mitig: `<path d="M12 2.8l8 3v6.4c0 5-3.6 8.2-8 9.4-4.4-1.2-8-4.4-8-9.4V5.8z"/><path d="M12 7v10"/>`,
+  lh: `<ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5M5 11.5v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5"/>`,
+  heal: `<path class="f" d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>`,
+  dpm: `<path class="f" d="M12 1.5c1.2 4.3 6.5 6.4 6.5 12.6a6.5 6.5 0 0 1-13 0c0-3.3 2-5.4 3.2-7.4.2 2.3 1.1 3.4 2.3 3.6 0-3.3-1.3-5.4 1-8.8z"/>`,
+  dmg: `<path class="f" d="M12 1l2.4 6.6L21 5l-3.4 6.1L23 12.5l-5.6 1.7 3.2 6.3-6.5-2.6L12 23l-2.1-5.1-6.5 2.6 3.2-6.3L1 12.5l5.4-1.4L3 5l6.6 2.6z"/>`,
+  squad: `<circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M2.5 20c0-3.8 2.5-6 5.5-6s5.5 2.2 5.5 6M10.5 20c0-3.8 2.5-6 5.5-6s5.5 2.2 5.5 6"/>`,
+  spm: `<circle cx="12" cy="12" r="8.5"/><path d="M12 6.5c2.4 2 2.4 3.6 0 5.2s-2.4 3.4 0 5.6"/>`,
+  souls: `<circle cx="12" cy="12" r="8.5"/><circle class="f" cx="12" cy="12" r="3.5"/>`,
+  long: `<circle cx="12" cy="12" r="9"/><path d="M12 6.5V12l3.5 3"/>`,
+  kp: `<rect x="2" y="8.5" width="11.5" height="7" rx="3.5"/><rect x="10.5" y="8.5" width="11.5" height="7" rx="3.5"/>`,
+  denies: `<circle cx="12" cy="12" r="9"/><path d="M5.8 5.8l12.4 12.4"/>`,
+  comeback: `<path d="M18 21V10a5 5 0 0 0-10 0v5M4 11l4 4.5 4-4.5"/>`,
+  surgeon: `<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle class="f" cx="12" cy="12" r="1.4"/>`,
+  pickpocket: `<path d="M5.5 9h13l1 12h-15zM9 9V6.5a3 3 0 0 1 6 0V9"/>`,
+  loss_rating: `<path d="M12 2.8l2.8 6 6.5.8-4.8 4.5 1.3 6.4L12 17.3 6.2 20.5l1.3-6.4-4.8-4.5 6.5-.8z"/><path d="M12.5 5.5l-1.6 5 2.2 2.6-1.4 4.2"/>`,
+  first_blood: `<path class="f" d="M12 2c3.2 5 7 8.6 7 13a7 7 0 0 1-14 0c0-4.4 3.8-8 7-13z"/>`,
+  blitz: `<path class="f" d="M2.5 5l9.5 7-9.5 7zM12 5l9.5 7-9.5 7z"/>`,
+  legendary: `<path class="f" d="M12 2.5l2.9 6.2 6.6.8-4.9 4.6 1.3 6.6L12 17.4l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/>`,
+  rare: `<path class="f" d="M12 2l8.5 10L12 22 3.5 12z"/>`,
+  uncommon: `<path d="M4 8l8 6 8-6M4 13l8 6 8-6"/>`,
+  common: `<circle class="f" cx="12" cy="12" r="6"/>`
 };
+// engraving: fine lines across the picture, drawn once
+const STAMP_LINES = Array.from({ length: 13 }, (_, i) => `M9 ${10.5 + i * 3}h42`).join("");
 const medalDefs = () => "";
-function medalArt(tier, state, label = "") {
-  const [face, ink] = METAL[tier] || METAL.common;
-  if (state === "missing") return `<svg class="medal-art blind" viewBox="0 0 60 88" aria-hidden="true">
-    <path d="M19 3h22v27l-11 8-11-8z" class="b-r"/><circle cx="30" cy="61" r="21" class="b-d"/><text x="30" y="68" text-anchor="middle" class="b-q">?</text></svg>`;
-  return `<svg class="medal-art" viewBox="0 0 60 88" aria-hidden="true">
-    <path d="M19 3h22v27l-11 8-11-8z" fill="${RIBBON[tier] || "#7A6B55"}"/>
-    <path d="M30 3v35" stroke="rgba(255,255,255,.35)" stroke-width="3"/>
-    <circle cx="30" cy="61" r="21" fill="${face}"/>
-    <circle cx="30" cy="61" r="16.5" fill="none" stroke="${ink}" stroke-opacity=".55" stroke-width="2"/>
-    ${label ? `<text x="30" y="66.5" text-anchor="middle" class="m-lbl" fill="${ink}">${esc(label)}</text>` : `<path d="${EMBLEM[tier]}" fill="${ink}" transform="translate(0 -1)"/>`}</svg>`;
+function medalArt(tier, state, label = "", cat = "") {
+  if (state === "missing") return `<svg class="medal-art stamp-art blind" viewBox="-2 -2 64 76" aria-hidden="true">
+    <path d="${STAMP_PERF}" class="b-d"/><text x="30" y="43" text-anchor="middle" class="b-q">?</text></svg>`;
+  const ink = STAMP_INK[tier] || STAMP_INK.common, icon = STAMP_ICON[cat] || STAMP_ICON[tier] || STAMP_ICON.common;
+  const post = label ? `<g class="pm"><circle cx="44" cy="19" r="12.5"/><circle cx="44" cy="19" r="9.5" stroke-dasharray="1.6 1.6"/>
+      <path d="M2 14.5q4.5-3 9 0t9 0 9 0M2 19q4.5-3 9 0t9 0 9 0M2 23.5q4.5-3 9 0t9 0 9 0"/><text x="44" y="22.6" text-anchor="middle">${esc(label)}</text></g>` : "";
+  return `<svg class="medal-art stamp-art ${tier}" viewBox="-2 -2 64 76" aria-hidden="true" style="--ink:${ink}">
+    <path d="${STAMP_PERF}" class="s-paper"/>
+    <rect x="5" y="5" width="50" height="62" rx="1" class="s-frame"/>
+    <rect x="8.5" y="8.5" width="43" height="41" class="s-pic"/>
+    <path d="${STAMP_LINES}" class="s-eng"/>
+    <g class="s-icon" transform="translate(18 17)">${icon}</g>
+    <text x="10" y="61.8" class="s-word">FAIRFAX</text><text x="50.5" y="62.6" text-anchor="end" class="s-val">${STAMP_VALUE[tier] ?? ""}</text>
+    ${tier === "legendary" ? `<path d="M5 5h50L30 36z" class="s-foil"/>` : ""}
+    ${post}</svg>`;
 }
-// a player's collection as a ribbon rack: one striped bar per tier, as wide as the medals held
-function ribbonRack(counts, total) {
-  return `<span class="rack">${TIERS.map(x => counts[x] ? `<i class="rb ${x}" style="flex:${counts[x]} 0 0" title="${esc(t(TIER_NAME[x]))}: ${counts[x]}"></i>` : "").join("")}<i class="rb-empty" style="flex:${Math.max(0, total - TIERS.reduce((a, x) => a + (counts[x] || 0), 0))} 0 0"></i></span>`;
+// a player's collection by tier: one small stamp per tier with how many they hold
+function ribbonRack(counts) {
+  return `<span class="rack">${TIERS.map(x => `<span class="rk ${counts[x] ? "" : "none"}" title="${esc(t(TIER_NAME[x]))}: ${counts[x] || 0}">${medalArt(x, counts[x] ? "have" : "missing")}<b>${counts[x] || 0}</b></span>`).join("")}</span>`;
 }
 
 function tierTabs(tier, hrefOf, countOf) {
@@ -801,11 +850,11 @@ function holderRow(b, squad) {
     return `<a class="hchip" href="/p/${slug(nm)}/medals/${b.tier}" title="${esc(t("{name}: earned {n}×", { name: nm, n: x.times }))}">${img(thumb(photoOf(nm), 60, 60), nm)}<span>${esc(nm)}</span>${x.times > 1 ? `<i>${L("×" + x.times)}</i>` : ""}</a>`; }).join("")}</div>`;
 }
 // the medal hangs from the card's top edge; claimed ones tilt and catch the light under the mouse
-const hang = (tier, state, label) => `<span class="hang ${state}">${medalArt(tier, state, label)}</span>`;
+const hang = (tier, state, label, cat) => `<span class="hang ${state}">${medalArt(tier, state, label, cat)}<span class="shine"></span></span>`;
 // The top of a medal card. Claimed: the medal on velvet under a spotlight (it turns toward the mouse).
 // Not claimed: a ring that fills with how close the best attempt is, with that player's face inside.
-function medalCase(tier, have, label, ring) {
-  if (have) return `<div class="case velvet" aria-hidden="true"><span class="spot"></span>${hang(tier, "have", label)}</div>`;
+function medalCase(tier, have, label, ring, cat) {
+  if (have) return `<div class="case velvet" aria-hidden="true"><span class="spot"></span>${hang(tier, "have", label, cat)}</div>`;
   const pctv = Math.max(0, Math.min(99.9, ring?.pct || 0)), C = 2 * Math.PI * 40;
   return `<div class="case blank" aria-hidden="true"><svg class="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" class="track"/><circle cx="50" cy="50" r="40" class="fill" stroke-dasharray="${(C * pctv / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 50 50)"/></svg>
     <span class="ring-in">${ring?.faces?.length ? `<span class="ring-faces n${Math.min(2, ring.faces.length)}">${ring.faces.slice(0, 2).map(nm => img(thumb(photoOf(nm), 96, 96), nm)).join("")}</span>` : `<span class="ring-q">?</span>`}</span>
@@ -844,7 +893,7 @@ async function viewMedals(soft, tier) {
       <div class="toolbar"><div class="filters" role="group" aria-label="${esc(t("Show"))}">${[["all", "All"], ["claimed", "Claimed"], ["unclaimed", "Nobody has it"]].map(([key, l]) => `<button type="button" data-f="${key}" aria-pressed="${squadShow === key}">${esc(t(l))}</button>`).join("")}</div></div>
       <div class="medals">${list.map(b => {
         const c = b.holders ? null : closest(b);
-        return `<div class="medal ${b.holders ? "have" : "missing"} ${b.tier}" style="--tc:${TIER_COLOR[b.tier]}">${medalCase(b.tier, !!b.holders, `${b.holders}/5`, c ? { pct: c.r * 100, faces: c.names } : null)}
+        return `<div class="medal ${b.holders ? "have" : "missing"} ${b.tier}" style="--tc:${TIER_COLOR[b.tier]}">${medalCase(b.tier, !!b.holders, `${b.holders}/5`, c ? { pct: c.r * 100, faces: c.names } : null, b.cat)}
           <div class="label"><b>${esc(medalName(b.id, b.name))}</b><div class="how">${esc(medalHow(b.id, b.how))}</div>
           ${holderRow(b, m.squad)}
           ${c ? `<div class="meta">${L(esc(`${c.nm} · ${c.best} / ${c.goal}`))}</div>` : !b.holders ? `<div class="meta">${esc(t("Nobody has come close yet."))}</div>` : ""}</div></div>`;
@@ -873,7 +922,7 @@ function medalTile(b, who) {
   const style = `style="--tc:${TIER_COLOR[b.tier]}"`;
   const head = `<b>${esc(medalName(b.id, b.name))}</b><div class="how">${esc(medalHow(b.id, b.how))}</div>`;
   if (me.times) {
-    return `<div class="medal have ${b.tier}" ${style}>${medalCase(b.tier, true, `×${me.times}`)}<div class="label">${head}
+    return `<div class="medal have ${b.tier}" ${style}>${medalCase(b.tier, true, `×${me.times}`, null, b.cat)}<div class="label">${head}
       <div class="meta">${me.first_time ? `${esc(t("First on {d}", { d: day(me.first_time) }))} · ` : ""}${esc(b.holders === 1 ? t("Only one in the squad") : t("{n} of 5 have it", { n: b.holders }))}</div></div></div>`;
   }
   return `<div class="medal missing ${b.tier}" ${style}>${medalCase(b.tier, false, "", me.goal ? { pct: me.ratio != null ? me.ratio * 100 : me.pct, faces: [who] } : null)}<div class="label">${head}
@@ -983,13 +1032,16 @@ async function viewWeekly(soft, which = "last") {
     <section class="front">
       <div class="kicker">${esc(t(which === "current" ? "Stop press · the week so far" : "The week in review"))}</div>
       <h2 class="headline">${weeklyHeadline(s, pw ? { name: pw.nickname } : null, which)}</h2>
+      <p class="standfirst">${deck}</p>
       <div class="front-grid">
         ${pw ? `<figure class="press">${img(thumb(photoOf(pw.nickname), 420, 520), pw.nickname)}<i class="tape a"></i><i class="tape b"></i>
           <figcaption><b>${esc(t("Player of the Week"))}</b>${L(`${pw.avg_rating}%`)} · ${L(`${pw.wins}–${pw.games - pw.wins}`)}</figcaption></figure>` : ""}
-        <div class="leads">${leads.map(a => `<div class="lead-stat ${a.shame ? "shame" : ""}">${cluster(a.who)}<div><small>${esc(tx(a.title))}</small><span class="huge">${L(esc(a.big ?? ""))}</span><b>${esc(tx(a.name))}</b></div></div>`).join("")}</div>
+        <div class="column-story"><h3 class="story-h">${esc(t("From the squad desk"))}</h3>${story || `<p>${deck}</p>`}</div>
         <aside class="numbers" aria-label="${esc(t("By the numbers"))}"><h3>${esc(t("By the numbers"))}</h3>
-          ${nums.map(([l, v, d]) => `<div class="num-row"><small>${esc(t(l))}</small><b>${v}</b>${d}</div>`).join("")}</aside>
+          ${nums.map(([l, v, d]) => `<div class="num-row"><small>${esc(t(l))}</small><i class="lead-dots"></i><b>${v}</b>${d}</div>`).join("")}</aside>
       </div>
+      ${leads.length ? `<div class="briefs">${leads.map(a => `<article class="brief ${a.shame ? "shame" : ""}"><small>${esc(tx(a.title))}</small>
+        <div class="brief-body">${cluster(a.who)}<div><span class="huge">${L(esc(a.big ?? ""))}</span><b>${esc(tx(a.name))}</b><p>${esc(tx(a.detail || ""))}</p></div></div></article>`).join("")}</div>` : ""}
     </section>
     ${r.awards.filter(a => a !== potw && !leads.includes(a)).length ? `<section class="honours"><h2 class="sec">${esc(t("The honours list"))}</h2><div class="clips">${r.awards.filter(a => a !== potw && !leads.includes(a)).map(clip).join("")}</div></section>` : ""}
     ${r.funny_awards.length ? `<section class="gossip"><h2>${esc(t("Hall of Fame & Shame"))}</h2><div class="gos-grid">${r.funny_awards.map(gossip).join("")}</div></section>` : ""}
@@ -1208,6 +1260,113 @@ function boardRows(b) {
       <span class="lb-value"><small>${esc(tx(r.label))}</small><b class="${r.text ? "text" : ""} ${r.tone || ""}">${r.badge ? `<img src="${esc(r.badge)}" alt="" loading="lazy" onerror="this.remove()">` : ""}${r.grade ? seal(r.grade, r.grade_color) : ""}${r.text ? esc(tx(r.value)) : L(esc(r.value))}</b>${r.pct != null && !r.empty ? `<div class="bar"><i style="width:${Math.round(100 * r.pct)}%"></i></div>` : ""}</span>
     </${tag}>`; }).join("")}</div>`;
 }
+// ---------- together: lineups, duos and hero pairs, filtered any way ----------
+// The worker sends every game two or more of the squad played on the same team; everything here
+// (who, mode, time, size, minimum games, sort) is worked out in the browser.
+const TG = { view: null, mode: "normal", period: 0, who: [], size: 0, min: 3, sort: "proven", hero: "", shown: 20 };
+const TG_PERIODS = [[0, "All time"], [90, "90 days"], [30, "30 days"], [7, "7 days"]];
+const TG_MODES = [["normal", "Ranked + unranked"], ["ranked", "Ranked"], ["unranked", "Unranked"], ["all", "Every mode"]];
+const TG_SORTS = [["proven", "Best, with enough games"], ["rate", "Win rate"], ["games", "Most games"], ["wins", "Most wins"], ["recent", "Played most recently"]];
+// Wilson lower bound: a 9–1 record beats 2–0, the way it should
+const wilson = (w, n) => { if (!n) return 0; const z = 1.64, p = w / n; return (p + z * z / (2 * n) - z * Math.sqrt((p * (1 - p) + z * z / (4 * n)) / n)) / (1 + z * z / n); };
+function tgGames(d) {
+  const since = TG.period ? Date.now() / 1000 - TG.period * 86400 : 0;
+  return d.games.filter(g => g[0] >= since && (TG.mode === "all" || (TG.mode === "normal" ? g[1] <= 1 : TG.mode === "ranked" ? g[1] === 1 : g[1] === 0)));
+}
+const combos = (arr, k, start = 0, pick = [], out = []) => { if (pick.length === k) { out.push(pick.slice()); return out; } for (let i = start; i < arr.length; i++) { pick.push(arr[i]); combos(arr, k, i + 1, pick, out); pick.pop(); } return out; };
+function tgRows(d, view) {
+  const map = new Map(), add = (key, base, g) => { let r = map.get(key); if (!r) map.set(key, r = { ...base, n: 0, w: 0, last: 0 }); r.n++; r.w += g[2]; r.last = Math.max(r.last, g[0]); };
+  for (const g of tgGames(d)) {
+    const who = g[3], heroes = g[4];
+    if (view === "lineups") {
+      if (who.length < 3) continue;
+      for (let k = 3; k <= who.length; k++) for (const c of combos(who.map((_, j) => j), k)) {
+        const ids = c.map(j => who[j]);
+        if (TG.size && ids.length !== TG.size) continue;
+        add(ids.join(","), { ids }, g);
+      }
+    } else for (const [a, b] of combos(who.map((_, j) => j), 2)) {
+      const ids = [who[a], who[b]];
+      if (view === "duos") add(ids.join(","), { ids }, g);
+      else add(`${ids[0]}:${heroes[a]},${ids[1]}:${heroes[b]}`, { ids, heroes: [heroes[a], heroes[b]] }, g);
+    }
+  }
+  const q = TG.hero.trim().toLowerCase();
+  let rows = [...map.values()].filter(r => r.n >= TG.min && TG.who.every(i => r.ids.includes(i))
+    && (!q || view !== "pairs" || r.heroes.some(h => (d.heroes[h]?.[0] || "").toLowerCase().includes(q))));
+  for (const r of rows) { r.rate = r.w / r.n; r.score = wilson(r.w, r.n); }
+  const by = { proven: (a, b) => b.score - a.score, rate: (a, b) => b.rate - a.rate || b.n - a.n, games: (a, b) => b.n - a.n || b.rate - a.rate, wins: (a, b) => b.w - a.w || b.rate - a.rate, recent: (a, b) => b.last - a.last };
+  return rows.sort(by[TG.sort] || by.proven);
+}
+const tgRate = r => Math.round(100 * r.rate);
+const tgTone = rate => rate >= .55 ? "good" : rate <= .45 ? "bad" : "even";
+function tgRow(d, r, i, view) {
+  const people = r.ids.map((id, j) => ({ name: d.squad[id].name, photo: d.squad[id].photo, hero: r.heroes ? d.heroes[r.heroes[j]] : null }));
+  const faces = view === "pairs"
+    ? people.map(p => `<span class="tg-hero">${img(thumb(p.hero?.[1], 96, 96), p.hero?.[0] || "")}<em>${img(thumb(p.photo, 40, 40), p.name)}</em></span>`).join("")
+    : people.map(p => img(thumb(p.photo, 88, 88), p.name)).join("");
+  const title = view === "pairs" ? people.map(p => `<span>${esc(p.name)} <i>on</i> ${esc(p.hero?.[0] || "?")}</span>`).join(`<span class="amp">&amp;</span>`) : people.map(p => esc(p.name)).join(" · ");
+  return `<div class="tg-row ${i < 3 ? "p" + (i + 1) : ""}">
+    <span class="lb-place">${i + 1}</span>
+    <span class="tg-faces ${view}">${faces}</span>
+    <div class="tg-info"><b>${title}</b>
+      <span>${L(`${r.w}–${r.n - r.w}`)} · ${esc(t(r.n === 1 ? "{n} game" : "{n} games", { n: r.n }))}${view === "lineups" ? ` · ${esc(t("{n}-stack", { n: r.ids.length }))}` : ""} · ${esc(t("last {when}", { when: ago(r.last) }))}</span>
+      <div class="tg-bar ${tgTone(r.rate)}"><i style="width:${(100 * r.rate).toFixed(1)}%"></i><s></s></div></div>
+    <div class="pct ${tgTone(r.rate)}">${L(tgRate(r) + "%")}<small>${esc(t("win rate"))}</small></div></div>`;
+}
+// who wins with whom: every duo in one grid
+function tgMatrix(d) {
+  const N = d.squad.length, cell = Array.from({ length: N }, () => Array.from({ length: N }, () => ({ n: 0, w: 0 })));
+  for (const g of tgGames(d)) for (const [a, b] of combos(g[3], 2)) { for (const [x, y] of [[a, b], [b, a]]) { cell[x][y].n++; cell[x][y].w += g[2]; } }
+  const head = d.squad.map((p, i) => `<th scope="col">${img(thumb(p.photo, 56, 56), p.name)}<span>${esc(p.name)}</span></th>`).join("");
+  return `<div class="tg-matrix-wrap"><table class="tg-matrix"><thead><tr><th></th>${head}</tr></thead><tbody>${d.squad.map((p, i) => `<tr><th scope="row">${img(thumb(p.photo, 56, 56), p.name)}<span>${esc(p.name)}</span></th>${d.squad.map((q, j) => {
+    if (i === j) return `<td class="self"></td>`;
+    const c = cell[i][j];
+    if (!c.n) return `<td class="none">—</td>`;
+    const rate = c.w / c.n;
+    return `<td><button type="button" class="${tgTone(rate)}" data-duo="${i},${j}" style="--a:${Math.min(1, Math.abs(rate - .5) * 4).toFixed(2)}" ${tip(`<b>${esc(p.name)} + ${esc(q.name)}</b><br>${c.w}–${c.n - c.w} · ${Math.round(100 * rate)}%<br>${esc(t("Click for their best hero pairs"))}`)}><b>${Math.round(100 * rate)}%</b><small>${c.n}</small></button></td>`;
+  }).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+function togetherView(d, startView) {
+  if (!TG.view) TG.view = startView;
+  const view = TG.view, rows = tgRows(d, view), list = rows.slice(0, TG.shown);
+  const seg = (name, opts, cur) => `<div class="seg tg-seg" role="group">${opts.map(([v, l]) => `<button type="button" data-tg="${name}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${esc(t(l))}</button>`).join("")}</div>`;
+  const people = `<div class="tg-who" role="group" aria-label="${esc(t("Must include"))}">${d.squad.map((p, i) => `<button type="button" data-tg="who" data-v="${i}" aria-pressed="${TG.who.includes(i)}">${img(thumb(p.photo, 56, 56), p.name)}<span>${esc(p.name)}</span></button>`).join("")}</div>`;
+  const total = tgGames(d).length;
+  return `<div class="tg">
+    <div class="tg-tabs" role="tablist">${[["lineups", "Lineups of 3+"], ["duos", "Duos"], ["pairs", "Hero pairs"]].map(([v, l]) => `<button type="button" role="tab" data-tg="view" data-v="${v}" aria-selected="${view === v}">${esc(t(l))}</button>`).join("")}</div>
+    <div class="tg-filters">
+      <label class="tg-f"><span>${esc(t("With"))}</span>${people}</label>
+      <label class="tg-f"><span>${esc(t("Games"))}</span>${seg("mode", TG_MODES, TG.mode)}</label>
+      <label class="tg-f"><span>${esc(t("When"))}</span>${seg("period", TG_PERIODS, TG.period)}</label>
+      <label class="tg-f"><span>${esc(t("At least"))}</span>${seg("min", [[1, "1 game"], [3, "3"], [10, "10"], [25, "25"]], TG.min)}</label>
+      ${view === "lineups" ? `<label class="tg-f"><span>${esc(t("Size"))}</span>${seg("size", [[0, "Any"], [3, "3"], [4, "4"], [5, "5"]], TG.size)}</label>` : ""}
+      ${view === "pairs" ? `<label class="tg-f"><span>${esc(t("Hero"))}</span><input class="tg-q" type="search" placeholder="${esc(t("Any hero"))}" value="${esc(TG.hero)}" data-tg="hero"></label>` : ""}
+      <label class="tg-f"><span>${esc(t("Sort"))}</span><select data-tg="sort">${TG_SORTS.map(([v, l]) => `<option value="${v}" ${TG.sort === v ? "selected" : ""}>${esc(t(l))}</option>`).join("")}</select></label>
+    </div>
+    ${view === "duos" ? `<h3 class="tg-h">${esc(t("Who wins with whom"))}</h3>${tgMatrix(d)}<h3 class="tg-h">${esc(t("Every duo"))}</h3>` : ""}
+    <p class="tg-count">${esc(t("{n} results from {g} games together", { n: rows.length, g: total }))}${TG.sort === "proven" ? ` · ${esc(t("“Best” weighs win rate by how many games back it up"))}` : ""}</p>
+    <div class="lbd">${list.map((r, i) => tgRow(d, r, i, view)).join("") || `<div class="note">${esc(t("Nothing matches these filters. Try fewer games or a longer time."))}</div>`}</div>
+    ${rows.length > TG.shown ? `<button class="btn tg-more" type="button" data-tg="more">${esc(t("Show {n} more", { n: Math.min(20, rows.length - TG.shown) }))}</button>` : ""}
+  </div>`;
+}
+function wireTogether(box, d, startView) {
+  const draw = () => { const y = scrollY; box.innerHTML = togetherView(d, startView); scrollTo(0, y); };
+  box.addEventListener("click", e => {
+    const duo = e.target.closest("[data-duo]");
+    if (duo) { TG.view = "pairs"; TG.who = duo.dataset.duo.split(",").map(Number); TG.shown = 20; draw(); box.scrollIntoView({ block: "start", behavior: "smooth" }); return; }
+    const b = e.target.closest("button[data-tg]"); if (!b) return;
+    const k = b.dataset.tg, v = b.dataset.v;
+    if (k === "more") TG.shown += 20;
+    else if (k === "who") { const i = Number(v); TG.who = TG.who.includes(i) ? TG.who.filter(x => x !== i) : [...TG.who, i]; TG.shown = 20; }
+    else if (k === "view") { TG.view = v; TG.shown = 20; }
+    else { TG[k] = k === "mode" ? v : Number(v); TG.shown = 20; }
+    draw();
+  });
+  box.addEventListener("change", e => { if (e.target.matches("select[data-tg]")) { TG.sort = e.target.value; TG.shown = 20; draw(); } });
+  let qt; box.addEventListener("input", e => { if (!e.target.matches("input[data-tg]")) return; clearTimeout(qt); qt = setTimeout(() => { TG.hero = e.target.value; TG.shown = 20; draw(); const q = box.querySelector(".tg-q"); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }, 220); });
+}
+
 async function viewBoards(soft, key) {
   const intro = `<div class="head"><div><h1>${esc(t("Boards"))}</h1><p class="lede">${esc(t("The squad's leaderboards, with the numbers behind the bot's pictures."))}</p></div></div>`;
   const panel = $("#board-panel");
@@ -1216,13 +1375,16 @@ async function viewBoards(soft, key) {
   const [, b] = await Promise.all([siteData(), api(`type=site_board&board=${encodeURIComponent(key || "squad")}`, 60000)]);
   const [title, sub] = boardText(b.key);
   const list = `<nav class="board-list" aria-label="${esc(t("Boards"))}">${GROUPS.map(([g, gl]) => { const items = b.boards.filter(x => x.group === g); return items.length ? `<h4>${esc(t(gl))}</h4>${items.map(x => `<a href="/boards/${x.key}" ${x.key === b.key ? 'aria-current="page"' : ""}>${esc(boardText(x.key)[0])}</a>`).join("")}` : ""; }).join("")}</nav>`;
-  const body = boardRows(b) || `<div class="note">${esc(t("No numbers for this board yet. They fill in as games are played."))}</div>`;
+  const tgStart = b.key === "synergy" ? "pairs" : "lineups";
+  if (b.together) TG.view = tgStart;
+  const body = b.together?.games?.length ? `<div id="tg-box">${togetherView(b.together, tgStart)}</div>` : boardRows(b) || `<div class="note">${esc(t("No numbers for this board yet. They fill in as games are played."))}</div>`;
   const content = `<div id="board-panel"><div class="head" style="margin-bottom:16px"><div><h2 style="margin:0">${esc(title)}</h2><p class="lede" style="margin-top:4px">${esc(sub)}</p></div>
       <button class="btn" type="button" data-pic="${esc(b.picture)}" data-cap="${esc(title)}" data-full="${esc(b.picture)}">${esc(t("Picture for Discord"))}</button></div>${body}</div>`;
   if (soft && $("#board-panel") && $(".board-list")) {
     $(".board-list").outerHTML = list;
     $("#board-panel").outerHTML = content;
   } else view.innerHTML = intro + `<div class="boards">${list}${content}</div>`;
+  if (b.together?.games?.length) wireTogether($("#tg-box"), b.together, tgStart);
   const cur = $(".board-list a[aria-current]");
   if (cur && matchMedia("(max-width: 1000px)").matches) cur.scrollIntoView({ inline: "center", block: "nearest" });
 }
@@ -1427,6 +1589,130 @@ function fakeRank(label) {
     image: `https://deadlock.wiki/images/thumb/${RANK_WIKI[nm]}/Rank_${nm}_Badge.webp/120px-Rank_${nm}_Badge.webp` };
 }
 let benchSub = 3, benchWho = "";
+// ---------- Wavelength: the squad party game ----------
+// One player (the psychic) sees where the target sits between two ideas and gives a hint;
+// everyone else turns the dial to match and locks it in. Rooms are live (a WebSocket per page).
+const WV = { ws: null, room: null, st: null, retry: 0, timer: null, ping: null, sendAt: 0, pending: null, drag: false };
+const WV_NAME = "ffx-wave-name", WV_ID = "ffx-wave-id";
+const wvId = () => { let id = store.get(WV_ID); if (!id) { id = (crypto.randomUUID?.() || String(Math.random()).slice(2)); store.set(WV_ID, id); } return id; };
+const wvCode = () => Array.from({ length: 4 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
+function wvClose() { clearTimeout(WV.timer); clearInterval(WV.ping); if (WV.ws) { WV.ws.onclose = null; try { WV.ws.close(); } catch (e) {} } WV.ws = null; WV.room = null; WV.st = null; }
+function wvSend(m) { if (WV.ws?.readyState === 1) WV.ws.send(JSON.stringify(m)); }
+function wvConnect(room) {
+  WV.room = room;
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/wavelength/ws?room=${encodeURIComponent(room)}`);
+  WV.ws = ws;
+  ws.onopen = () => { WV.retry = 0; wvSend({ t: "join", id: wvId(), name: store.get(WV_NAME) }); clearInterval(WV.ping); WV.ping = setInterval(() => wvSend({ t: "ping" }), 25000); wvStatus(""); };
+  ws.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (m.t === "state") { WV.st = m; wvDraw(); }
+    else if (m.t === "dial" && WV.st && !WV.drag) { WV.st.dial = m.v; wvNeedle(m.v); }
+  };
+  ws.onclose = () => { clearInterval(WV.ping); if (WV.room !== room) return; wvStatus(t("Reconnecting…")); WV.timer = setTimeout(() => WV.room === room && wvConnect(room), Math.min(8000, 600 * 2 ** WV.retry++)); };
+}
+function wvStatus(msg) { const el = $("#wv-status"); if (el) { el.textContent = msg; el.hidden = !msg; } }
+// the dial: 0 (left idea) to 100 (right idea) on a half circle
+const WVC = { cx: 200, cy: 212, R: 186 };
+const wvPt = (v, r = WVC.R) => { const a = Math.PI * (1 - v / 100); return [WVC.cx + r * Math.cos(a), WVC.cy - r * Math.sin(a)]; };
+const wvWedge = (a, b, r = WVC.R) => { a = Math.max(0, Math.min(100, a)); b = Math.max(0, Math.min(100, b)); if (b <= a) return ""; const [x1, y1] = wvPt(a, r), [x2, y2] = wvPt(b, r); return `M${WVC.cx} ${WVC.cy}L${x1.toFixed(1)} ${y1.toFixed(1)}A${r} ${r} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}Z`; };
+function wvBands(tg) {
+  return [[17.5, 10.5, "b2"], [10.5, 3.5, "b3"]].map(([o, i, c]) => `<path class="${c}" d="${wvWedge(tg - o, tg - i)}"/><path class="${c}" d="${wvWedge(tg + i, tg + o)}"/>`).join("")
+    + `<path class="b4" d="${wvWedge(tg - 3.5, tg + 3.5)}"/>`
+    + [[tg - 14, "2"], [tg - 7, "3"], [tg, "4"], [tg + 7, "3"], [tg + 14, "2"]].filter(([v]) => v > 1 && v < 99).map(([v, n]) => { const [x, y] = wvPt(v, WVC.R - 22); return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" class="bn">${n}</text>`; }).join("");
+}
+function wvDialSvg(st, canTurn) {
+  const ticks = Array.from({ length: 21 }, (_, i) => { const [x1, y1] = wvPt(i * 5, WVC.R + 4), [x2, y2] = wvPt(i * 5, WVC.R + (i % 5 ? 10 : 16)); return `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}"/>`; }).join("");
+  const show = st.target != null, covered = !show && st.phase !== "lobby";
+  return `<svg class="wv-dial ${canTurn ? "turn" : ""}" viewBox="-12 -12 424 246" role="slider" aria-label="${esc(t("Dial"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(st.dial)}" tabindex="${canTurn ? 0 : -1}">
+    <path class="face" d="${wvWedge(0, 100)}"/>
+    <g class="bands">${show ? wvBands(st.target) : ""}</g>
+    ${covered ? `<path class="screen" d="${wvWedge(0, 100, WVC.R - 2)}"/><text x="200" y="120" class="screen-t">${esc(t(st.phase === "clue" ? "The psychic is looking…" : "Where does the hint point?"))}</text>` : ""}
+    <g class="ticks">${ticks}</g>
+    <g class="needle" style="transform:rotate(${(st.dial / 100 * 180 - 90).toFixed(2)}deg)"><path d="M200 212L196 52L200 30L204 52Z"/></g>
+    <circle cx="200" cy="212" r="17" class="hub"/>
+  </svg>`;
+}
+function wvNeedle(v) { const n = $(".wv-dial .needle"); if (n) n.style.transform = `rotate(${(v / 100 * 180 - 90).toFixed(2)}deg)`; $(".wv-dial")?.setAttribute("aria-valuenow", Math.round(v)); }
+function wvDraw() {
+  const box = $("#wv-room"), st = WV.st; if (!box || !st) return;
+  const me = st.you, psy = st.players.find(p => p.id === st.psychic), iAmPsy = st.psychic === me;
+  const online = st.players.filter(p => p.on), canTurn = st.phase === "guess" && !iAmPsy;
+  const card = st.card ? `<div class="wv-card"><span class="l">← ${esc(st.card[0])}</span><span class="r">${esc(st.card[1])} →</span></div>` : "";
+  let panel = "";
+  if (st.phase === "lobby") panel = `<p>${esc(t(online.length < 2 ? "Send the invite link to the squad. You need at least two players." : "Everyone here? Start when you're ready."))}</p><button class="btn wv-go" data-wv="start" type="button">${esc(t("Start the first round"))}</button>`;
+  else if (st.phase === "clue") panel = iAmPsy
+    ? `<p><b>${esc(t("You're the psychic."))}</b> ${esc(t("Only you can see the target. Give a hint that points to it, between the two ideas."))}</p>
+       <form class="wv-clue" data-wv-form><input name="clue" maxlength="80" placeholder="${esc(t("Your hint, e.g. Healing Rite"))}" autocomplete="off" required><button class="btn wv-go" type="submit">${esc(t("Give the hint"))}</button></form>
+       <button class="btn link" data-wv="reroll" type="button">${esc(t("Different card"))}</button>`
+    : `<p>${esc(t("{name} is the psychic and is thinking of a hint…", { name: psy?.name || "?" }))}</p>`;
+  else if (st.phase === "guess") panel = `<p class="wv-hint">${esc(t("Hint"))}: <b>“${esc(st.clue)}”</b> <small>${esc(t("from {name}", { name: psy?.name || "?" }))}</small></p>`
+    + (iAmPsy ? `<p>${esc(t("Hint given. Watch them argue about it."))}</p>` : `<p>${esc(t("Drag the dial to where the hint points. Anyone can turn it; lock it in when you agree."))}</p><button class="btn wv-go" data-wv="lock" type="button">${esc(t("Lock it in"))}</button>`);
+  else if (st.phase === "reveal") { const L2 = st.last || {}; panel = `<p class="wv-pts p${L2.pts}"><b>+${L2.pts ?? 0}</b> ${esc(L2.pts === 4 ? t("Bullseye!") : L2.pts === 3 ? t("So close.") : L2.pts === 2 ? t("In the zone.") : t("Missed it."))}</p>
+      <p>${esc(t("Hint was “{clue}” · off by {n}", { clue: st.clue, n: Math.round(Math.abs((L2.dial ?? 0) - (L2.target ?? 0))) }))}</p><button class="btn wv-go" data-wv="start" type="button">${esc(t("Next round"))}</button>`; }
+  box.innerHTML = `
+    <div class="wv-top"><div><span class="wv-code">${esc(t("Room"))} <b>${esc(WV.room)}</b></span><button class="btn" data-wv="copy" type="button">${esc(t("Copy invite link"))}</button></div>
+      <div class="wv-score"><span>${esc(t("Round {n}", { n: st.round || 0 }))}</span><b>${st.score}</b><small>${esc(t("team points"))}</small></div></div>
+    <p id="wv-status" class="wv-status" hidden></p>
+    <div class="wv-main">
+      <div class="wv-board">${wvDialSvg(st, canTurn)}${card}<div class="wv-panel">${panel}</div></div>
+      <aside class="wv-side">
+        <h3>${esc(t("Players"))}</h3>
+        <ul class="wv-players">${st.players.map(p => `<li class="${p.on ? "on" : "off"} ${p.id === st.psychic && st.phase !== "lobby" ? "psy" : ""}"><span class="dot"></span><b>${esc(p.name)}${p.id === me ? ` <i>${esc(t("you"))}</i>` : ""}</b>${p.id === st.psychic && st.phase !== "lobby" ? `<em>${esc(t("psychic"))}</em>` : ""}<span class="pp" title="${esc(t("Points scored as psychic"))}">${p.pts}</span></li>`).join("")}</ul>
+        <button class="btn link" data-wv="name" type="button">${esc(t("Change my name"))}</button>
+        ${st.log.length ? `<h3>${esc(t("Last rounds"))}</h3><ol class="wv-log">${st.log.slice().reverse().map(l => `<li><span class="lp p${l.pts}">+${l.pts}</span><span><b>“${esc(l.clue)}”</b> ${esc(t("by {name}", { name: l.psychic }))}<small>${esc(l.card[0])} ↔ ${esc(l.card[1])}</small></span></li>`).join("")}</ol>` : ""}
+        ${st.round ? `<button class="btn link" data-wv="reset" type="button">${esc(t("New game (scores to 0)"))}</button>` : ""}
+      </aside>
+    </div>`;
+  const dial = $(".wv-dial", box);
+  if (canTurn && dial) {
+    const at = e => { const r = dial.getBoundingClientRect(), sx = 424 / r.width, x = (e.clientX - r.left) * sx - 12, y = (e.clientY - r.top) * sx - 12; let a = Math.atan2(WVC.cy - y, x - WVC.cx); if (a < 0) a = x < WVC.cx ? Math.PI : 0; return Math.max(0, Math.min(100, 100 * (1 - a / Math.PI))); };
+    const set = v => { st.dial = v; wvNeedle(v); const now = Date.now(); clearTimeout(WV.pending); if (now - WV.sendAt > 45) { WV.sendAt = now; wvSend({ t: "dial", v }); } else WV.pending = setTimeout(() => { WV.sendAt = Date.now(); wvSend({ t: "dial", v: st.dial }); }, 50); };
+    dial.addEventListener("pointerdown", e => { WV.drag = true; dial.setPointerCapture(e.pointerId); set(at(e)); });
+    dial.addEventListener("pointermove", e => { if (WV.drag) set(at(e)); });
+    const end = () => { WV.drag = false; };
+    dial.addEventListener("pointerup", end); dial.addEventListener("pointercancel", end);
+    dial.addEventListener("keydown", e => { const d = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0; if (d) { e.preventDefault(); set(Math.max(0, Math.min(100, st.dial + d * (e.shiftKey ? 5 : 1)))); } });
+  }
+}
+function wvAskName(done) {
+  const box = $("#wv-room");
+  siteData().then(d => {
+    box.innerHTML = `<div class="wv-join"><h2>${esc(t("Who's playing?"))}</h2><div class="wv-names">${d.players.map(p => `<button type="button" class="hchip" data-nm="${esc(p.name)}">${img(thumb(p.photo, 60, 60), p.name)}<span>${esc(p.name)}</span></button>`).join("")}</div>
+      <form class="wv-clue"><input name="nm" maxlength="24" placeholder="${esc(t("Or type a name"))}" value="${esc(store.get(WV_NAME))}"><button class="btn wv-go" type="submit">${esc(t("Join"))}</button></form></div>`;
+    const go = nm => { nm = String(nm || "").trim(); if (!nm) return; store.set(WV_NAME, nm); done(); };
+    box.querySelectorAll("[data-nm]").forEach(b => b.addEventListener("click", () => go(b.dataset.nm)));
+    $("form", box).addEventListener("submit", e => { e.preventDefault(); go(new FormData(e.target).get("nm")); });
+  });
+}
+async function viewWavelength(soft, room) {
+  const intro = `<div class="head"><div><h1>${esc(t("Wavelength"))}</h1><p class="lede">${esc(t("One of you sees where the target is between two ideas and gives a hint. Everyone else turns the dial to where they think it points. The closer you land, the more points the team gets."))}</p></div></div>`;
+  room = String(room || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+  if (!room) {
+    wvClose();
+    view.innerHTML = intro + `<div class="wv-lobby">
+      <div class="wv-card-big"><h2>${esc(t("Start a room"))}</h2><p>${esc(t("Get a room code and a link to send to the squad on Discord."))}</p><button class="btn wv-go" type="button" id="wv-new">${esc(t("Start a room"))}</button></div>
+      <div class="wv-card-big"><h2>${esc(t("Join a room"))}</h2><form class="wv-clue" id="wv-join"><input name="code" maxlength="8" placeholder="${esc(t("Room code"))}" autocomplete="off" style="text-transform:uppercase"><button class="btn" type="submit">${esc(t("Join"))}</button></form></div>
+      <div class="wv-card-big how"><h2>${esc(t("How a round goes"))}</h2><ol><li>${esc(t("The psychic sees a card, like “Item you'd want in real life ↔ Item you'd never want”, and a hidden target on the dial."))}</li><li>${esc(t("They give one hint, like “Healing Rite”."))}</li><li>${esc(t("Everyone else drags the dial and locks it in. Bullseye is 4 points, then 3, then 2."))}</li><li>${esc(t("The psychic role moves to the next player each round."))}</li></ol></div></div>`;
+    $("#wv-new").addEventListener("click", () => navigate(`/wavelength/${wvCode()}`));
+    $("#wv-join").addEventListener("submit", e => { e.preventDefault(); const c = String(new FormData(e.target).get("code") || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); if (c) navigate(`/wavelength/${c}`); });
+    return;
+  }
+  if (WV.room === room && $("#wv-room")) { wvDraw(); return; }
+  wvClose();
+  view.innerHTML = intro + `<div id="wv-room" class="wv"><div class="note">${esc(t("Connecting to room {r}…", { r: room }))}</div></div>`;
+  const start = () => { $("#wv-room").innerHTML = `<div class="note">${esc(t("Connecting to room {r}…", { r: room }))}</div>`; wvConnect(room); };
+  $("#wv-room").addEventListener("click", e => {
+    const b = e.target.closest("[data-wv]"); if (!b) return;
+    const k = b.dataset.wv;
+    if (k === "copy") { navigator.clipboard?.writeText(`${location.origin}/wavelength/${WV.room}`).then(() => { b.textContent = t("Link copied"); setTimeout(() => b.textContent = t("Copy invite link"), 1500); }); }
+    else if (k === "name") { wvClose(); wvAskName(start); }
+    else if (k === "reset") { if (confirm(t("Start a new game? Scores go back to 0."))) wvSend({ t: "reset" }); }
+    else wvSend({ t: k });
+  });
+  $("#wv-room").addEventListener("submit", e => { if (!e.target.matches("[data-wv-form]")) return; e.preventDefault(); wvSend({ t: "clue", text: new FormData(e.target).get("clue") }); });
+  if (!store.get(WV_NAME)) wvAskName(start); else start();
+}
+
 async function viewTest() {
   const [d, m] = await Promise.all([siteData(), api("type=medal_case", 120000).catch(() => null)]);
   if (!benchWho) benchWho = d.players[0]?.name || "";
@@ -1477,6 +1763,7 @@ async function route(restoreY) {
   if (!soft && restoreY == null) window.scrollTo({ top: 0 });
   if (!soft) { delete view.dataset.file; }
   view.classList.toggle("news", top === "weekly");
+  if (top !== "wavelength" && WV.ws) wvClose();
   try {
     if (top === "p" && parts[1]) await viewPlayer(soft, parts[1], parts[2], parts[3]);
     else if (top === "games") await viewGames(soft);
@@ -1485,9 +1772,10 @@ async function route(restoreY) {
     else if (top === "weekly") await viewWeekly(soft, parts[1] === "current" ? "current" : "last");
     else if (top === "boards") await viewBoards(soft, parts[1]);
     else if (top === "memories") await viewMemories(soft);
+    else if (top === "wavelength") await viewWavelength(soft, parts[1]);
     else if (top === "test") await viewTest();
     else await viewHome(soft);
-    const titles = { games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", test: "Test bench" };
+    const titles = { games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", test: "Test bench" };
     document.title = `${top === "p" && parts[1] ? parts[1] + " · " : titles[top] ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
     if (restoreY != null && me === token) window.scrollTo({ top: restoreY });
   } catch (e) {
