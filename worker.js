@@ -215,6 +215,43 @@ const SQUAD_PHOTOS = {
   "1117534927": "https://raw.githubusercontent.com/teacup4k/deadlock-proxy/refs/heads/main/Mina_card.png"
 };
 
+const DEFAULT_SQUAD_PHOTOS = { ...SQUAD_PHOTOS };
+
+// Each player can pick their own picture on the site (any hero, normal / gloat / critical art).
+// Saved in KV as { account_id: { hero_id, art, url } } and laid over SQUAD_PHOTOS at the start of
+// every request, so the site, the boards and the bot's pictures all use it. Read once a minute.
+const ICONS_KEY = "site:icons:v1";
+async function applyIconOverrides(env) {
+  let o = memoryCache.get(ICONS_KEY);
+  if (!o || Date.now() - o.t > 60000) {
+    let map = o?.map || {};
+    try { const kv = env.DEADLOCK_KV || env.KV; const raw = kv && await kv.get(ICONS_KEY); map = raw ? JSON.parse(raw) : {}; } catch (e) {}
+    o = { t: Date.now(), map }; memoryCache.set(ICONS_KEY, o);
+  }
+  for (const id of Object.keys(DEFAULT_SQUAD_PHOTOS)) SQUAD_PHOTOS[id] = o.map[id]?.url || DEFAULT_SQUAD_PHOTOS[id];
+  return o.map;
+}
+async function setPlayerIcon(env, body) {
+  const id = Object.keys(SQUAD_MAP).find(k => SQUAD_MAP[k].toLowerCase() === String(body?.name || "").toLowerCase());
+  if (!id) return { status: 400, body: { error: "That name isn't in the squad." } };
+  const kv = env.DEADLOCK_KV || env.KV; if (!kv) return { status: 503, body: { error: "Storage isn't available." } };
+  let map = {}; try { map = JSON.parse(await kv.get(ICONS_KEY) || "{}"); } catch (e) {}
+  const day = new Date().toISOString().slice(0, 10);
+  map._n = map._day === day ? (map._n || 0) + 1 : 1; map._day = day;
+  if (map._n > 40) return { status: 429, body: { error: "Too many picture changes today. Try again tomorrow." } };
+  if (body.art === "reset") delete map[id];
+  else {
+    const h = OFFICIAL_HERO_ART?.[num(body.hero_id)], art = ["card", "gloat", "critical"].includes(body.art) ? body.art : "card";
+    const url = h?.[art];
+    if (!h || !url) return { status: 400, body: { error: "That hero picture isn't available." } };
+    map[id] = { hero_id: num(body.hero_id), art, url };
+  }
+  await kv.put(ICONS_KEY, JSON.stringify(map));
+  memoryCache.delete(ICONS_KEY); memoryCache.delete("site_data:memo");
+  await applyIconOverrides(env);
+  return { status: 200, body: { ok: true, photo: SQUAD_PHOTOS[id], icon: map[id] || null } };
+}
+
 // TODO: set this to a real fallback avatar you host (e.g. one of your GitHub raw
 // images). Left as null for now so a missing photo is an explicit absence rather
 // than a guaranteed-dead link.
@@ -8410,6 +8447,67 @@ async function buildHistoryPage(accountId, page, env, ctx, origin = PUBLIC_ORIGI
   return { account_id: accountId, player: SQUAD_MAP[accountId] || accountId, page: p, pages, total_games: all.length, per_page: HISTORY_PAGE_SIZE, games };
 }
 
+// ---- Player page data for the website ----
+// Every game a player has on record, compact, so the page can sort and filter all of them.
+// games: [match_id, start, hero_id, won, k, d, a, souls, duration_s, mode (1 ranked, 0 normal, 2 other, 3 street brawl), rating|null, rank_change|null, mvp (1 MVP, 2 key player)]
+async function buildHistoryAll(accountId, env, ctx) {
+  const [idx, histRes] = await Promise.all([updateBadgeIndex(env, ctx, -1), freshHistory(accountId, env, ctx).catch(() => ({}))]);
+  const rmap = await getRatingMap(env, idx);
+  const all = withFreshSquadGames(extractMatchList(histRes?.data), accountId, idx), mine = rmap.m?.[accountId] || {}, heroes = {};
+  const games = all.map(m => {
+    const brawl = isStreetBrawlMatch(m);
+    const rt = brawl ? null : decodeRating(mine[num(m.match_id)]) || (ratingFromIndex(idx, accountId, m.match_id) != null ? { rating: ratingFromIndex(idx, accountId, m.match_id) } : null);
+    const hid = num(m.hero_id); if (!heroes[hid]) heroes[hid] = [heroName(hid), heroArt(hid, "card")];
+    const mode = brawl ? 3 : m.from_badge_scan ? 0 : isRankedMatch(m) ? 1 : (m.match_mode === 1 || m.match_mode == null) ? 0 : 2;
+    return [String(m.match_id), m.start_time ? unixTime(m.start_time) : 0, hid, matchWon(m) ? 1 : 0, num(m.player_kills), num(m.player_deaths), num(m.player_assists),
+      m.net_worth != null ? num(m.net_worth) : null, num(m.match_duration_s), mode, rt ? Math.round(rt.rating * 10) / 10 : null,
+      Number.isFinite(m.ranked_delta) ? m.ranked_delta : null, rt?.mvp ? 1 : rt?.key ? 2 : 0];
+  });
+  return { player: SQUAD_MAP[accountId], account_id: accountId, heroes, games };
+}
+// The items a player finished with in each of up to 25 games, in the order they were bought.
+// One light call for all of them; a finished game never changes, so each is kept in memory.
+async function buildHistoryItems(accountId, ids, env, ctx) {
+  const out = {}, need = [];
+  for (const id of ids) { const c = memoryCache.get(`hitems:${accountId}:${id}`); if (c) out[id] = c; else need.push(id); }
+  if (need.length) {
+    const [{ map: itemAssetMap }, res] = await Promise.all([getItemAssetsMap(env, ctx),
+      siteTimeout(fetch(`${API_BASE}/matches/metadata?match_ids=${need.join(",")}&account_ids=${accountId}&only_filtered_players=true&include_player_items=true&include_info=false&limit=${need.length}`, { headers: API_HEADERS }), 9000, null)]);
+    const list = res && res.ok ? await res.json().catch(() => []) : [];
+    for (const m of Array.isArray(list) ? list : []) {
+      const mid = String(m.match_id ?? m.match_info?.match_id ?? "");
+      const pl = (m.players || m.match_info?.players || []).find(x => String(x.account_id) === String(accountId));
+      if (!mid || !pl) continue;
+      const items = buildPlayerItemBuild(pl.items || [], itemAssetMap).sort((a, b) => (a.bought_at_s ?? 1e9) - (b.bought_at_s ?? 1e9))
+        .map(it => ({ name: it.item_name, image: it.item_image_png || it.item_image || null, slot: it.item_slot, tier: it.item_tier ?? null, at: it.bought_at_formatted || null, s: it.bought_at_s ?? null, cost: it.item_cost ?? null }));
+      out[mid] = items; memoryCache.set(`hitems:${accountId}:${mid}`, items);
+    }
+  }
+  return { items: out };
+}
+// Every stat with its average: this player, the whole squad, and everyone at the player's rank,
+// plus per-hero numbers. Asked of deadlock-api's analytics once an hour per player.
+async function buildPlayerStats(accountId, env, ctx) {
+  const key = `pstats:${accountId}`, hit = memoryCache.get(key);
+  if (hit && Date.now() - hit.t < 3600000) return hit.body;
+  const rankLb = await siteTimeout(getCachedLeaderboard("rank", env, ctx), 4000, []);
+  const rk = (Array.isArray(rankLb) ? rankLb : []).find(r => String(r.account_id) === String(accountId)) || {};
+  const tier = num(rk.ranked_rank);
+  const get = async (q, ms = 12000) => { const r = await siteTimeout(fetch(`${API_BASE}/${q}`, { headers: API_HEADERS }), ms, null); return r && r.ok ? r.json().catch(() => null) : null; };
+  const squadKey = "pstats:squad", sq = memoryCache.get(squadKey);
+  const [me, squad, rank, heroes] = await Promise.all([
+    get(`analytics/player-stats/metrics?account_ids=${accountId}&game_mode=normal`),
+    sq && Date.now() - sq.t < 3600000 ? sq.v : get(`analytics/player-stats/metrics?account_ids=${squadIds.join(",")}&game_mode=normal`),
+    tier > 0 ? get(`analytics/player-stats/metrics?game_mode=normal&min_average_badge=${tier * 10 + 1}&max_average_badge=${tier * 10 + 6}&min_unix_timestamp=${Math.floor(Date.now() / 1000) - 30 * 86400}`) : null,
+    get(`players/hero-stats?account_ids=${accountId}&game_mode=normal`)
+  ]);
+  if (squad && !sq) memoryCache.set(squadKey, { t: Date.now(), v: squad });
+  const body = { player: SQUAD_MAP[accountId], rank_label: tier > 0 ? RANK_NAMES[tier] || null : null, metrics: { me, squad, rank },
+    heroes: (Array.isArray(heroes) ? heroes : []).map(h => ({ ...h, name: heroName(h.hero_id), image: heroArt(h.hero_id, "card") })) };
+  if (me) memoryCache.set(key, { t: Date.now(), body });
+  return body;
+}
+
 // History pages only change when a new game comes in, so the picture is kept for an hour (instead of
 // 10 minutes) unless a new game changes the link first; q=82 makes the file about a third smaller.
 const historyImageUrl = (origin, nick, page, stamp) => posterImageUrl(origin, `type=history_svg&player=${nick}&page=${page}`, stamp, { bucketMs: 3600000, q: 82 });
@@ -9325,6 +9423,28 @@ async function cloudflareUsage(env) {
     v = { configured: true, kv_today_utc: { writes_deletes_lists: writes, limit: KV_DAILY_WRITE_LIMIT, used_pct: Math.round(100 * writes / KV_DAILY_WRITE_LIMIT), reads: num(kvOps.read), by_type: kvOps },
       worker_last_24h: { by_status: byStatus, cpu_p99_ms: Math.round(maxP99 / 10) / 100 }, warnings, ok: !warnings.length };
   } catch (e) { v = { configured: true, error: String(e.message || e).slice(0, 300) }; }
+  // Wavelength rooms (Durable Objects: 100,000 requests a day free) and the memories bucket
+  // (R2: 1 million writes a month free). Asked separately so a change in either dataset can't
+  // break the KV numbers above.
+  try {
+    const q2 = `query($a: string!, $d: Date!, $m: Date!) { viewer { accounts(filter: { accountTag: $a }) {
+      dobj: durableObjectsInvocationsAdaptiveGroups(limit: 10, filter: { date_geq: $d, date_leq: $d }) { sum { requests } }
+      r2: r2OperationsAdaptiveGroups(limit: 50, filter: { date_geq: $m, date_leq: $d }) { sum { requests } dimensions { actionType } }
+    } } }`;
+    const res = await fetch("https://api.cloudflare.com/client/v4/graphql", { method: "POST",
+      headers: { "Authorization": `Bearer ${env.CF_API_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ query: q2, variables: { a: env.CF_ACCOUNT_ID, d: today, m: today.slice(0, 8) + "01" } }) });
+    const j = await res.json(), acc = j.data?.viewer?.accounts?.[0] || {};
+    if (j.errors?.length) throw new Error(j.errors.map(e => e.message).join("; "));
+    const doReq = (acc.dobj || []).reduce((t, g) => t + num(g.sum.requests), 0);
+    const READS = new Set(["GetObject", "HeadObject", "HeadBucket", "UsageSummary", "GetBucketEncryption", "GetBucketLocation", "GetBucketCors", "GetBucketLifecycleConfiguration"]);
+    let r2w = 0, r2r = 0; for (const g of acc.r2 || []) { if (READS.has(g.dimensions.actionType)) r2r += num(g.sum.requests); else r2w += num(g.sum.requests); }
+    v.wavelength_today_utc = { requests: doReq, limit: 100000, used_pct: Math.round(doReq / 1000) };
+    v.memories_this_month = { writes: r2w, write_limit: 1000000, reads: r2r, read_limit: 10000000 };
+    if (doReq >= 80000) (v.warnings ||= []).push(`Wavelength used ${doReq} of 100,000 free requests today.`);
+    if (r2w >= 800000) (v.warnings ||= []).push(`Memories used ${r2w} of 1,000,000 free writes this month.`);
+    if (v.warnings?.length) v.ok = false;
+  } catch (e) { v.extra_error = String(e.message || e).slice(0, 200); }
   USAGE_MEMO = { t: Date.now(), v };
   return v;
 }
@@ -9514,7 +9634,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "34";
+const SITE_BUILD = "35";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9530,6 +9650,7 @@ const SITE_BUILD = "34";
 // against, with nosniff and a locked-down CSP, so an upload can never run as a page on this site.
 // =====================================================================================
 const MEM_INDEX = "index.json";
+const MEM_REACTIONS = ["🔥", "😂", "💀", "👑", "😮", "🗑️"];
 const MEM_MAX_BYTES = 95 * 1024 * 1024;           // Cloudflare's free plan stops request bodies at 100 MB
 const MEM_POSTER_MAX = 3 * 1024 * 1024;
 const MEM_PER_DAY = 40;
@@ -9635,7 +9756,7 @@ async function handleMemories(mode, request, url, env) {
       if (!put) return memJson({ error: "The file didn't save. Try again." }, 500);
       const when = Number(meta.when) > 1.5e9 && Number(meta.when) < Date.now() / 1000 + 86400 ? Math.floor(Number(meta.when)) : Math.floor(Date.now() / 1000);
       const post = { id, key, kind: kind[0], type, size: put.size, title: memClean(meta.title, 90), by: Object.values(SQUAD_MAP).find(x => x.toLowerCase() === memClean(meta.by, 24).toLowerCase()) || "", with: people.map(x => Object.values(SQUAD_MAP).find(y => y.toLowerCase() === x.toLowerCase()) || x),
-        when, at: Math.floor(Date.now() / 1000), poster: false, w: Number(meta.w) | 0 || null, h: Number(meta.h) | 0 || null, secs: Math.round(Number(meta.secs) || 0) || null };
+        when, at: Math.floor(Date.now() / 1000), poster: false, match_id: /^\d{5,12}$/.test(String(meta.match_id || "")) ? String(meta.match_id) : undefined, w: Number(meta.w) | 0 || null, h: Number(meta.h) | 0 || null, secs: Math.round(Number(meta.secs) || 0) || null };
       await memUpdateIndex(bucket, idx => { idx.posts.push(post); });
       return memJson({ ok: true, post });
     }
@@ -9662,6 +9783,29 @@ async function handleMemories(mode, request, url, env) {
       await bucket.delete([post.key, `m/${id}/poster.jpg`]);
       await memUpdateIndex(bucket, x => { const before = x.posts.length; x.posts = x.posts.filter(p => p.id !== id); if (x.posts.length === before) return false; });
       return memJson({ ok: true, deleted: id });
+    }
+    // reactions: anyone in the squad can toggle one of a few emoji on a post (no password, it's just a reaction)
+    if (mode === "memory_react") {
+      const id = String(url.searchParams.get("id") || ""), body = await request.json().catch(() => ({}));
+      const by = Object.values(SQUAD_MAP).find(x => x.toLowerCase() === String(body.by || "").toLowerCase());
+      const emoji = MEM_REACTIONS.includes(body.emoji) ? body.emoji : null;
+      if (!by || !emoji) return memJson({ error: "Pick who you are on the site first." }, 400);
+      const idx = await memUpdateIndex(bucket, x => {
+        const p = x.posts.find(q => q.id === id); if (!p) return false;
+        const r = p.reactions || (p.reactions = {}), list = r[emoji] || [];
+        r[emoji] = list.includes(by) ? list.filter(n => n !== by) : [...list, by];
+        if (!r[emoji].length) delete r[emoji];
+      });
+      const post = idx.posts.find(q => q.id === id);
+      return post ? memJson({ ok: true, reactions: post.reactions || {} }) : memJson({ error: "No such memory." }, 404);
+    }
+    // link a post to one of the squad's games (anyone with the upload password, or the admin)
+    if (mode === "memory_link") {
+      if (!memPoster(request, env)) return memJson({ error: "That upload password isn't right." }, 403);
+      const id = String(url.searchParams.get("id") || ""), body = await request.json().catch(() => ({}));
+      const mid = /^\d{5,12}$/.test(String(body.match_id || "")) ? String(body.match_id) : null;
+      const idx = await memUpdateIndex(bucket, x => { const p = x.posts.find(q => q.id === id); if (!p) return false; if (mid) p.match_id = mid; else delete p.match_id; });
+      return memJson({ ok: true, post: idx.posts.find(q => q.id === id) || null });
     }
     return memJson({ error: "Unknown memories request." }, 400);
   } catch (e) {
@@ -9930,6 +10074,15 @@ async function handleSite(mode, url, env, ctx, headers) {
       return json(body, 200, 600);
     }
     if (mode === "wave_ref") return json(await buildWaveReference(env, ctx), 200, 21600);
+    if (mode === "history_all" || mode === "history_items" || mode === "player_stats") {
+      const who = String(url.searchParams.get("player") || "").toLowerCase();
+      const id = Object.keys(SQUAD_MAP).find(k => SQUAD_MAP[k].toLowerCase() === who);
+      if (!id) return json({ error: "That name isn't in the squad." }, 404, 0);
+      if (mode === "history_all") return json(await buildHistoryAll(id, env, ctx), 200, 60);
+      if (mode === "player_stats") return json(await buildPlayerStats(id, env, ctx), 200, 1800);
+      const ids = String(url.searchParams.get("ids") || "").split(",").filter(x => /^\d{5,12}$/.test(x)).slice(0, 25);
+      return json(await buildHistoryItems(id, ids, env, ctx), 200, 3600);
+    }
     if (mode === "medal_case") {
       const idx = await updateBadgeIndex(env, ctx, -1);
       if (!idx?.cursor) return json({ error: "The badge record isn't built yet." }, 503, 0);
@@ -10078,6 +10231,7 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
     useApiKey(env);
     await ensureOfficialHeroArt(env, ctx);
+    await applyIconOverrides(env);
 
     const url = new URL(request.url);
     // Wavelength rooms: the game page's live connection goes straight to that room's Durable Object
@@ -10156,6 +10310,12 @@ export default {
     if (mode === "health") {
       return await handleHealthRequest(env, RESPONSE_HEADERS);
     }
+    // a squad member picks their picture for the site (and the bot's images)
+    if (mode === "set_icon") {
+      if (request.method !== "POST") return new Response(JSON.stringify({ error: "Use POST." }), { status: 405, headers: RESPONSE_HEADERS });
+      const r = await setPlayerIcon(env, await request.json().catch(() => ({})));
+      return new Response(JSON.stringify(r.body), { status: r.status, headers: { ...RESPONSE_HEADERS, "Cache-Control": "no-store" } });
+    }
     // Memories gallery (clips and pictures in the R2 bucket bound as MEMORIES)
     if (mode.startsWith("memor")) {
       return await handleMemories(mode, request, url, env);
@@ -10200,7 +10360,7 @@ export default {
     if (mode === "weekly_report") {
       return await handleWeeklyReport(url, env, ctx, RESPONSE_HEADERS);
     }
-    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live" || mode === "wave_ref") {
+    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live" || mode === "wave_ref" || mode === "history_all" || mode === "history_items" || mode === "player_stats") {
       return await handleSite(mode, url, env, ctx, RESPONSE_HEADERS);
     }
     if (mode === "upstream") {
@@ -11058,7 +11218,7 @@ export default {
 // Every hero you can pick and every item you can buy, for Wavelength players looking for a hint.
 async function buildWaveReference(env, ctx) {
   const art = await ensureOfficialHeroArt(env, ctx) || {};
-  const heroes = Object.entries(art).filter(([, h]) => h.live && h.name).map(([id, h]) => ({ name: h.name, image: h.small || h.card, card: h.card, type: h.type }))
+  const heroes = Object.entries(art).filter(([, h]) => h.live && h.name).map(([id, h]) => ({ id: num(id), name: h.name, image: h.small || h.card, card: h.card, gloat: h.gloat || null, critical: h.critical || null, type: h.type }))
     .sort((a, b) => a.name.localeCompare(b.name));
   let items = [];
   try {
