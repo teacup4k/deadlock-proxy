@@ -9634,7 +9634,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "35";
+const SITE_BUILD = "36";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9650,7 +9650,6 @@ const SITE_BUILD = "35";
 // against, with nosniff and a locked-down CSP, so an upload can never run as a page on this site.
 // =====================================================================================
 const MEM_INDEX = "index.json";
-const MEM_REACTIONS = ["🔥", "😂", "💀", "👑", "😮", "🗑️"];
 const MEM_MAX_BYTES = 95 * 1024 * 1024;           // Cloudflare's free plan stops request bodies at 100 MB
 const MEM_POSTER_MAX = 3 * 1024 * 1024;
 const MEM_PER_DAY = 40;
@@ -9783,21 +9782,6 @@ async function handleMemories(mode, request, url, env) {
       await bucket.delete([post.key, `m/${id}/poster.jpg`]);
       await memUpdateIndex(bucket, x => { const before = x.posts.length; x.posts = x.posts.filter(p => p.id !== id); if (x.posts.length === before) return false; });
       return memJson({ ok: true, deleted: id });
-    }
-    // reactions: anyone in the squad can toggle one of a few emoji on a post (no password, it's just a reaction)
-    if (mode === "memory_react") {
-      const id = String(url.searchParams.get("id") || ""), body = await request.json().catch(() => ({}));
-      const by = Object.values(SQUAD_MAP).find(x => x.toLowerCase() === String(body.by || "").toLowerCase());
-      const emoji = MEM_REACTIONS.includes(body.emoji) ? body.emoji : null;
-      if (!by || !emoji) return memJson({ error: "Pick who you are on the site first." }, 400);
-      const idx = await memUpdateIndex(bucket, x => {
-        const p = x.posts.find(q => q.id === id); if (!p) return false;
-        const r = p.reactions || (p.reactions = {}), list = r[emoji] || [];
-        r[emoji] = list.includes(by) ? list.filter(n => n !== by) : [...list, by];
-        if (!r[emoji].length) delete r[emoji];
-      });
-      const post = idx.posts.find(q => q.id === id);
-      return post ? memJson({ ok: true, reactions: post.reactions || {} }) : memJson({ error: "No such memory." }, 404);
     }
     // link a post to one of the squad's games (anyone with the upload password, or the admin)
     if (mode === "memory_link") {

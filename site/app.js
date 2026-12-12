@@ -646,7 +646,6 @@ async function viewMatch(soft, id, who) {
     if (!box || !list.length) return;
     box.innerHTML = `<h2 class="mx-h2">${esc(t(list.length === 1 ? "A memory from this game" : "Memories from this game"))}</h2><div class="mem-grid mx-memgrid">${list.map(memCard).join("")}</div>`;
     box.querySelectorAll("[data-mem]").forEach(b => b.addEventListener("click", () => memOpen(list.find(x => x.id === b.dataset.mem), null, list)));
-    box.querySelectorAll(".mem-react").forEach(r => r.addEventListener("click", e => { const b = e.target.closest("[data-react]"); if (b) memReact(b, list); }));
   }).catch(() => {});
   const board = $("#mx-board");
   const toggle = tr => {
@@ -1670,7 +1669,6 @@ function memCard(p, i) {
       <span class="mem-meta">${faces.length ? `<span class="mem-faces">${faces.map(nm => img(thumb(photoOf(nm), 56, 56), nm)).join("")}</span>` : ""}<span>${esc(faces.join(", "))}${faces.length ? " · " : ""}${esc(day(p.when || p.at))}</span></span>
       ${p.by ? `<span class="mem-by">${esc(t("Posted by {name}", { name: p.by }))}</span>` : ""}
       ${p.match_id ? `<a class="mem-game" href="${matchHref(p.match_id)}">${esc(t("Open the game"))}</a>` : ""}
-      ${memReacts(p)}
     </div>
     ${memState.admin ? `<button class="mem-del" type="button" data-del="${esc(p.id)}">${esc(t("Delete"))}</button>` : ""}
   </article>`;
@@ -1681,25 +1679,6 @@ function memGameOptions(d, cur) {
   const label = g => `${day(g.start)} · ${t(g.result === "win" ? "Win" : g.result === "loss" ? "Loss" : "Split")} · ${g.rows.map(r => `${r.name} ${r.hero}`).join(", ")}`;
   return `<option value="">${esc(t("Not from a game"))}</option>` + games.map(g => `<option value="${esc(g.match_id)}" ${g.match_id === cur ? "selected" : ""}>${esc(label(g))}</option>`).join("")
     + (cur && !games.some(g => g.match_id === cur) ? `<option value="${esc(cur)}" selected>${esc(t("Game {id}", { id: cur }))}</option>` : "");
-}
-// reactions under a post: a few emoji, click to add or take back yours
-const MEM_REACT = ["🔥", "😂", "💀", "👑", "😮", "🗑️"];
-function memReacts(p) {
-  const r = p.reactions || {}, mine = me();
-  return `<div class="mem-react" data-post="${esc(p.id)}">${MEM_REACT.map(e => { const who = r[e] || []; return `<button type="button" data-react="${e}" aria-pressed="${who.includes(mine)}" title="${esc(who.join(", ") || t("React"))}" class="${who.length ? "has" : ""}"><span>${e}</span>${who.length ? `<b>${who.length}</b>` : ""}</button>`; }).join("")}</div>`;
-}
-async function memReact(btn, posts, redraw) {
-  const box = btn.closest("[data-post]"), id = box.dataset.post;
-  if (!me()) { const r = await askWho(); if (!r) return; }
-  btn.disabled = true;
-  try {
-    const res = await fetch(`/?type=memory_react&id=${encodeURIComponent(id)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ by: me(), emoji: btn.dataset.react }) });
-    const j = await res.json(); if (!res.ok) throw new Error(j.error || "failed");
-    const post = posts.find(q => q.id === id); if (post) post.reactions = j.reactions;
-    memo.delete("type=memories");
-    box.outerHTML = memReacts(post || { id, reactions: j.reactions });
-    redraw?.();
-  } catch (e) { btn.disabled = false; btn.title = e.message; }
 }
 function memForm(d, m) {
   const by = me() || store.get(MEM_BY), key = store.get(MEM_KEY) || store.get(MEM_ADMIN);
@@ -1741,7 +1720,6 @@ async function viewMemories(soft) {
   const wire = () => {
     $("#mem-add")?.addEventListener("click", () => { memState.open = !memState.open; draw(); if (memState.open) $("#mem-form")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); });
     view.querySelectorAll("[data-mem]").forEach(b => b.addEventListener("click", () => memOpen(m.posts.find(p => p.id === b.dataset.mem), refresh, m.posts)));
-    view.querySelectorAll(".mem-react").forEach(box => box.addEventListener("click", e => { const b = e.target.closest("[data-react]"); if (b) memReact(b, m.posts); }));
     view.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", async () => {
       if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = t("Sure? Delete for good"); b.classList.add("sure"); setTimeout(() => { if (b.isConnected) { b.dataset.sure = ""; b.textContent = t("Delete"); b.classList.remove("sure"); } }, 4000); return; }
       b.disabled = true; b.textContent = t("Deleting…");
@@ -1814,10 +1792,9 @@ function memOpen(p, after, posts = [p]) {
     <div class="lb-bar"><span><b>${esc(p.title || "")}</b> <span class="muted">${esc([(p.with || []).join(", "), day(p.when || p.at), p.by ? t("Posted by {name}", { name: p.by }) : ""].filter(Boolean).join(" · "))}</span></span>
       <span class="row"><a href="${esc(src)}" download target="_blank" rel="noopener">${esc(t("Download"))}</a>
       ${memState.admin ? `<button class="lb-close" type="button" data-lbdel>${esc(t("Delete"))}</button>` : ""}<button class="lb-close" type="button" data-lbclose>${esc(t("Close"))}</button></span></div>
-    <div class="lb-extra">${memReacts(p)}${p.match_id ? `<a class="lb-game" href="${matchHref(p.match_id)}">${esc(t("Open the game"))}</a>` : ""}
+    <div class="lb-extra">${p.match_id ? `<a class="lb-game" href="${matchHref(p.match_id)}">${esc(t("Open the game"))}</a>` : ""}
       ${(store.get(MEM_KEY) || store.get(MEM_ADMIN)) && site ? `<label class="lb-link"><span>${esc(t("From which game?"))}</span><select data-lblink>${memGameOptions(site, p.match_id || "")}</select></label>` : ""}</div>`;
   dlg.querySelector("[data-lbclose]").addEventListener("click", () => dlg.close());
-  dlg.querySelector(".lb-extra").addEventListener("click", e => { const b = e.target.closest("[data-react]"); if (b) memReact(b, posts); });
   dlg.querySelector("[data-lblink]")?.addEventListener("change", async e => {
     const sel = e.target; sel.disabled = true;
     try {

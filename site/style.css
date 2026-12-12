@@ -1711,16 +1711,8 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
 .acct-save{margin-top:14px;gap:12px;align-items:center;flex-wrap:wrap}
 .acct-msg{font:600 14px var(--cond);color:var(--loss)}
 /* memories: reactions and game links */
-.mem-react{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
-.mem-react button{display:inline-flex;align-items:center;gap:3px;border:1px solid var(--line);background:#FFFDF7;border-radius:999px;padding:2px 7px;font:600 13px var(--cond);color:var(--ink-2);cursor:pointer;opacity:.55}
-.mem-react button.has{opacity:1}
-.mem-react button[aria-pressed="true"]{background:var(--ink-2);color:var(--paper-hi);border-color:var(--ink-2);opacity:1}
-.mem-react button span{font-size:14px;line-height:1}
-.mem-react button:hover{opacity:1}
 .mem-game{font:600 13.5px var(--cond);color:var(--gold-dk)}
 .lb-extra{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:8px 14px 12px;color:var(--paper)}
-.lb-extra .mem-react button{background:rgba(255,255,255,.08);color:var(--paper-hi);border-color:rgba(255,255,255,.2)}
-.lb-extra .mem-react button[aria-pressed="true"]{background:var(--gold);color:#1C140D}
 .lb-game{color:var(--brass-lt);font:600 15px var(--cond)}
 .lb-link{display:flex;align-items:center;gap:8px;font:500 14px var(--cond);margin-inline-start:auto}
 .lb-link select{max-width:320px;font:500 14px var(--cond);padding:4px 6px;border-radius:6px}
@@ -1739,4 +1731,3 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
 .ok-line{font:600 16px var(--cond);color:var(--win);margin:0 0 10px}
 .note.bad{border-color:var(--loss);color:var(--loss)}
 .mx-memgrid .mem-game{display:none}
-.mem-react button b{color:inherit;font-weight:700}
