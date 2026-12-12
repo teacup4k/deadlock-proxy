@@ -170,6 +170,7 @@ async function viewHome(soft) {
   const roster = d.players.map((p, i) => `<a class="op ${i === 0 && p.rank?.name ? "first" : ""}" href="/p/${slug(p.name)}">
       <div class="frame"><div class="frame-in">${img(thumb(p.photo, 480, 640), p.name)}<span class="place">${p.rank?.name ? i + 1 : ""}</span>${rankBadge(p)}</div></div>
       <div class="plaque"><div class="op-name">${esc(p.name)}</div><div class="op-rank">${rankLine(p)}</div></div>
+      ${p.week?.games ? `<div class="op-week" ${tip(esc(t("This week: {w} wins, {l} losses, average rating {r}%", { w: p.week.wins, l: p.week.games - p.week.wins, r: Number(p.week.avg_rating).toFixed(1) })))}><span class="wl">${p.week.wins}<i>–</i>${p.week.games - p.week.wins}</span><span class="bar"><i style="width:${Math.round(100 * p.week.wins / p.week.games)}%"></i></span>${p.week.rank_points ? `<b class="${p.week.rank_points > 0 ? "up" : "down"}">${p.week.rank_points > 0 ? "▲" : "▼"}${Math.abs(p.week.rank_points)}</b>` : ""}</div>` : `<div class="op-week quiet">${esc(t("No games this week"))}</div>`}
       <div class="op-last">${p.last_game ? `${img(thumb(p.last_game.hero_image, 56, 56), p.last_game.hero)}<span><span class="res ${p.last_game.won ? "win" : "loss"}" style="min-width:0;padding:3px 6px;font-size:12px">${esc(t(p.last_game.won ? "W" : "L"))}</span> ${esc(p.last_game.hero)} · ${esc(ago(p.last_game.start))}</span>` : `<span>${esc(t("No recent squad game"))}</span>`}</div>
     </a>`).join("");
   const w = d.week, s = w?.summary, potw = w?.potw ? player(w.potw.nickname) : null;
@@ -462,7 +463,7 @@ function sbHead(m, lobby) {
     return `<th class="${cls} ${on ? "on" : ""}" data-sort="${key}" ${full ? `title="${esc(t(full))}"` : ""} aria-sort="${on ? (sbSort.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button">${esc(t(label))}${more}${on ? `<i class="${sbSort.dir > 0 ? "up" : "dn"}"></i>` : ""}</button></th>`;
   };
   return `<thead><tr><th class="c-pl">${lobby ? `<span class="lgr-key">${[0, 1].map(x => `<span><i style="background:${TEAM_COLOR[x]}"></i>${esc(m.teams[x].name)}</span>`).join("")}</span>` : esc(t("Player"))}</th>${th("place", "#", "c-place", "Place in the lobby")}${th("rating", "Rating", "c-rating")}
-    ${SB_STATS.map(c => th(c.key, c.label, `num c-${c.key}`, c.full)).join("")}${th("build", "Items", "c-build", "First bought on the left. Click to sort by what the build cost.", `<span>, first bought on the left</span>`)}<th class="c-ab">${esc(t("Ability order"))}</th><th class="chev"></th></tr></thead>`;
+    ${SB_STATS.map(c => th(c.key, c.label, `num c-${c.key}`, c.full)).join("")}${th("build", "Items", "c-build", "In the order they were bought. Click to sort by what the build cost.")}<th class="c-ab">${esc(t("Ability order"))}</th><th class="chev"></th></tr></thead>`;
 }
 function sbSorted(rows) {
   const { key, dir } = sbSort;
@@ -592,7 +593,7 @@ function mxCompare(m) {
   const rows = m.players.slice().sort((a, b) => mxVal(b, mxMetric) - mxVal(a, mxMetric));
   const max = Math.max(1, ...rows.map(p => mxVal(p, mxMetric)));
   return `<div class="filters mx-metrics" role="group" aria-label="${esc(t("Compare by"))}">${MX_METRICS.map(([key, l]) => `<button type="button" data-metric="${key}" aria-pressed="${key === mxMetric}">${esc(t(l))}</button>`).join("")}</div>
-    <div class="mx-bars">${rows.map((p, i) => { const v = mxVal(p, mxMetric); return `<div class="mx-bar ${p.squad ? "sq" : ""}" style="--team:${TEAM_COLOR[p.team]}">
+    <div class="mx-bars" style="--rows:${Math.ceil(rows.length / 2)}">${rows.map((p, i) => { const v = mxVal(p, mxMetric); return `<div class="mx-bar ${p.squad ? "sq" : ""}" style="--team:${TEAM_COLOR[p.team]}">
       <span class="n">${i + 1}</span>
       <span class="face">${img(thumb(p.hero_image, 104, 104), p.hero)}</span>
       <span class="who"><b>${esc(pname(p))}</b><small>${esc(p.hero)}</small></span>
@@ -687,7 +688,7 @@ async function viewMatch(soft, id, who) {
 }
 
 // ---------- player file ----------
-const PTABS = [["history", "Match history"], ["heroes", "Heroes"], ["stats", "Every stat"], ["album", "Stamp album"], ["week", "Their week"], ["pictures", "Pictures"]];
+const PTABS = [["history", "Match history"], ["rank", "Rank"], ["heroes", "Heroes"], ["stats", "Every stat"], ["album", "Stamp album"], ["week", "Their week"], ["pictures", "Pictures"]];
 async function viewPlayer(soft, name, tab = "history", arg) {
   const d = await siteData();
   // /p/elyas?rank=Phantom%203 previews a rank in the real profile (from the test bench)
@@ -740,6 +741,7 @@ async function fillTab(box, p, tab, arg) {
   try {
     if (tab === "history") await tabHistory(box, p, Math.max(1, parseInt(arg, 10) || 1));
     else if (tab === "heroes") await tabHeroes(box, p);
+    else if (tab === "rank") await tabRank(box, p);
     else if (tab === "stats") await tabStats(box, p);
     else if (tab === "album") await tabAlbum(box, p);
     else if (tab === "week") await tabWeek(box, p, arg === "last" ? "last" : "current");
@@ -787,7 +789,7 @@ async function tabHistory(box, p, page) {
     box.innerHTML = `<div class="hx-bar">${seg("mode", [["all", "All"], ["ranked", "Ranked"], ["unranked", "Unranked"], ["brawl", "Street Brawl"]])}${seg("result", [["all", "All"], ["win", "Wins"], ["loss", "Losses"]])}
         <select data-hs="hero" aria-label="${esc(t("Hero"))}"><option value="0">${esc(t("Every hero"))}</option>${Object.keys(heroCounts).sort((a, b) => heroCounts[b] - heroCounts[a]).map(id => `<option value="${id}" ${HS.hero === Number(id) ? "selected" : ""}>${esc(h.heroes[id]?.[0] || id)} (${heroCounts[id]})</option>`).join("")}</select></div>
       ${hxSummary(list)}
-      ${rows.length ? `<div class="lgr-sheet hx-sheet"><div class="lgr-scroll"><table class="lgr hx m-flex"><thead><tr>${HX_COLS.map(th).join("")}<th class="h-items">${esc(t("Items, first bought on the left"))}</th></tr></thead><tbody>
+      ${rows.length ? `<div class="lgr-sheet hx-sheet"><div class="lgr-scroll"><table class="lgr hx m-flex"><thead><tr>${HX_COLS.map(th).join("")}<th class="h-items">${esc(t("Items"))}</th></tr></thead><tbody>
         ${rows.map(r => { const hero = h.heroes[r.hero] || []; const brawl = r.mode === 3, href = brawl ? "" : matchHref(r.id, p.name);
           return `<tr class="lgr-r ${r.won ? "won" : "lost"} ${brawl ? "" : "click"}" ${href ? `data-href="${href}"` : ""} style="--team:${r.won ? "var(--win)" : "var(--loss)"}">
           <td class="h-date"><span class="res ${r.won ? "win" : "loss"}">${esc(t(r.won ? "Win" : "Loss"))}</span><small>${esc(r.start ? ago(r.start) : "")}</small></td>
@@ -870,6 +872,96 @@ function statFmt(v, kind) {
   if (kind?.includes("pct")) return `${(v > 1 ? v : v * 100).toFixed(1)}%`;
   return Math.abs(v) >= 10000 ? `${(v / 1000).toFixed(1)}k` : Math.abs(v) >= 100 ? Math.round(v).toLocaleString("en-US") : v.toFixed(Math.abs(v) < 10 ? 2 : 1);
 }
+// ---- Rank: the season's climb rebuilt from every ranked game, the next division, and what moves the needle ----
+// Points are season-long: 1000 a division, 2000 for the last step into the next rank (7000 a rank).
+const RP_SUB = 1000, RP_RANK = 7000;
+const rpStart = tier => (tier - 1) * RP_RANK;
+function rpPlace(pts) {
+  if (pts == null || pts < 0) return null;
+  const tier = Math.min(11, Math.floor(pts / RP_RANK) + 1), sub = Math.min(6, Math.floor((pts - rpStart(tier)) / RP_SUB) + 1);
+  const subStart = rpStart(tier) + (sub - 1) * RP_SUB, nextAt = sub < 6 ? subStart + RP_SUB : rpStart(tier + 1);
+  return { tier, sub, name: `${RANK_TIERS[tier]} ${sub}`, into: pts - subStart, span: nextAt - subStart, need: nextAt - pts, nextAt, next: sub < 6 ? `${RANK_TIERS[tier]} ${sub + 1}` : `${RANK_TIERS[Math.min(11, tier + 1)]} 1` };
+}
+const RK = { span: 50 };
+async function tabRank(box, p) {
+  const h = await playerHistory(p);
+  const now = p.rank?.points;
+  if (now == null || !p.rank?.subrank) { box.innerHTML = `<div class="note">${esc(t("{name} has no ranked points yet this season. Play a ranked game and the climb shows up here.", { name: p.name }))}</div>`; return; }
+  // walk back from today's total through every ranked game with a known point change
+  const ranked = h.rows.filter(r => r.mode === 1).sort((a, b) => b.start - a.start), climb = [];
+  let cur = now;
+  for (const r of ranked) { if (r.rp == null) break; const before = cur - r.rp; if (before < 0) break; climb.push({ ...r, after: cur, before }); cur = before; }
+  climb.reverse();
+  const place = rpPlace(now), eternus = p.rank.name?.startsWith("Eternus");
+  const wins = climb.filter(g => g.won), losses = climb.filter(g => !g.won);
+  const avg = a => a.length ? Math.round(a.reduce((s, g) => s + g.rp, 0) / a.length) : null;
+  const perWin = avg(wins), perLoss = avg(losses);
+  const peak = climb.reduce((m, g) => Math.max(m, g.after), now), low = climb.reduce((m, g) => Math.min(m, g.before), now);
+  let streak = 0; for (let i = climb.length - 1; i >= 0 && climb[i].won === climb[climb.length - 1]?.won; i--) streak++;
+  const winsNeeded = perWin > 0 && place ? Math.max(1, Math.ceil(place.need / perWin)) : null;
+  // days: best climb and worst slide
+  const byDay = {}; climb.forEach(g => { const d = new Date(g.start * 1000).toDateString(); (byDay[d] ||= { d, net: 0, n: 0, t: g.start }).net += g.rp; byDay[d].n++; });
+  const days = Object.values(byDay), bestDay = days.reduce((a, b) => b.net > (a?.net ?? -1e9) ? b : a, null), worstDay = days.reduce((a, b) => b.net < (a?.net ?? 1e9) ? b : a, null);
+  // heroes that climb and heroes that sink
+  const hero = {}; climb.forEach(g => { const x = hero[g.hero] ||= { id: g.hero, net: 0, n: 0, w: 0 }; x.net += g.rp; x.n++; x.w += g.won ? 1 : 0; });
+  const heroes = Object.values(hero).filter(x => x.n >= 2).sort((a, b) => b.net - a.net);
+  // the luck of the draw: played well and lost, or won while struggling
+  const unlucky = losses.filter(g => g.rating != null && g.rating >= 60).length, carried = wins.filter(g => g.rating != null && g.rating < 40).length;
+  const heroArt = id => h.heroes[id] || [];
+  box.innerHTML = `<div class="rk">
+    <div class="rk-top">
+      <div class="rk-now" style="--rc:${RANK_COLOR[place?.tier || 0]}">${rankImgFor(RANK_TIERS[place?.tier]) ? `<img src="${esc(rankImgFor(RANK_TIERS[place.tier]))}" alt="">` : ""}
+        <div><small>${esc(t("Now"))}</small><b>${esc(p.rank.name)}</b><span>${esc(t("{n} points", { n: n(now) }))}</span></div></div>
+      ${eternus || !place ? `<div class="rk-next"><small>${esc(t("Next"))}</small><b>${esc(t("Eternus is ranked by percentile"))}</b><span>${esc(t("Valve recalculates it daily, so there's no fixed target."))}</span></div>`
+        : `<div class="rk-next"><small>${esc(t("Next: {r}", { r: place.next }))}</small><b>${esc(t("{n} points to go", { n: n(place.need) }))}</b>
+          <div class="rk-meter"><i style="width:${(100 * place.into / place.span).toFixed(1)}%"></i></div>
+          <span>${esc(winsNeeded ? t(winsNeeded === 1 ? "About 1 win at your usual +{w} a win" : "About {n} wins at your usual +{w} a win", { n: winsNeeded, w: perWin }) : t("Win a ranked game to start the count."))}</span></div>`}
+      <div class="rk-facts">
+        <div><small>${esc(t("Ranked record"))}</small><b>${wins.length}–${losses.length}</b><span>${climb.length ? `${Math.round(100 * wins.length / climb.length)}%` : "—"}</span></div>
+        <div><small>${esc(t("Per win"))}</small><b class="up">${perWin != null ? signed(perWin) : "—"}</b><span>${esc(t("per loss {n}", { n: perLoss != null ? signed(perLoss) : "—" }))}</span></div>
+        <div><small>${esc(t("Peak"))}</small><b>${esc(rpPlace(peak)?.name || "—")}</b><span>${esc(t("{n} pts", { n: n(peak) }))}</span></div>
+        <div><small>${esc(t("Streak"))}</small><b class="${climb.at(-1)?.won ? "up" : "down"}">${climb.length ? `${streak}${climb.at(-1).won ? "W" : "L"}` : "—"}</b><span>${esc(t("right now"))}</span></div>
+      </div>
+    </div>
+    ${climb.length >= 2 ? `<div class="rk-chart-head"><h3>${esc(t("The climb"))}</h3><div class="seg">${[[25, "Last 25"], [50, "Last 50"], [100, "Last 100"], [0, "Whole season"]].map(([v, l]) => `<button type="button" data-rk="${v}" aria-pressed="${RK.span === v}">${esc(t(l))}</button>`).join("")}</div></div><div class="rk-chart" id="rk-chart"></div>` : `<div class="note">${esc(t("Not enough ranked games with point changes yet to draw the climb."))}</div>`}
+    <div class="rk-cards">
+      <div class="rk-card"><h4>${esc(t("Climbing heroes"))}</h4>${heroes.length ? `<ul>${heroes.slice(0, 3).map(x => `<li>${img(thumb(heroArt(x.id)[1], 64, 64), heroArt(x.id)[0] || "")}<b>${esc(heroArt(x.id)[0] || "?")}</b><span>${x.w}–${x.n - x.w}</span><em class="${x.net >= 0 ? "up" : "down"}">${signed(x.net)}</em></li>`).join("")}</ul>` : `<p class="muted">${esc(t("Play a hero twice in ranked to see it here."))}</p>`}</div>
+      <div class="rk-card"><h4>${esc(t("Sinking heroes"))}</h4>${heroes.filter(x => x.net < 0).length ? `<ul>${heroes.filter(x => x.net < 0).slice(-3).reverse().map(x => `<li>${img(thumb(heroArt(x.id)[1], 64, 64), heroArt(x.id)[0] || "")}<b>${esc(heroArt(x.id)[0] || "?")}</b><span>${x.w}–${x.n - x.w}</span><em class="down">${signed(x.net)}</em></li>`).join("")}</ul>` : `<p class="muted">${esc(t("No hero is costing points. Nice."))}</p>`}</div>
+      <div class="rk-card"><h4>${esc(t("Best and worst days"))}</h4>${bestDay ? `<ul class="rk-days"><li><b>${esc(new Date(bestDay.t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" }))}</b><span>${esc(t(bestDay.n === 1 ? "{n} game" : "{n} games", { n: bestDay.n }))}</span><em class="up">${signed(bestDay.net)}</em></li><li><b>${esc(new Date(worstDay.t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" }))}</b><span>${esc(t(worstDay.n === 1 ? "{n} game" : "{n} games", { n: worstDay.n }))}</span><em class="${worstDay.net >= 0 ? "up" : "down"}">${signed(worstDay.net)}</em></li></ul>` : ""}</div>
+      <div class="rk-card"><h4>${esc(t("Rank luck"))}</h4><ul class="rk-days"><li><b>${esc(t("Unlucky losses"))}</b><span>${esc(t("rated 60%+ and still lost"))}</span><em class="down">${unlucky}</em></li><li><b>${esc(t("Carried wins"))}</b><span>${esc(t("rated under 40% and won"))}</span><em class="up">${carried}</em></li></ul></div>
+    </div></div>`;
+  const draw = () => { const el = $("#rk-chart"); if (el) el.innerHTML = rankChart(RK.span ? climb.slice(-RK.span) : climb, h, p, el.clientWidth - 16); };
+  let rw = innerWidth; addEventListener("resize", function again() { if (!$("#rk-chart")) return removeEventListener("resize", again); if (Math.abs(innerWidth - rw) > 40) { rw = innerWidth; draw(); } });
+  draw(); wireTips();
+  box.onclick = e => { const b = e.target.closest("[data-rk]"); if (!b) return; RK.span = Number(b.dataset.rk); box.querySelectorAll("[data-rk]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); draw(); };
+}
+function rankChart(games, h, p, width = 1000) {
+  // drawn at the real width so the labels stay readable on a phone
+  const W = Math.max(300, Math.round(width)), H = W < 600 ? 250 : 330, L = W < 600 ? 92 : 120, R = 12, T = 14, B = 30;
+  const vals = games.flatMap(g => [g.before, g.after]);
+  let lo = Math.floor((Math.min(...vals) - 250) / RP_SUB) * RP_SUB, hi = Math.ceil((Math.max(...vals) + 250) / RP_SUB) * RP_SUB;
+  if (hi - lo < 3 * RP_SUB) { lo -= RP_SUB; hi += RP_SUB; } lo = Math.max(0, lo);
+  const x = i => L + (W - L - R) * (games.length < 2 ? .5 : i / (games.length - 1)), y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  let grid = "";
+  for (let v = lo; v <= hi; v += RP_SUB) { const pl = rpPlace(v), rankLine = pl && pl.sub === 1 && v === rpStart(pl.tier); grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="${rankLine ? "rk-rl" : "rk-gl"}" ${rankLine ? `style="stroke:${RANK_COLOR[pl.tier]}"` : ""}/>`; }
+  // one label per division, in the middle of its band (the 6th division is 2000 points tall)
+  for (let v = lo; v < hi;) { const pl = rpPlace(v); if (!pl) break; const top = Math.min(hi, pl.nextAt), mid = (y(Math.max(lo, v)) + y(top)) / 2;
+    if (y(Math.max(lo, v)) - y(top) >= 16) grid += `<text x="${L - 12}" y="${mid + 5}" text-anchor="end" class="rk-yl" style="fill:color-mix(in srgb,${RANK_COLOR[pl.tier]} 62%,#2A1C13)">${esc(pl.name)}</text>`;
+    v = pl.nextAt; }
+  // tier art down the side where a rank band starts
+  const pts = games.map((g, i) => [x(i), y(g.after)]);
+  const line = [`M${x(0) - (games.length > 1 ? (x(1) - x(0)) * .5 : 0)},${y(games[0].before)}`, ...pts.map(([a, b]) => `L${a},${b}`)].join(" ");
+  const area = `${line} L${pts.at(-1)[0]},${H - B} L${x(0) - (games.length > 1 ? (x(1) - x(0)) * .5 : 0)},${H - B} Z`;
+  const months = []; let last = "";
+  games.forEach((g, i) => { const m = new Date(g.start * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" }); if (i === 0 || (i % Math.ceil(games.length / (W < 600 ? 3 : 6)) === 0 && m !== last && i < games.length - games.length / 8) || i === games.length - 1) { months.push(`<text x="${x(i)}" y="${H - 8}" text-anchor="middle" class="rk-xl">${esc(m)}</text>`); last = m; } });
+  const r = (games.length > 60 ? 3 : games.length > 30 ? 4.5 : 6) * (W < 600 ? .75 : 1);
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t("Rank points over the last {n} ranked games", { n: games.length }))}">
+    <defs><linearGradient id="rkfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#D4A62A" stop-opacity=".38"/><stop offset="1" stop-color="#D4A62A" stop-opacity="0"/></linearGradient></defs>
+    ${grid}<path d="${area}" fill="url(#rkfill)"/><path d="${line}" class="rk-line"/>
+    ${games.map((g, i) => { const hr = h.heroes[g.hero] || []; return `<a href="${matchHref(g.id, p.name)}"><circle cx="${x(i)}" cy="${y(g.after)}" r="${r}" class="${g.won ? "w" : "l"}" ${tip(`<b>${esc(t(g.won ? "Win" : "Loss"))} ${signed(g.rp)}</b> · ${esc(hr[0] || "")}<br>${esc(rpPlace(g.after)?.name || "")} · ${esc(n(g.after))} ${esc(t("pts"))}<br>${esc(new Date(g.start * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}`, hr[1] ? thumb(hr[1], 64, 64) : null)}/></a>`; }).join("")}
+    ${months.join("")}</svg>`;
+}
+
 async function tabStats(box, p) {
   const [h, st] = await Promise.all([playerHistory(p), api(`type=player_stats&player=${encodeURIComponent(p.name)}`, 1800000)]);
   const rows = h.rows, normal = rows.filter(r => r.mode !== 3), w = normal.filter(r => r.won).length, rated = normal.filter(r => r.rating != null);

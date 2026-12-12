@@ -9638,7 +9638,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "40";
+const SITE_BUILD = "41";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10043,9 +10043,59 @@ const SITE_SECURITY_HEADERS = {
   "Referrer-Policy": "strict-origin-when-cross-origin", "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()", "Cross-Origin-Opener-Policy": "same-origin"
 };
-async function handleSite(mode, url, env, ctx, headers) {
+// Link previews: Discord and other chat apps get a card that says what the link is about
+// (a player's rank and week, a game's result), with the bot's own picture for it.
+// Only their crawlers get the extra lookup, so ordinary page loads stay instant.
+const ICON_BASE = "https://raw.githubusercontent.com/teacup4k/deadlock-proxy/refs/heads/main/";
+const SITE_MANIFEST = {
+  name: "Fairfax Squad Ledger", short_name: "Fairfax", description: "The squad's Deadlock games, ranks, medals and party games.",
+  start_url: "/", scope: "/", display: "standalone", background_color: "#1A110B", theme_color: "#1A110B",
+  icons: [{ src: `${ICON_BASE}icon-192.png`, sizes: "192x192", type: "image/png", purpose: "any" }, { src: `${ICON_BASE}icon-512.png`, sizes: "512x512", type: "image/png", purpose: "any" }, { src: `${ICON_BASE}icon-512.png`, sizes: "512x512", type: "image/png", purpose: "maskable" }],
+  shortcuts: [{ name: "Squad games", url: "/games" }, { name: "Party games", url: "/play" }, { name: "Weekly", url: "/weekly" }]
+};
+const PREVIEW_BOTS = /discordbot|twitterbot|facebookexternalhit|slackbot|telegrambot|whatsapp|linkedinbot|embedly|redditbot|skypeuripreview|vkshare|mastodon/i;
+const attr = v => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+async function sitePreview(url, env, ctx) {
+  const parts = url.pathname.split("/").filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch (e) { return x; } });
+  const top = parts[0] || "";
+  const base = { url: `https://fairfaxstats.com${url.pathname}` };
+  if (top === "imposter" && parts[1]) return { ...base, title: "Imposter · Fairfax party games", desc: "Join the table: everyone gets the same secret hero except one. Give clues, vote out the faker." };
+  if (top === "wavelength" && parts[1]) return { ...base, title: "Wavelength · Fairfax party games", desc: "Join the table: one of you gives a hint, everyone turns their needle to match." };
+  if (top === "play") return { ...base, title: "Party games · Fairfax", desc: "Wavelength and Imposter for the squad, right in the browser." };
+  if (top !== "p" && top !== "match") return null;
+  let d = memoryCache.get("site_data:memo")?.body;
+  if (!d) { d = await siteTimeout(buildSiteData(env, ctx), 2500, null); if (d) memoryCache.set("site_data:memo", { t: Date.now(), body: d }); }
+  if (top === "p" && parts[1]) {
+    const p = d?.players?.find(x => x.name.toLowerCase() === parts[1].toLowerCase()); if (!p) return null;
+    const wk = p.week?.games ? `This week ${p.week.wins}–${p.week.games - p.week.wins}, avg rating ${Number(p.week.avg_rating).toFixed(1)}%. ` : "";
+    return { ...base, title: `${p.name} · ${p.rank?.name || "Unranked"}${p.rank?.points ? ` · ${p.rank.points.toLocaleString("en-US")} pts` : ""}`,
+      desc: `${wk}${p.medals?.count ?? 0} of ${p.medals?.total ?? 0} medals. Match history, the rank climb, heroes and every stat.`,
+      image: `${PUBLIC_ORIGIN}/?type=player_card&player=${encodeURIComponent(p.name)}&v=${CONFIG.CACHE_VERSION}` };
+  }
+  if (top === "match" && /^\d+$/.test(parts[1] || "")) {
+    const g = d?.games?.find(x => String(x.match_id) === parts[1]);
+    const img = gameImageUrls(parts[1], g?.rows?.[0]?.id).image;
+    if (!g) return { ...base, title: `Match ${parts[1]} · Fairfax`, desc: "The full scoreboard: builds, ability order, lanes, and how the game went.", image: img };
+    const who = g.rows.map(r => `${r.name} ${r.hero} ${r.k}/${r.d}/${r.a}`).join(" · ");
+    return { ...base, title: `${g.result === "win" ? "Win" : "Loss"} · ${g.together} · ${g.duration}`, desc: `${who}. The full scoreboard, builds and how the game went.`, image: img };
+  }
+  return null;
+}
+async function handleSite(mode, url, env, ctx, headers, request) {
   if (mode === "site") {
-    return new Response(SITE_HTML.replace("__VERSION__", `${CONFIG.CACHE_VERSION}.${SITE_BUILD}`), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", ...SITE_SECURITY_HEADERS } });
+    let html = SITE_HTML;
+    if (request && PREVIEW_BOTS.test(request.headers.get("User-Agent") || "")) {
+      const m = await sitePreview(url, env, ctx).catch(() => null);
+      if (m) {
+        html = html.replace(/<title>[^<]*<\/title>/, `<title>${attr(m.title)}</title>`)
+          .replace(/(<meta property="og:title" content=")[^"]*/, `$1${attr(m.title)}`)
+          .replace(/(<meta property="og:description" content=")[^"]*/, `$1${attr(m.desc)}`)
+          .replace(/(<meta name="description" content=")[^"]*/, `$1${attr(m.desc)}`)
+          .replace(/(<meta property="og:url" content=")[^"]*/, `$1${attr(m.url)}`);
+        if (m.image) html = html.replace(/(<meta property="og:image" content=")[^"]*/, `$1${attr(m.image)}`);
+      }
+    }
+    return new Response(html.replace("__VERSION__", `${CONFIG.CACHE_VERSION}.${SITE_BUILD}`), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", ...SITE_SECURITY_HEADERS } });
   }
   const json = (body, status = 200, maxAge = 30) => new Response(JSON.stringify(body), { status, headers: { ...headers, "Cache-Control": `public, max-age=${maxAge}` } });
   try {
@@ -10252,6 +10302,8 @@ export default {
 
     const url = new URL(request.url);
     if (url.pathname.startsWith("/auth/")) return handleAuth(request, url, env);
+    // add-to-home-screen: the site opens full screen like an app
+    if (url.pathname === "/manifest.webmanifest") return new Response(JSON.stringify(SITE_MANIFEST), { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "public, max-age=86400" } });
     // Wavelength rooms: the game page's live connection goes straight to that room's Durable Object
     if (url.pathname === "/wavelength/rooms" && env.WAVE) return env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/rooms");
     if (url.pathname === "/wavelength/cards" && env.WAVE) {
@@ -10323,7 +10375,7 @@ export default {
     // On api.fairfaxstats.com the root stays the bot's JSON; only the site's own page paths show the site there.
     if (!reqType && !accountId && (request.method === "GET" || request.method === "HEAD")
       && (SITE_HOSTS.has(url.hostname) || SITE_PATH.test(url.pathname))) {
-      return await handleSite("site", url, env, ctx, {});
+      return await handleSite("site", url, env, ctx, {}, request);
     }
     let mode = reqType ? reqType : (!accountId ? "leaderboard" : "player");
 
