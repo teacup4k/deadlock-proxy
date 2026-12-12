@@ -1952,3 +1952,49 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
 .about h2{font:400 22px var(--display);margin:18px 0 6px}
 .about p,.about li{color:var(--ink-2);line-height:1.55}
 .about ul{padding-inline-start:20px;display:grid;gap:6px}
+/* ---- phones: sections as a 4-up grid, tables as stacked rows, bigger touch targets ---- */
+.tabs .sm,.me-chip .sm{display:none}
+@media (max-width:600px){
+  .tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:4px 0 10px;overflow:visible}
+  .tabs a{padding:9px 2px 8px;font-size:15px;text-align:center;border-radius:9px;border-bottom:1px solid rgba(217,184,102,.28);top:0;white-space:nowrap}
+  .tabs a[aria-current="page"]::before{inset-inline:22%;top:3px}
+  .tabs .lg{display:none}.tabs .sm{display:inline}
+  .sheet{border-start-start-radius:8px}
+  .me-chip .lg{display:none}
+  .me-chip span{max-width:none}
+  /* tables become one block per row: who + rating on top, stats underneath, build at the bottom */
+  table.lgr.m-flex{display:block;width:100%;min-width:0!important}
+  table.lgr.m-flex thead,table.lgr.m-flex tfoot{display:none}
+  table.lgr.m-flex tbody{display:block}
+  table.lgr.m-flex tr.lgr-r{display:flex;flex-wrap:wrap;align-items:center;column-gap:14px;row-gap:8px;padding:10px 40px 12px 12px;position:relative;background:var(--paper-hi);border-bottom:1px solid rgba(156,135,99,.35);box-shadow:inset 4px 0 0 var(--team,transparent)}
+  table.lgr.m-flex tr.lgr-r.me{background:color-mix(in srgb,var(--gold) 12%,var(--paper-hi))}
+  table.lgr.m-flex tr.lgr-r td{display:block;padding:0;border:0;background:none!important;box-shadow:none!important;position:static;min-width:0;text-align:start;white-space:nowrap}
+  table.lgr.m-flex tr.lgr-r td.c-place,table.lgr.m-flex tr.lgr-r td.h-date{order:1}
+  table.lgr.m-flex tr.lgr-r td.c-pl,table.lgr.m-flex tr.lgr-r td.h-hero{order:2;flex:1 1 0}
+  table.lgr.m-flex tr.lgr-r td.c-rating{order:3}
+  table.lgr.m-flex tr.lgr-r::after{content:"";order:4;flex-basis:100%;height:0;margin-top:-8px}
+  table.lgr.m-flex tr.lgr-r td[data-l]{order:5;flex:0 0 auto;font-size:16px;line-height:1.15}
+  table.lgr.m-flex tr.lgr-r td[data-l]::before{content:attr(data-l);display:block;font:600 11px/1.2 var(--cond);color:var(--ink-3);letter-spacing:.02em;position:static;width:auto;height:auto;background:none;border-radius:0}
+  table.lgr.m-flex tr.lgr-r td .hb{display:none}
+  table.lgr.m-flex tr.lgr-r td.c-build,table.lgr.m-flex tr.lgr-r td.h-items{order:6;flex-basis:100%;white-space:normal}
+  table.lgr.m-flex tr.lgr-r td.c-ab{display:none}
+  table.lgr.m-flex tr.lgr-r td.chev{position:absolute;right:10px;top:16px}
+  table.lgr.m-flex .lgr-nm b{overflow:hidden;text-overflow:ellipsis}
+  .hx-sheet .lgr-scroll,.mx .lgr-scroll{overflow:visible}
+  table.lgr.m-flex tr:not(.lgr-r){display:block}
+  table.lgr.m-flex tr:not(.lgr-r)>td{display:block;width:100%}
+  /* lineups: faces on top, names under them */
+  .tg-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"faces pct" "info info";row-gap:6px}
+  .tg-row .tg-faces{grid-area:faces}.tg-row .tg-info{grid-area:info}.tg-row .pct{grid-area:pct}
+  .tg-faces img,.tg-faces .blank{width:36px;height:36px}
+  /* player file: picture and rank plaque side by side */
+  .file{grid-template-columns:118px minmax(0,1fr);gap:12px 14px}
+  .file>.frame{max-width:none}
+  .file>.ident{display:contents}
+  .file>.ident>.rank-show{grid-column:2;grid-row:1;width:auto;margin:0;align-self:center}
+  .file>.ident>:not(.rank-show){grid-column:1/-1}
+}
+@media (pointer:coarse){
+  .seg button,.tg-seg button,.chips button,.filters button{min-height:38px}
+  .subtabs a{min-height:40px;display:inline-flex;align-items:center}
+}

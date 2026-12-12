@@ -342,7 +342,7 @@ function mxBanner(m, fp) {
   return `<section class="mx-banner ${fp ? (fp.won ? "is-win" : "is-loss") : ""}">
     ${side(0)}
     <div class="mx-mid">
-      <span class="mx-verdict">${esc(verdict)}</span>
+      <h1 class="mx-verdict">${esc(verdict)}</h1>
       <div class="mx-score"><b style="color:${TEAM_COLOR[0]}">${m.teams[0].kills}</b><i></i><b style="color:${TEAM_COLOR[1]}">${m.teams[1].kills}</b></div>
       <span class="mx-sub">${esc(t("kills"))}</span>
       <div class="mx-meta"><span>${esc(m.duration)}</span><span>${modeTag(modeOf(m.mode)) || esc(m.mode || t("Match"))}</span>${m.start ? `<span>${esc(day(m.start))}</span>` : ""}${m.avg_rank ? `<span>${esc(t("Lobby avg {r}", { r: m.avg_rank }))}</span>` : ""}</div>
@@ -435,7 +435,7 @@ function sbCell(m, p, c) {
   const place = c.low ? 1 + all.filter(x => x < v).length : lobbyPlace(m, p, c.key);
   const lead = place === 1 && (c.low ? true : v > 0);
   const label = c.low ? (lead ? t("Fewest in the lobby") : t("#{n} fewest of {m}", { n: place, m: m.players.length })) : (lead ? t("Most in the lobby") : t("#{n} of {m} in the lobby", { n: place, m: m.players.length }));
-  return `<td class="num c-${c.key} ${lead ? "lead" : ""}" ${tip(`<b>${esc(t(c.full || c.label))}: ${n(v)}</b><br>${esc(label)}`)}><b>${(c.fmt || k)(v)}</b>${c.bar ? `<i class="hb" style="width:${(100 * v / max).toFixed(1)}%"></i>` : ""}</td>`;
+  return `<td class="num c-${c.key} ${lead ? "lead" : ""}" data-l="${esc(t(c.label))}" ${tip(`<b>${esc(t(c.full || c.label))}: ${n(v)}</b><br>${esc(label)}`)}><b>${(c.fmt || k)(v)}</b>${c.bar ? `<i class="hb" style="width:${(100 * v / max).toFixed(1)}%"></i>` : ""}</td>`;
 }
 function sbRow(m, p, focusId, lobby) {
   // our own copy of the badge first (deadlock.wiki blocks images shown on other sites), then the wiki one through a proxy
@@ -485,7 +485,7 @@ function sbTotals(m, rows) {
     ${SB_STATS.map(c => `<td class="num">${(c.fmt || k)(sum(c.key))}</td>`).join("")}<td class="c-build" title="${esc(t("Souls the team spent on items"))}">${k(rows.reduce((s, p) => s + sbVal(p, "build"), 0))} <span class="muted">${esc(t("on items"))}</span></td><td></td><td></td></tr></tfoot>`;
 }
 function sbTable(m, rows, focusId, lobby) {
-  return `<div class="lgr-scroll"><table class="lgr">${sbHead(m, lobby)}<tbody>${sbSorted(rows).map(p => sbRow(m, p, focusId, lobby)).join("")}</tbody>${lobby ? "" : sbTotals(m, rows)}</table></div>`;
+  return `<div class="lgr-scroll"><table class="lgr m-flex">${sbHead(m, lobby)}<tbody>${sbSorted(rows).map(p => sbRow(m, p, focusId, lobby)).join("")}</tbody>${lobby ? "" : sbTotals(m, rows)}</table></div>`;
 }
 function mxBoard(m, fp) {
   const order = fp ? [fp.team, 1 - fp.team] : [0, 1];
@@ -787,15 +787,15 @@ async function tabHistory(box, p, page) {
     box.innerHTML = `<div class="hx-bar">${seg("mode", [["all", "All"], ["ranked", "Ranked"], ["unranked", "Unranked"], ["brawl", "Street Brawl"]])}${seg("result", [["all", "All"], ["win", "Wins"], ["loss", "Losses"]])}
         <select data-hs="hero" aria-label="${esc(t("Hero"))}"><option value="0">${esc(t("Every hero"))}</option>${Object.keys(heroCounts).sort((a, b) => heroCounts[b] - heroCounts[a]).map(id => `<option value="${id}" ${HS.hero === Number(id) ? "selected" : ""}>${esc(h.heroes[id]?.[0] || id)} (${heroCounts[id]})</option>`).join("")}</select></div>
       ${hxSummary(list)}
-      ${rows.length ? `<div class="lgr-sheet hx-sheet"><div class="lgr-scroll"><table class="lgr hx"><thead><tr>${HX_COLS.map(th).join("")}<th class="h-items">${esc(t("Items, first bought on the left"))}</th></tr></thead><tbody>
+      ${rows.length ? `<div class="lgr-sheet hx-sheet"><div class="lgr-scroll"><table class="lgr hx m-flex"><thead><tr>${HX_COLS.map(th).join("")}<th class="h-items">${esc(t("Items, first bought on the left"))}</th></tr></thead><tbody>
         ${rows.map(r => { const hero = h.heroes[r.hero] || []; const brawl = r.mode === 3, href = brawl ? "" : matchHref(r.id, p.name);
           return `<tr class="lgr-r ${r.won ? "won" : "lost"} ${brawl ? "" : "click"}" ${href ? `data-href="${href}"` : ""} style="--team:${r.won ? "var(--win)" : "var(--loss)"}">
           <td class="h-date"><span class="res ${r.won ? "win" : "loss"}">${esc(t(r.won ? "Win" : "Loss"))}</span><small>${esc(r.start ? ago(r.start) : "")}</small></td>
           <td class="c-pl h-hero"><div class="lgr-who">${img(thumb(hero[1], 88, 88), hero[0], "lgr-hero")}<div class="lgr-nm"><b>${href ? `<a class="nmx" href="${href}">${esc(hero[0] || "?")}</a>` : `<span class="nmx">${esc(hero[0] || "?")}</span>`}${r.mvp === 1 ? `<span class="tag">MVP</span>` : r.mvp === 2 ? `<span class="tag key">KEY</span>` : ""}</b><span>${hxModeTag(r)}</span></div></div></td>
-          <td class="num">${r.k}</td><td class="num c-d"><b>${r.d}</b></td><td class="num c-a">${r.a}</td><td class="num">${((r.k + r.a) / Math.max(1, r.d)).toFixed(1)}</td>
-          <td class="num">${r.souls != null ? k(r.souls) : "—"}</td><td class="num">${clock(r.dur)}</td>
+          <td class="num" data-l="K">${r.k}</td><td class="num c-d" data-l="D"><b>${r.d}</b></td><td class="num c-a" data-l="A">${r.a}</td><td class="num" data-l="KDA">${((r.k + r.a) / Math.max(1, r.d)).toFixed(1)}</td>
+          <td class="num" data-l="${esc(t("Souls"))}">${r.souls != null ? k(r.souls) : "—"}</td><td class="num" data-l="${esc(t("Time"))}">${clock(r.dur)}</td>
           <td class="c-rating">${r.rating != null ? `<span class="rt">${seal(gradeOf(r.rating).grade, gradeOf(r.rating).color)}${r.rating.toFixed(1)}</span>` : `<span class="muted">${esc(t(brawl ? "not rated" : "—"))}</span>`}</td>
-          <td class="num h-rp">${r.rp != null && r.rp !== 0 ? `<b class="${r.rp > 0 ? "up" : "down"}">${signed(r.rp)}</b>` : `<span class="muted">—</span>`}</td>
+          <td class="num h-rp" data-l="${esc(t("Rank"))}">${r.rp != null && r.rp !== 0 ? `<b class="${r.rp > 0 ? "up" : "down"}">${signed(r.rp)}</b>` : `<span class="muted">—</span>`}</td>
           <td class="h-items" data-items="${esc(r.id)}">${brawl ? "" : HX_ITEMS.has(`${p.name}:${r.id}`) ? itemSlots({ items: HX_ITEMS.get(`${p.name}:${r.id}`) }) : `<span class="hx-load"></span>`}</td></tr>`; }).join("")}
       </tbody></table></div></div>
       <div class="pager"><a class="btn" href="${go(1)}" ${pg <= 1 ? off : ""}>${esc(t("First"))}</a><a class="btn" href="${go(pg - 1)}" ${pg <= 1 ? off : ""}>${esc(t("Newer"))}</a>
@@ -1548,7 +1548,7 @@ const me = () => store.get(ME_KEY);
 function meChip() {
   const el = $("#me-chip"); if (!el) return;
   const nm = me(), ph = nm ? photoOf(nm) : null;
-  el.innerHTML = nm ? `${ph ? `<img src="${esc(thumb(ph, 48, 48))}" alt="">` : ""}<span>${esc(t("You're {name}", { name: nm }))}</span><small>${esc(t(AUTH.user ? "account" : AUTH.configured ? "sign in" : "change"))}</small>` : `<span>${esc(t(AUTH.configured ? "Sign in" : "Who are you?"))}</span>`;
+  el.innerHTML = nm ? `${ph ? `<img src="${esc(thumb(ph, 48, 48))}" alt="">` : ""}<span><i class="lg">${esc(t("You're"))} </i>${esc(nm)}</span><small>${esc(t(AUTH.user ? "account" : AUTH.configured ? "sign in" : "change"))}</small>` : `<span>${esc(t(AUTH.configured ? "Sign in" : "Who are you?"))}</span>`;
   el.hidden = false;
 }
 // ---------- your account (top right): your picture, your profile ----------
@@ -2443,6 +2443,7 @@ async function route(restoreY) {
     else if (top === "imposter" && parts[1]) await viewImposter(parts[1]);
     else if (top === "about") viewAbout();
     else if (top === "test") await viewTest();
+    else if (top && top !== "site") view.innerHTML = `<div class="head"><div><h1>${esc(t("Page not found"))}</h1><p class="lede">${esc(t("There's nothing at this address. It may be an old link."))}</p></div></div><div class="row"><a class="btn" href="/">${esc(t("Go to the squad"))}</a><a class="btn" href="/games">${esc(t("Squad games"))}</a><a class="btn" href="/play">${esc(t("Party games"))}</a></div>`;
     else await viewHome(soft);
     const titles = { games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", play: "Party games", about: "About", test: "Test bench" };
     document.title = `${top === "p" && parts[1] ? parts[1] + " · " : titles[top] ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
