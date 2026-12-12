@@ -16,7 +16,8 @@
   // Plain (non-secret) settings. CF_ACCOUNT_ID lets ?type=health read real usage numbers
   // (KV writes, CPU) from Cloudflare - it also needs the secret CF_API_TOKEN.
   "vars": {
-    "CF_ACCOUNT_ID": "5d40247ef4cca717e52125f1bd3299b3"
+    "CF_ACCOUNT_ID": "5d40247ef4cca717e52125f1bd3299b3",
+    "DISCORD_CLIENT_ID": "1581327028043514019"
   },
 
   // Memories gallery: squad clips and pictures (secrets MEMORY_UPLOAD_KEY / MEMORY_ADMIN_KEY)
