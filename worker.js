@@ -10304,6 +10304,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/auth/")) return handleAuth(request, url, env);
     // add-to-home-screen: the site opens full screen like an app
+    if (url.pathname === "/robots.txt") return new Response("User-agent: *\nAllow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
     if (url.pathname === "/manifest.webmanifest") return new Response(JSON.stringify(SITE_MANIFEST), { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "public, max-age=86400" } });
     // Wavelength rooms: the game page's live connection goes straight to that room's Durable Object
     if (url.pathname === "/wavelength/rooms" && env.WAVE) return env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/rooms");
