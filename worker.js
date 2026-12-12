@@ -9638,7 +9638,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "38";
+const SITE_BUILD = "39";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -11503,15 +11503,15 @@ export class WaveRoom {
     const s = this.s, on = this.online(), I = s.imp || {}, reveal = s.phase === "reveal";
     const amImp = I.imposter === forId;
     return { t: "state", game: "imposter", code: s.code, phase: s.phase, round: s.round, you: forId,
-      category: I.category || "heroes", rounds: I.rounds || 2,
+      category: I.category || "heroes", rounds: I.rounds || 2, n: I.n || I.rounds || 2, turnAt: I.turnAt || 0, now: Date.now(), cat: s.phase === "lobby" ? null : I.cat || I.category || "heroes",
       secret: reveal || (!amImp && s.phase !== "lobby") ? I.secret || null : null, imposter: reveal ? I.imposter : null, amImposter: s.phase !== "lobby" && amImp,
       order: I.order || [], turn: I.turn || 0, current: s.phase === "clues" ? this.impCurrent() : null, accused: s.phase === "guess" || reveal ? I.accused || null : null, why: reveal ? I.why || null : null, clues: I.clues || [], voted: Object.keys(I.votes || {}), votes: reveal ? I.votes || {} : {},
       guess: reveal ? I.guess || null : null, result: reveal ? I.result || null : null,
       players: s.players.map(p => ({ id: p.id, name: p.name, on: on.has(p.id), pts: p.pts || 0 })), log: (s.log || []).slice(-10) };
   }
   // whose turn it is to give a clue; anyone who left is skipped
-  impCurrent() { const I = this.s.imp, on = this.online(); if (!I?.order?.length) return null; const total = I.order.length * (I.rounds || 2);
-    while (I.turn < total) { const id = I.order[I.turn % I.order.length]; if (on.has(id)) return id; I.turn++; } return null; }
+  impCurrent() { const I = this.s.imp, on = this.online(); if (!I?.order?.length) return null; const total = I.order.length * (I.n || I.rounds || 2);
+    while (I.turn < total) { const id = I.order[I.turn % I.order.length]; if (on.has(id)) return id; I.turn++; I.turnAt = Date.now(); } return null; }
   impNorm(x) { return String(x || "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]/g, ""); }
   impFinish(result, extra = {}) {
     const s = this.s, I = s.imp; I.result = result; Object.assign(I, extra); s.phase = "reveal";
@@ -11527,10 +11527,17 @@ export class WaveRoom {
     const top = Object.entries(count).sort((a, b) => b[1] - a[1]);
     const caught = top.length && (top.length === 1 || top[0][1] > top[1][1]) ? top[0][0] : null;
     I.accused = caught;
-    if (caught === I.imposter) { s.phase = "guess"; } else this.impFinish("imposter", { why: caught ? "wrong" : "tie" });
+    if (caught === I.imposter) { s.phase = "guess"; I.turnAt = Date.now(); } else this.impFinish("imposter", { why: caught ? "wrong" : "tie" });
   }
-  async impMessage(m, me) {
+  async impMessage(m, me, ws) {
     const s = this.s, on = this.online(), I = s.imp || (s.imp = {});
+    const err = text => { try { ws?.send(JSON.stringify({ t: "err", text })); } catch (e) {} return false; };
+    // the imposter's browsing during their guess is shown live to everyone, but never saved
+    if (m.t === "eye" && s.phase === "guess" && me.id === I.imposter) {
+      const out = JSON.stringify({ t: "eye", name: String(m.name || "").slice(0, 40) });
+      for (const o of this.ctx.getWebSockets()) { try { o.send(out); } catch (e) {} }
+      return false;
+    }
     if (m.t === "settings" && (s.phase === "lobby" || s.phase === "reveal")) {
       if (["heroes", "items", "mixed"].includes(m.category)) I.category = m.category;
       if ([1, 2, 3].includes(Number(m.rounds))) I.rounds = Number(m.rounds);
@@ -11543,18 +11550,20 @@ export class WaveRoom {
       const pool = cat === "items" ? W.items : cat === "mixed" ? [...(W.heroes || []), ...(W.items || [])] : W.heroes;
       const list = (pool && pool.length ? pool : ["Haze", "Abrams", "Seven", "Lash", "Infernus", "Wraith", "Paradox", "Vyper"]).filter(w => w !== I.secret);
       Object.assign(I, { secret: list[Math.floor(Math.random() * list.length)], imposter: active[Math.floor(Math.random() * active.length)],
-        order: active.slice().sort(() => Math.random() - .5), turn: 0, clues: [], votes: {}, guess: null, result: null, accused: null, why: null, rounds: I.rounds || 2, category: cat });
+        order: active.slice().sort(() => Math.random() - .5), turn: 0, clues: [], votes: {}, guess: null, result: null, accused: null, why: null, rounds: I.rounds || 2, n: I.rounds || 2, category: cat, cat, turnAt: Date.now() });
       s.round = (s.round || 0) + 1; s.phase = "clues";
       return true;
     }
     if (m.t === "clue" && s.phase === "clues") {
       const cur = this.impCurrent(); if (cur !== me.id) return false;
       const word = String(m.text || "").trim().split(/\s+/).slice(0, 2).join(" ").slice(0, 24); if (!word) return false;
-      I.clues.push({ id: me.id, text: word, round: Math.floor(I.turn / I.order.length) + 1 }); I.turn++;
+      if (me.id !== I.imposter) { const c = this.impNorm(word), w = this.impNorm(I.secret), parts = String(I.secret).toLowerCase().split(/[^a-z0-9]+/).filter(x => x.length >= 4);
+        if (c && (c === w || (c.length >= 4 && w.includes(c)) || w.length >= 4 && c.includes(w) || parts.some(x => c.includes(x)))) return err("That gives the word away. Pick another clue."); }
+      I.clues.push({ id: me.id, text: word, round: Math.floor(I.turn / I.order.length) + 1 }); I.turn++; I.turnAt = Date.now();
       if (this.impCurrent() === null) s.phase = "vote";
       return true;
     }
-    if (m.t === "skipturn" && s.phase === "clues") { if (this.impCurrent()) I.turn++; if (this.impCurrent() === null) s.phase = "vote"; return true; }
+    if (m.t === "skipturn" && s.phase === "clues") { if (this.impCurrent()) { I.turn++; I.turnAt = Date.now(); } if (this.impCurrent() === null) s.phase = "vote"; return true; }
     if (m.t === "vote" && s.phase === "vote" && I.order.includes(me.id) && I.order.includes(m.target) && m.target !== me.id) {
       I.votes[me.id] = m.target;
       const voters = I.order.filter(id => on.has(id));
@@ -11568,7 +11577,9 @@ export class WaveRoom {
       this.impFinish(g && (g === w || (g.length >= 4 && w.startsWith(g) && g.length >= w.length - 2)) ? "imposter" : "squad", { why: "guessed" });
       return true;
     }
-    if (m.t === "reset") { s.phase = "lobby"; s.round = 0; s.log = []; for (const p of s.players) p.pts = 0; return true; }
+    // the imposter left or is taking forever with their guess: anyone can call the round for the squad
+    if (m.t === "endguess" && s.phase === "guess" && (!on.has(I.imposter) || Date.now() - (I.turnAt || 0) > 90e3)) { this.impFinish("squad", { why: "noguess" }); return true; }
+    if (m.t === "reset" && (s.phase === "lobby" || s.phase === "reveal")) { s.phase = "lobby"; s.round = 0; s.log = []; for (const p of s.players) p.pts = 0; return true; }
     return false;
   }
   async fetch(request) {

@@ -1861,7 +1861,9 @@ function wvConnect(room) {
   ws.onopen = () => { WV.retry = 0; wvSend({ t: "join", id: WV.who.id, name: WV.who.name }); clearInterval(WV.ping); WV.ping = setInterval(() => wvSend({ t: "ping" }), 25000); wvStatus(""); };
   ws.onmessage = e => {
     let m; try { m = JSON.parse(e.data); } catch (x) { return; }
-    if (m.t === "state" && m.game === "imposter") { WV.st = m; impDraw(); }
+    if (m.t === "state" && m.game === "imposter") impOnState(m);
+    else if (m.t === "eye") impOnEye(m.name);
+    else if (m.t === "err") { toast(t(m.text)); if (WV.game === "imposter") sfx.innocent(); }
     else if (m.t === "state") {
       const prev = WV.st; WV.st = m;
       const g = m.guesses[m.you];
@@ -2081,75 +2083,222 @@ async function wvCards(box) {
 }
 
 // ---------- Imposter ----------
-const IMP = { ref: null };
+// The room is drawn in parts (role card, clues, the action panel, players) and a part is only redrawn when it
+// actually changes, so typing, animations and focus survive everyone else's moves.
+const IMP = { ref: null, q: "", pick: null, tab: "all", eye: null, queue: [], busy: false, lastTick: -1 };
 const impName = (st, id) => st.players.find(p => p.id === id)?.name || "?";
+const IMP_TURN_S = 45;
+const SLOT_INK = { weapon: "#C97A2B", vitality: "#5E9E4A", spirit: "#8A5BC4" };
+// ---- sound: small synthesised effects, nothing to download ----
+const SFX = { ctx: null, on: store.get("ffx-sound") !== "off" };
+function sfxCtx() { if (!SFX.on) return null; try { SFX.ctx ||= new (window.AudioContext || window.webkitAudioContext)(); if (SFX.ctx.state === "suspended") SFX.ctx.resume(); return SFX.ctx; } catch (e) { return null; } }
+document.addEventListener("pointerdown", () => { if (SFX.on && WV.game === "imposter") sfxCtx(); }, { passive: true });
+function tone(f, t0, dur, { type = "triangle", vol = .18, to = null, at = .005 } = {}) {
+  const c = sfxCtx(); if (!c) return; const t = c.currentTime + t0, o = c.createOscillator(), g = c.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + at); g.gain.exponentialRampToValueAtTime(.0008, t + dur);
+  o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur + .05);
+}
+function noise(t0, dur, { vol = .2, freq = 1800, q = .8, type = "bandpass", to = null } = {}) {
+  const c = sfxCtx(); if (!c) return; const t = c.currentTime + t0, n = Math.ceil(c.sampleRate * dur), buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = buf; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t); if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0008, t + dur); s.connect(f).connect(g).connect(c.destination); s.start(t);
+}
+const sfx = {
+  turn: () => { tone(659, 0, .25); tone(880, .12, .45); },
+  clue: () => { noise(0, .09, { vol: .25, freq: 2600, q: 1.4 }); tone(520, 0, .12, { type: "sine", to: 780, vol: .12 }); },
+  vote: () => noise(0, .05, { vol: .35, freq: 3200, q: 3 }),
+  flip: () => noise(0, .35, { vol: .18, freq: 600, to: 4000, q: .7 }),
+  tick: () => tone(1500, 0, .05, { type: "square", vol: .04 }),
+  call: () => { tone(392, 0, .18); tone(523, .14, .3); },
+  caught: () => { tone(110, 0, .7, { type: "sine", to: 40, vol: .5, at: .002 }); noise(0, .25, { vol: .4, freq: 900, type: "lowpass", q: .5 }); [233, 277, 330].forEach(f => tone(f, .08, .9, { type: "sawtooth", vol: .06 })); },
+  innocent: () => { [440, 415, 392].forEach((f, i) => tone(f, i * .22, .3, { type: "square", vol: .05 })); },
+  win: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .1, .5, { vol: .14 })); tone(1319, .42, .7, { vol: .08, type: "sine" }); },
+  lose: () => { [392, 370, 349, 294].forEach((f, i) => tone(f, i * .26, i === 3 ? .9 : .32, { type: "sawtooth", vol: .06 })); },
+  drum: () => { for (let i = 0; i < 8; i++) noise(i * .09, .07, { vol: .12 + i * .02, freq: 300, type: "lowpass" }); }
+};
+// ---- art: hero cards and item tiles ----
+function impThing(name) {
+  const h = IMP.ref?.heroes?.find(x => x.name === name); if (h) return { kind: "hero", name, img: h.card || h.image || h.small };
+  const it = IMP.ref?.items?.find(x => x.name === name); if (it) return { kind: "item", name, img: it.image, slot: it.slot, tier: it.tier };
+  return { kind: "word", name };
+}
+function impArtHtml(name, cls = "") {
+  const x = impThing(name);
+  if (x.kind === "hero") return `<figure class="art hero ${cls}">${x.img ? `<img src="${esc(thumb(x.img, 240, 300))}" alt="">` : `<b>${wvInit(name)}</b>`}<figcaption>${esc(name)}</figcaption></figure>`;
+  if (x.kind === "item") return `<figure class="art item ${cls}" style="--slot:${SLOT_INK[x.slot] || "#8C7A5B"}">${x.img ? `<img src="${esc(thumb(x.img, 160))}" alt="">` : `<b>${esc(name.split(/\s+/).map(w => w[0]).join("").slice(0, 3))}</b>`}<i class="pips">${"◆".repeat(x.tier || 0)}</i><figcaption>${esc(name)}</figcaption></figure>`;
+  return `<figure class="art word ${cls}"><b>${esc(name || "?")}</b></figure>`;
+}
+const impBigAv = nm => { const ph = photoOf(nm); return ph ? `<img src="${esc(thumb(ph, 260, 260))}" alt="">` : `<b>${wvInit(nm)}</b>`; };
+// ---- big moments: one at a time, each fades out before the next ----
+function impMoment(html, kind, ms, sound) { IMP.queue.push({ html, kind, ms, sound }); if (!IMP.busy) impNextMoment(); }
+function impNextMoment() {
+  const m = IMP.queue.shift(); if (!m) { IMP.busy = false; return; }
+  IMP.busy = true;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const el = document.createElement("div"); el.className = `imp-moment ${m.kind}`; el.innerHTML = `<div class="imp-m-in">${m.html}</div>`;
+  el.addEventListener("click", () => done()); document.body.appendChild(el);
+  if (m.sound) m.sound();
+  let gone = false; const done = () => { if (gone) return; gone = true; el.classList.add("out"); setTimeout(() => { el.remove(); impNextMoment(); }, reduce ? 50 : 320); };
+  setTimeout(done, reduce ? Math.min(m.ms, 1600) : m.ms);
+}
+function impConfetti(n = 36) { return `<div class="confetti">${Array.from({ length: n }, (_, i) => `<i style="--x:${(Math.random() * 100).toFixed(1)}%;--d:${(Math.random() * .6).toFixed(2)}s;--r:${Math.round(Math.random() * 720 - 360)}deg;--s:${(0.7 + Math.random() * .8).toFixed(2)};--c:${["#E8DBC0", "#D4A62A", "#1C140D", "#B8342B", "#F4ECDA"][i % 5]}"></i>`).join("")}</div>`; }
+// what changed between two states decides which moments and sounds play
+function impEvents(prev, st) {
+  if (!prev || prev.game !== "imposter") return;
+  const meId = st.you, nm = id => impName(st, id);
+  if (st.phase === "clues" && (prev.phase === "lobby" || prev.phase === "reveal" || st.round !== prev.round)) {
+    IMP.pick = null; IMP.q = ""; IMP.eye = null; IMP.myVote = null;
+    const face = st.amImposter ? `<div class="imp-card-face back imposter"><small>${esc(t("Round {n}", { n: st.round }))}</small><b>${esc(t("Imposter"))}</b><span>${esc(t("You don't know the word. Blend in."))}</span></div>`
+      : `<div class="imp-card-face back"><small>${esc(t("Round {n} · the secret", { n: st.round }))}</small>${impArtHtml(st.secret, "big")}</div>`;
+    impMoment(`<div class="imp-flip"><div class="imp-card-face front"><span>${esc(t("Top secret"))}</span></div>${face}</div><p class="imp-m-sub">${esc(st.amImposter ? t("Everyone else knows the word.") : t("One of you doesn't know this."))}</p>`, "deal", 3000, () => { sfx.flip(); setTimeout(() => st.amImposter ? sfx.caught() : sfx.call(), 750); });
+  }
+  if (st.clues.length > prev.clues.length && st.phase !== "lobby") sfx.clue();
+  if (st.phase === "clues" && st.current === meId && prev.current !== meId) setTimeout(sfx.turn, st.clues.length > prev.clues.length ? 180 : 0);
+  if (prev.phase === "clues" && st.phase === "vote") impMoment(`<h2 class="imp-m-big">${esc(t("Vote!"))}</h2><p class="imp-m-sub">${esc(t("Who doesn't know the word?"))}</p>`, "vote", 1700, sfx.call);
+  if (st.phase === "vote" && st.voted.length > prev.voted.length) sfx.vote();
+  if (prev.phase === "vote" && st.phase === "guess") {
+    impMoment(`<div class="imp-wanted">${impBigAv(nm(st.accused))}<b>${esc(nm(st.accused))}</b></div><div class="imp-stamp red">${esc(t("Caught!"))}</div><p class="imp-m-sub">${esc(st.accused === meId ? t("One guess at the word steals the round.") : t("…but one right guess steals the round."))}</p>`, "caught", 3200, () => { sfx.drum(); setTimeout(sfx.caught, 760); });
+  }
+  if (st.phase === "reveal" && prev.phase !== "reveal") {
+    const impWin = st.result === "imposter", impN = nm(st.imposter), iWon = impWin === (st.imposter === meId);
+    if (prev.phase === "vote") {
+      if (st.why === "tie") impMoment(`<h2 class="imp-m-big">${esc(t("Tie vote"))}</h2><p class="imp-m-sub">${esc(t("Nobody is thrown out…"))}</p>`, "tie", 2200, sfx.innocent);
+      else impMoment(`<div class="imp-wanted">${impBigAv(nm(st.accused))}<b>${esc(nm(st.accused))}</b></div><div class="imp-stamp blue">${esc(t("Innocent"))}</div><p class="imp-m-sub">${esc(t("Wrong person. The real imposter was…"))}</p>`, "innocent", 3000, () => { sfx.drum(); setTimeout(sfx.innocent, 760); });
+    }
+    if (prev.phase === "guess" && st.why === "guessed") impMoment(`<p class="imp-m-sub">${esc(t("{name} guessed", { name: impN }))}</p><div class="imp-guessflip ${impWin ? "right" : "wrong"}">${impArtHtml(st.guess, "big")}</div><div class="imp-stamp ${impWin ? "red" : "green"}">${esc(impWin ? t("Right!") : t("Wrong!"))}</div>`, "guessed", 3000, () => { sfx.drum(); setTimeout(impWin ? sfx.caught : sfx.innocent, 760); });
+    impMoment(`${impConfetti()}<div class="imp-wanted small">${impBigAv(impN)}<b>${esc(impN)}</b><small>${esc(t("the imposter"))}</small></div><h2 class="imp-m-big">${esc(impWin ? t("The imposter wins") : t("The squad wins"))}</h2><div class="imp-m-word"><small>${esc(t("The word was"))}</small>${impArtHtml(st.secret)}</div>`, `end ${impWin ? "imp" : "squad"}`, 3600, iWon ? sfx.win : sfx.lose);
+  }
+}
 async function viewImposter(room) {
   room = String(room || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
-  if (WV.room === room && WV.game === "imposter" && $("#wv-room")) { impDraw(); return; }
-  wvClose(); WV.game = "imposter";
+  if (WV.room === room && WV.game === "imposter" && $("#imp-panel")) { impDraw(); return; }
+  wvClose(); WV.game = "imposter"; IMP.queue = []; IMP.pick = null; IMP.q = "";
   view.innerHTML = `<div class="head"><div><h1>${esc(t("Imposter"))}</h1><p class="lede">${esc(t(GAMES.imposter.blurb))}</p></div></div><div id="wv-room" class="wv imp"><div class="note">${esc(t("Joining {r}…", { r: room }))}</div></div>`;
-  api("type=wave_ref", 3600000).then(r => { IMP.ref = r; if (WV.st?.game === "imposter") impDraw(); }).catch(() => {});
+  api("type=wave_ref", 3600000).then(r => { IMP.ref = r; if (WV.st?.game === "imposter") { impReset(); impDraw(); } }).catch(() => {});
   const who = await wvWho();
   if (!who) { view.innerHTML = `<div class="note">${esc(t("Pick who you are to join the game."))}</div>`; return; }
   WV.who = who; await siteData().catch(() => {}); wvConnect(room);
-  $("#wv-room").addEventListener("click", e => {
+  const box = $("#wv-room");
+  // last five seconds of your clue turn tick quietly
+  clearInterval(IMP.iv); IMP.iv = setInterval(() => {
+    const st = WV.st; if (!$("#imp-panel") || WV.game !== "imposter") { if (!$("#wv-room")) clearInterval(IMP.iv); return; }
+    if (st?.phase !== "clues" || st.current !== st.you) return;
+    const left = Math.ceil(IMP_TURN_S - (Date.now() + (IMP.off || 0) - st.turnAt) / 1000);
+    if (left > 0 && left <= 5 && left !== IMP.lastTick) { IMP.lastTick = left; sfx.tick(); }
+  }, 250);
+  box.addEventListener("click", e => {
     const b = e.target.closest("[data-imp]"); if (!b) return;
     const k = b.dataset.imp;
     if (k === "copy") { navigator.clipboard?.writeText(`${location.origin}/imposter/${WV.room}`).then(() => { b.textContent = t("Link copied"); setTimeout(() => b.textContent = t("Copy link"), 1500); }); return; }
-    if (k === "vote") return wvSend({ t: "vote", target: b.dataset.id });
+    if (k === "sound") { SFX.on = !SFX.on; store.set("ffx-sound", SFX.on ? "" : "off"); b.setAttribute("aria-pressed", String(SFX.on)); b.textContent = SFX.on ? t("Sound on") : t("Sound off"); if (SFX.on) sfx.clue(); return; }
+    if (k === "vote") { IMP.myVote = b.dataset.id; box.querySelectorAll(".imp-vote button").forEach(x => x.classList.toggle("on", x === b)); return wvSend({ t: "vote", target: b.dataset.id }); }
     if (k === "cat") return wvSend({ t: "settings", category: b.dataset.v });
     if (k === "rounds") return wvSend({ t: "settings", rounds: Number(b.dataset.v) });
+    if (k === "tab") { IMP.tab = b.dataset.v; return impPickerGrid(); }
+    if (k === "pick") { IMP.pick = b.dataset.v; sfx.vote(); wvSend({ t: "eye", name: IMP.pick }); impPickerGrid(); return; }
+    if (k === "lockguess") { if (IMP.pick) wvSend({ t: "guess", text: IMP.pick }); return; }
     wvSend({ t: k });
   });
-  $("#wv-room").addEventListener("submit", e => {
+  box.addEventListener("submit", e => {
     e.preventDefault(); const f = new FormData(e.target);
     if (e.target.matches("[data-imp-clue]")) wvSend({ t: "clue", text: f.get("w") });
-    if (e.target.matches("[data-imp-guess]")) wvSend({ t: "guess", text: f.get("w") });
   });
+  box.addEventListener("input", e => { if (e.target.matches("#imp-q")) { IMP.q = e.target.value; impPickerGrid(); } });
 }
-function impArt(name) { const h = IMP.ref?.heroes?.find(x => x.name === name); if (h) return h.card || h.image; const it = IMP.ref?.items?.find(x => x.name === name); return it?.image || null; }
-function impDraw() {
+function impReset() { ["#imp-role", "#imp-clues", "#imp-panel", "#imp-side"].forEach(s => { const el = $(s); if (el) el._h = null; }); }
+function impSet(sel, html) {
+  const el = $(sel); if (!el || el._h === html) return false;
+  const a = document.activeElement, keep = a && el.contains(a) && a.id ? { id: a.id, v: a.value, s: a.selectionStart } : null;
+  el._h = html; el.innerHTML = html;
+  if (keep) { const n = document.getElementById(keep.id); if (n) { if (n.value !== undefined && keep.v !== undefined) n.value = keep.v; n.focus(); try { n.setSelectionRange(keep.s, keep.s); } catch (e) {} } }
+  return true;
+}
+function impOnState(m) { const prev = WV.st; WV.st = m; IMP.off = (m.now || Date.now()) - Date.now(); impDraw(prev); try { impEvents(prev, m); } catch (e) { console.error(e); } }
+function impOnEye(name) { IMP.eye = name; const el = $("#imp-eye"); if (el) { el.innerHTML = `<small>${esc(t("Looking at"))}</small>${impArtHtml(name)}`; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); } }
+function impDraw(prev) {
   const box = $("#wv-room"), st = WV.st; if (!box || !st || st.game !== "imposter") return;
-  const meId = st.you, online = st.players.filter(p => p.on), inRound = id => st.order.includes(id);
-  const catWord = { heroes: "a hero", items: "an item", mixed: "a hero or an item" }[st.category] || "a hero";
+  if (!$("#imp-panel")) {
+    box.innerHTML = `<div class="wv-top"><div><span class="wv-code">${esc(t("Room"))} <b>${esc(WV.room)}</b></span><button class="btn" data-imp="copy" type="button">${esc(t("Copy link"))}</button><button class="btn imp-snd" data-imp="sound" type="button" aria-pressed="${SFX.on}">${esc(SFX.on ? t("Sound on") : t("Sound off"))}</button><a class="btn link" href="/play">${esc(t("All games"))}</a></div><div class="wv-score" id="imp-round"></div></div>
+      <p id="wv-status" class="wv-status" hidden></p>
+      <div class="wv-main"><div class="wv-board imp-board"><div id="imp-role"></div><div id="imp-clues"></div><div id="imp-panel" class="wv-panel"></div></div><aside class="wv-side" id="imp-side"></aside></div>`;
+  }
+  const meId = st.you, online = st.players.filter(p => p.on), nm = id => impName(st, id);
+  $("#imp-round").innerHTML = st.round ? `<span>${esc(t("Round"))}</span><b>${st.round}</b>` : "";
+  // role card
+  const catWord = { heroes: "a hero", items: "an item", mixed: "a hero or an item" }[st.cat || st.category] || "a hero";
+  const role = st.phase === "lobby" ? "" : st.phase === "reveal" ? `<div class="imp-role done"><div><small>${esc(t("The word was"))}</small><b>${esc(st.secret || "")}</b><span>${esc(t("{name} was the imposter.", { name: nm(st.imposter) }))}</span></div>${impArtHtml(st.secret)}</div>`
+    : st.amImposter ? `<div class="imp-role imp-is"><div><small>${esc(t("Your role"))}</small><b>${esc(t("You're the imposter"))}</b><span>${esc(t("The secret is {what}. Listen to the clues, blend in, and don't get voted out.", { what: t(catWord) }))}</span></div><div class="imp-mask" aria-hidden="true">?</div></div>`
+    : `<div class="imp-role"><div><small>${esc(t("The secret word"))}</small><b>${esc(st.secret || "")}</b><span>${esc(t("One of you doesn't know this. Prove you do, without making it easy."))}</span></div>${impArtHtml(st.secret)}</div>`;
+  impSet("#imp-role", role);
+  // clue board
+  const newest = prev && prev.clues && st.clues.length > prev.clues.length ? st.clues[st.clues.length - 1] : null;
+  const curRound = st.order.length ? Math.floor(st.turn / st.order.length) : 0, elapsed = Math.max(0, (st.now - st.turnAt) / 1000);
+  const clues = st.phase === "lobby" || !st.order.length ? "" : `<div class="imp-clues">${Array.from({ length: st.n }, (_, r) => `<div class="imp-round ${st.phase === "clues" && r > curRound ? "later" : ""}"><small>${esc(t("Clue round {n}", { n: r + 1 }))}</small><ol>${st.order.map(id => {
+      const c = st.clues.find(x => x.id === id && x.round === r + 1), now = st.phase === "clues" && st.current === id && curRound === r;
+      return `<li class="${now ? "now" : ""} ${c && newest && c.id === newest.id && c.round === newest.round ? "new" : ""} ${st.players.find(p => p.id === id)?.on ? "" : "off"}">${wvAv(nm(id))}<b>${esc(nm(id))}</b><span>${c ? `“${esc(c.text)}”` : now ? `<em class="dots">${esc(t("thinking"))}</em>` : st.phase !== "clues" ? `<em class="skip">${esc(t("skipped"))}</em>` : ""}</span>${now ? `<i class="ring" style="animation-delay:-${elapsed.toFixed(1)}s"></i>` : ""}</li>`; }).join("")}</ol></div>`).join("")}</div>`;
+  impSet("#imp-clues", clues);
+  // the action panel
   const seg = (k, opts, cur) => `<div class="seg">${opts.map(([v, l]) => `<button type="button" data-imp="${k}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${esc(t(l))}</button>`).join("")}</div>`;
   const settings = `<div class="imp-set"><label><span>${esc(t("Secret word"))}</span>${seg("cat", [["heroes", "Heroes"], ["items", "Items"], ["mixed", "Both"]], st.category)}</label><label><span>${esc(t("Clues each"))}</span>${seg("rounds", [[1, "1"], [2, "2"], [3, "3"]], st.rounds)}</label></div>`;
-  const role = st.phase === "lobby" || st.phase === "reveal" ? "" : st.amImposter
-    ? `<div class="imp-role imp-is"><small>${esc(t("Your role"))}</small><b>${esc(t("You're the imposter"))}</b><span>${esc(t("The secret is {what}. Blend in with your clues and don't get voted out.", { what: t(catWord) }))}</span></div>`
-    : `<div class="imp-role">${impArt(st.secret) ? `<img src="${esc(thumb(impArt(st.secret), 160, 200))}" alt="">` : ""}<div><small>${esc(t("The secret word"))}</small><b>${esc(st.secret || "")}</b><span>${esc(t("One of you doesn't know this. Give clues that prove you do, without making it easy."))}</span></div></div>`;
-  const clues = st.order.length ? `<div class="imp-clues">${Array.from({ length: st.rounds }, (_, r) => `<div class="imp-round"><small>${esc(t("Clue round {n}", { n: r + 1 }))}</small><ol>${st.order.map(id => { const c = st.clues.find(x => x.id === id && x.round === r + 1);
-      return `<li class="${st.current === id && Math.floor(st.turn / st.order.length) === r ? "now" : ""}">${wvAv(impName(st, id))}<b>${esc(impName(st, id))}</b><span>${c ? `“${esc(c.text)}”` : st.current === id && Math.floor(st.turn / st.order.length) === r ? esc(t("thinking…")) : ""}</span></li>`; }).join("")}</ol></div>`).join("")}</div>` : "";
   let panel = "";
-  if (st.phase === "lobby") panel = `${settings}<p>${esc(t(online.length < 3 ? "Imposter needs at least 3 players. Send the link to the squad." : "{n} players here. Start when you're ready.", { n: online.length }))}</p><button class="btn wv-go" data-imp="start" type="button" ${online.length < 3 ? "disabled" : ""}>${esc(t("Start a round"))}</button>`;
+  if (st.phase === "lobby") panel = `<div class="imp-lobby"><h2>${esc(t(online.length < 3 ? "Waiting for the squad" : "Ready when you are"))}</h2>
+      <ul class="imp-seats">${online.map(p => `<li class="${p.id === meId ? "me" : ""}">${impBigAv(p.name)}<b>${esc(p.name)}</b></li>`).join("")}${Array.from({ length: Math.max(0, 3 - online.length) }, () => `<li class="empty"><b>?</b></li>`).join("")}</ul>
+      <ol class="imp-how"><li>${esc(t("Everyone sees the same secret hero or item, except the imposter."))}</li><li>${esc(t("Take turns giving one-word clues. Too obvious and the imposter catches on."))}</li><li>${esc(t("Vote out who you think is faking. If you catch them, they get one guess at the word."))}</li></ol>
+      ${settings}<button class="btn wv-go big" data-imp="start" type="button" ${online.length < 3 ? "disabled" : ""}>${esc(online.length < 3 ? t("Needs {n} more", { n: 3 - online.length }) : t("Deal the cards"))}</button></div>`;
   else if (st.phase === "clues") panel = st.current === meId
-    ? `<form class="wv-clue" data-imp-clue><input name="w" maxlength="24" placeholder="${esc(t("One word"))}" autocomplete="off" required autofocus><button class="btn wv-go" type="submit">${esc(t("Give my clue"))}</button></form>`
-    : `<p>${esc(t("Waiting for {name}'s clue…", { name: impName(st, st.current) }))}</p><button class="btn link" data-imp="skipturn" type="button">${esc(t("Skip {name}", { name: impName(st, st.current) }))}</button>`;
-  else if (st.phase === "vote") panel = inRound(meId)
-    ? `<p><b>${esc(t("Who's the imposter?"))}</b> ${esc(t("{a} of {b} have voted.", { a: st.voted.length, b: st.order.filter(id => st.players.find(p => p.id === id)?.on).length }))}</p>
-       <div class="imp-vote">${st.order.filter(id => id !== meId).map(id => `<button type="button" data-imp="vote" data-id="${esc(id)}" class="${st.voted.includes(meId) ? "" : ""}">${wvAv(impName(st, id))}<b>${esc(impName(st, id))}</b></button>`).join("")}</div>
-       ${st.voted.includes(meId) ? `<p class="muted">${esc(t("Vote saved. You can change it until everyone has voted."))}</p>` : ""}<button class="btn link" data-imp="endvote" type="button">${esc(t("Count the votes now"))}</button>`
-    : `<p>${esc(t("The squad is voting…"))}</p>`;
-  else if (st.phase === "guess") panel = st.amImposter
-    ? `<p><b>${esc(t("You were caught!"))}</b> ${esc(t("One guess at the secret word steals the round."))}</p><form class="wv-clue" data-imp-guess><input name="w" list="imp-words" maxlength="40" placeholder="${esc(t("The secret word"))}" autocomplete="off" required autofocus><button class="btn wv-go" type="submit">${esc(t("Guess"))}</button></form>
-       <datalist id="imp-words">${[...(st.category !== "items" ? IMP.ref?.heroes || [] : []), ...(st.category !== "heroes" ? IMP.ref?.items || [] : [])].map(x => `<option value="${esc(x.name)}">`).join("")}</datalist>`
-    : `<p>${esc(t("{name} was caught. They get one guess at the word to steal the round…", { name: impName(st, st.accused) }))}</p>`;
-  else if (st.phase === "reveal") {
-    const impWins = st.result === "imposter", impN = impName(st, st.imposter);
-    const why = st.why === "guessed" ? (impWins ? t("{name} was caught but guessed “{w}”.", { name: impN, w: st.guess || "" }) : t("{name} was caught and guessed “{w}”: wrong.", { name: impN, w: st.guess || "" }))
-      : st.why === "tie" ? t("The vote was a tie, so nobody was thrown out.") : t("You voted out {name}, who wasn't the imposter.", { name: impName(st, st.accused) });
+    ? `<div class="imp-turn"><h2>${esc(t("Your turn"))}</h2><form class="wv-clue" data-imp-clue><input id="imp-clue" name="w" maxlength="24" placeholder="${esc(t("One word"))}" autocomplete="off" required><button class="btn wv-go" type="submit">${esc(t("Give my clue"))}</button></form><p class="muted">${esc(st.amImposter ? t("Say something that fits what you've heard so far.") : t("Don't say the word itself."))}</p></div>`
+    : `<p class="imp-wait">${wvAv(nm(st.current))} ${esc(t("{name} is thinking of a clue…", { name: nm(st.current) }))}</p><button class="btn link" data-imp="skipturn" type="button">${esc(t("Skip {name}", { name: nm(st.current) }))}</button>`;
+  else if (st.phase === "vote") {
+    const voters = st.order.filter(id => st.players.find(p => p.id === id)?.on);
+    panel = st.order.includes(meId)
+      ? `<h2 class="imp-h">${esc(t("Who's the imposter?"))}</h2><div class="imp-vote">${st.order.filter(id => id !== meId).map(id => `<button type="button" data-imp="vote" data-id="${esc(id)}" class="${IMP.myVote === id && st.voted.includes(meId) ? "on" : ""}">${impBigAv(nm(id))}<b>${esc(nm(id))}</b><span>${st.clues.filter(c => c.id === id).map(c => `“${esc(c.text)}”`).join(" ")}</span></button>`).join("")}</div>
+        <div class="imp-votebar"><i style="width:${Math.round(100 * st.voted.length / Math.max(1, voters.length))}%"></i><span>${esc(t("{a} of {b} voted", { a: st.voted.length, b: voters.length }))}${st.voted.includes(meId) ? ` · ${esc(t("you can change your vote until everyone's in"))}` : ""}</span></div><button class="btn link" data-imp="endvote" type="button">${esc(t("Count the votes now"))}</button>`
+      : `<p class="imp-wait">${esc(t("The squad is voting…"))}</p>`;
+  } else if (st.phase === "guess") {
+    const impOn = st.players.find(p => p.id === st.accused)?.on;
+    panel = st.amImposter
+      ? `<div class="imp-picker"><h2 class="imp-h">${esc(t("You were caught! Pick the secret word"))}</h2><p class="muted">${esc(t("Everyone can see what you're looking at. Get it right and you steal the round."))}</p><div id="imp-grid"></div></div>`
+      : `<div class="imp-watch"><p class="imp-wait">${wvAv(nm(st.accused))} ${esc(t("{name} is choosing their guess…", { name: nm(st.accused) }))}</p><div id="imp-eye" class="imp-eye">${IMP.eye ? `<small>${esc(t("Looking at"))}</small>${impArtHtml(IMP.eye)}` : `<small>${esc(t("Watching what they look at"))}</small>`}</div>${!impOn ? `<button class="btn" data-imp="endguess" type="button">${esc(t("They left: end the round"))}</button>` : ""}</div>`;
+  } else if (st.phase === "reveal") {
+    const impWins = st.result === "imposter", impN = nm(st.imposter);
+    const why = st.why === "guessed" ? t(impWins ? "{name} was caught but guessed the word." : "{name} was caught and guessed wrong.", { name: impN })
+      : st.why === "tie" ? t("The vote was a tie, so nobody was thrown out.") : st.why === "noguess" ? t("{name} was caught and didn't guess.", { name: impN }) : t("You voted out {name}, who wasn't the imposter.", { name: nm(st.accused) });
     const tally = {}; Object.values(st.votes).forEach(v => tally[v] = (tally[v] || 0) + 1);
-    panel = `<div class="imp-result ${impWins ? "imp" : "squad"}"><b>${esc(impWins ? t("The imposter wins") : t("The squad wins"))}</b><span>${esc(t("{name} was the imposter. The word was “{w}”.", { name: impN, w: st.secret || "" }))}</span><span>${esc(why)}</span></div>
-      <ul class="imp-tally">${st.order.map(id => `<li>${wvAv(impName(st, id))}<b>${esc(impName(st, id))}${id === st.imposter ? " 🕵️" : ""}</b><span>${esc(t(tally[id] === 1 ? "{n} vote" : "{n} votes", { n: tally[id] || 0 }))}</span></li>`).join("")}</ul>
-      ${settings}<button class="btn wv-go" data-imp="start" type="button" ${online.length < 3 ? "disabled" : ""}>${esc(t("Next round"))}</button>`;
+    const most = Math.max(1, ...Object.values(tally));
+    panel = `<div class="imp-result ${impWins ? "imp" : "squad"}"><b>${esc(impWins ? t("The imposter wins") : t("The squad wins"))}</b><span>${esc(why)}</span></div>
+      ${st.why === "guessed" ? `<div class="imp-vs"><div><small>${esc(t("Their guess"))}</small>${impArtHtml(st.guess)}</div><em>${impWins ? "=" : "≠"}</em><div><small>${esc(t("The word"))}</small>${impArtHtml(st.secret)}</div></div>` : ""}
+      <ul class="imp-tally">${st.order.map(id => `<li class="${id === st.imposter ? "is-imp" : ""}">${wvAv(nm(id))}<b>${esc(nm(id))}</b><span class="bar"><i style="width:${Math.round(100 * (tally[id] || 0) / most)}%"></i></span><span>${esc(t(tally[id] === 1 ? "{n} vote" : "{n} votes", { n: tally[id] || 0 }))}</span>${id === st.imposter ? `<em>${esc(t("imposter"))}</em>` : "<i></i>"}</li>`).join("")}</ul>
+      ${settings}<button class="btn wv-go big" data-imp="start" type="button" ${online.length < 3 ? "disabled" : ""}>${esc(t("Next round"))}</button>`;
   }
+  if (impSet("#imp-panel", panel) && st.phase === "guess" && st.amImposter) impPickerGrid();
+  const needsMe = (st.phase === "clues" && st.current === meId && (!prev || prev.current !== meId || prev.phase !== "clues")) || (prev && prev.phase !== st.phase && ["vote", "guess", "reveal"].includes(st.phase));
+  if (needsMe) setTimeout(() => { const pn = $("#imp-panel"); if (!pn) return; const r = pn.getBoundingClientRect(); if (r.top > innerHeight - 160 || r.bottom < 80) pn.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }); $("#imp-clue")?.focus({ preventScroll: true }); }, 80);
+  // players
   const table = st.players.filter(p => p.on || p.pts).sort((a, b) => b.pts - a.pts);
-  box.innerHTML = `<div class="wv-top"><div><span class="wv-code">${esc(t("Room"))} <b>${esc(WV.room)}</b></span><button class="btn" data-imp="copy" type="button">${esc(t("Copy link"))}</button><a class="btn link" href="/play">${esc(t("All games"))}</a></div>
-      <div class="wv-score"><span>${esc(t("Round {n}", { n: st.round || 0 }))}</span></div></div><p id="wv-status" class="wv-status" hidden></p>
-    <div class="wv-main"><div class="wv-board imp-board">${role}${st.phase !== "lobby" ? clues : ""}<div class="wv-panel">${panel}</div></div>
-      <aside class="wv-side"><h3>${esc(t("Players"))}</h3><ul class="wv-players">${table.map(p => `<li class="${p.on ? "on" : "off"}">${wvAv(p.name)}<b>${esc(p.name)}${p.id === meId ? ` <small>${esc(t("you"))}</small>` : ""}</b>${st.phase === "vote" && st.voted.includes(p.id) ? `<em class="ok">${esc(t("voted"))}</em>` : `<em class="none"></em>`}<span class="pp">${p.pts}</span></li>`).join("")}</ul>
-        <p class="wv-rule">${esc(t("Catch the imposter: 1 point each. Imposter gets away or guesses the word: 3 points."))}</p>
-        ${st.log.length ? `<h3>${esc(t("Last rounds"))}</h3><ol class="wv-log">${st.log.slice().reverse().map(l => `<li><span class="lp ${l.result === "imposter" ? "p4" : "p2"}">${l.result === "imposter" ? "🕵️" : "✓"}</span><span><b>${esc(l.secret || "")}</b><small>${esc(t("imposter: {name}", { name: l.imposter }))}</small></span></li>`).join("")}</ol>` : ""}</aside></div>`;
-  box.querySelector("[autofocus]")?.focus();
+  impSet("#imp-side", `<h3>${esc(t("Players"))}</h3><ul class="wv-players">${table.map(p => `<li class="${p.on ? "on" : "off"}">${wvAv(p.name)}<b>${esc(p.name)}${p.id === meId ? ` <small>${esc(t("you"))}</small>` : ""}</b>${st.phase === "vote" && st.voted.includes(p.id) ? `<em class="ok">${esc(t("voted"))}</em>` : st.phase === "clues" && st.current === p.id ? `<em class="mv">${esc(t("clue"))}</em>` : `<em class="none"></em>`}<span class="pp">${p.pts}</span></li>`).join("")}</ul>
+    <p class="wv-rule">${esc(t("Catch the imposter: 1 point each. Imposter gets away or guesses the word: 3 points. Just for fun."))}</p>
+    ${st.log.length ? `<h3>${esc(t("Last rounds"))}</h3><ol class="wv-log imp-log">${st.log.slice().reverse().map(l => `<li><span class="lp ${l.result === "imposter" ? "p4" : "p2"}">${l.result === "imposter" ? "✗" : "✓"}</span><span><b>${esc(l.secret || "")}</b><small>${esc(t(l.result === "imposter" ? "{name} got away" : "{name} was caught", { name: l.imposter }))}</small></span></li>`).join("")}</ol>` : ""}`);
+}
+// the imposter's guess: a searchable wall of hero cards and item tiles
+function impPickerGrid() {
+  const el = $("#imp-grid"), st = WV.st; if (!el || !st) return;
+  if (!IMP.ref) { el.innerHTML = `<p class="muted">${esc(t("Loading heroes and items…"))}</p>`; return; }
+  const cat = st.cat || st.category, q = IMP.q.trim().toLowerCase();
+  const tabs = cat === "heroes" ? [] : cat === "items" ? [["all", "All"], ["weapon", "Weapon"], ["vitality", "Vitality"], ["spirit", "Spirit"]] : [["all", "All"], ["heroes", "Heroes"], ["weapon", "Weapon"], ["vitality", "Vitality"], ["spirit", "Spirit"]];
+  const tab = tabs.some(x => x[0] === IMP.tab) ? IMP.tab : "all";
+  let pool = [];
+  if (cat !== "items" && (tab === "all" || tab === "heroes")) pool.push(...IMP.ref.heroes.map(h => h.name));
+  if (cat !== "heroes" && tab !== "heroes") pool.push(...IMP.ref.items.filter(i => tab === "all" || i.slot === tab).map(i => i.name));
+  if (q) pool = pool.filter(n => n.toLowerCase().includes(q));
+  if (!$("#imp-q")) el.innerHTML = `<div class="imp-pick-top"><input id="imp-q" type="search" placeholder="${esc(t("Search"))}" value="${esc(IMP.q)}" autocomplete="off"><div id="imp-tabs"></div></div><div class="imp-wall" id="imp-wall"></div><div class="imp-lock" id="imp-lock"></div>`;
+  $("#imp-tabs").innerHTML = tabs.length ? `<div class="seg">${tabs.map(([v, l]) => `<button type="button" data-imp="tab" data-v="${v}" aria-pressed="${tab === v}">${esc(t(l))}</button>`).join("")}</div>` : "";
+  const wall = $("#imp-wall"), top = wall.scrollTop;
+  wall.innerHTML = pool.map(n => `<button type="button" data-imp="pick" data-v="${esc(n)}" class="${IMP.pick === n ? "on" : ""}">${impArtHtml(n)}</button>`).join("") || `<p class="muted">${esc(t("Nothing matches."))}</p>`;
+  wall.scrollTop = top;
+  const lock = $("#imp-lock"); lock.classList.toggle("ready", !!IMP.pick);
+  lock.innerHTML = `${IMP.pick ? impArtHtml(IMP.pick, "mini") : ""}<span>${esc(IMP.pick ? t("Your guess: {w}", { w: IMP.pick }) : t("Tap a card to choose"))}</span><button class="btn wv-go" data-imp="lockguess" type="button" ${IMP.pick ? "" : "disabled"}>${esc(t("Lock in guess"))}</button>`;
 }
 
 // ---------- about and privacy ----------
