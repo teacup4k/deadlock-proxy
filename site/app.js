@@ -2311,7 +2311,7 @@ document.addEventListener("click", e => {
   const a = e.target.closest("a[href]");
   const row = !a && e.target.closest("tr[data-href]");
   const href = a ? a.getAttribute("href") : row ? row.dataset.href : null;
-  if (!href || !href.startsWith("/") || href.startsWith("//") || href.startsWith("/?") || (a && (a.target || a.hasAttribute("download")))) return;
+  if (!href || !href.startsWith("/") || href.startsWith("//") || href.startsWith("/?") || href.startsWith("/auth/") || (a && (a.target || a.hasAttribute("download")))) return;
   if (a && a.hasAttribute("disabled")) { e.preventDefault(); return; }
   e.preventDefault();
   if (href !== location.pathname + location.search) navigate(href);
