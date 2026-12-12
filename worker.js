@@ -10141,6 +10141,7 @@ async function handleSite(mode, url, env, ctx, headers, request) {
       return json(body, 200, 600);
     }
     if (mode === "wave_ref") return json(await buildWaveReference(env, ctx), 200, 21600);
+    if (mode === "items_lib") return json(await buildItemLibrary(env, ctx), 200, 21600);
     if (mode === "history_all" || mode === "history_items" || mode === "player_stats") {
       const who = String(url.searchParams.get("player") || "").toLowerCase();
       const id = Object.keys(SQUAD_MAP).find(k => SQUAD_MAP[k].toLowerCase() === who);
@@ -10444,14 +10445,7 @@ export default {
     if (mode === "weekly_report") {
       return await handleWeeklyReport(url, env, ctx, RESPONSE_HEADERS);
     }
-    if (mode === "items_probe") { // temporary: what the item assets look like
-      const r = await fetch(`${API_BASE}/assets/items/by-type/upgrade`, { headers: API_HEADERS }); const all = await r.json();
-      const pick = all.find(x => x.shopable && x.name === "Headshot Booster") || all.find(x => x.shopable);
-      const trim = v => JSON.stringify(v)?.slice(0, 900);
-      const h = await fetch(`${API_BASE}/assets/heroes?only_active=true`, { headers: API_HEADERS }).then(x => x.json()).catch(() => []);
-      return new Response(JSON.stringify({ n: all.length, keys: Object.keys(pick), name: pick.name, cost: pick.cost, tier: pick.item_tier, slot: pick.item_slot_type, description: trim(pick.description), components: pick.component_items, tooltip: trim(pick.tooltip_sections), props: trim(Object.fromEntries(Object.entries(pick.properties || {}).slice(0, 4))), activation: pick.activation, is_active: pick.is_active_item, hero_keys: Object.keys(h[0] || {}), hero_costbonus: trim(h[0]?.cost_bonuses), hero_purchase: trim(h[0]?.purchase_bonuses) }, null, 1), { headers: { "Content-Type": "application/json" } });
-    }
-    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live" || mode === "wave_ref" || mode === "history_all" || mode === "history_items" || mode === "player_stats") {
+    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live" || mode === "wave_ref" || mode === "items_lib" || mode === "history_all" || mode === "history_items" || mode === "player_stats") {
       return await handleSite(mode, url, env, ctx, RESPONSE_HEADERS);
     }
     if (mode === "upstream") {
@@ -11321,6 +11315,39 @@ async function buildWaveReference(env, ctx) {
   return { heroes, items };
 }
 
+
+// ---- The item library and build builder: every shop item, what it does, what it costs,
+// what it upgrades from and into, plus each hero's investment bonuses ("spikes").
+const plainText = h => String(h || "").replace(/<svg[\s\S]*?<\/svg>/gi, "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "")
+  .replace(/\{[^}]*\}/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").replace(/\s+([.,%])/g, "$1").trim();
+function libItem(it) {
+  const d = it.description, desc = [typeof d === "string" ? d : d?.desc, d?.active, d?.passive].filter(Boolean).map(plainText).filter(Boolean);
+  const loc = (it.tooltip_sections || []).flatMap(s => (s.section_attributes || []).map(a => plainText(a.loc_string))).filter(Boolean);
+  const stats = [];
+  for (const [k, p] of Object.entries(it.properties || {})) {
+    if (!p || !(p.tooltip_is_important || p.tooltip_is_elevated || p.tooltip_section === "innate")) continue;
+    const v = p.value; if (v == null || v === "" || Number(v) === 0) continue;
+    const label = plainText(p.label || "").replace(/^\W+|\W+$/g, ""); if (!label) continue;
+    const num = Number(v), val = Number.isFinite(num) ? (num > 0 && p.tooltip_section === "innate" ? "+" : "") + (Math.round(num * 100) / 100) : String(v);
+    stats.push([label, `${val}${plainText(p.postfix || "")}`, p.tooltip_section === "innate" ? 1 : 0]);
+    if (stats.length >= 7) break;
+  }
+  return { id: it.id, cls: it.class_name, name: it.name, image: it.shop_image_webp || it.image_webp || it.shop_image || it.image || null, slot: normalizeItemSlot(it.item_slot_type), tier: normalizeItemTier(it.item_tier),
+    cost: it.cost ?? null, active: !!it.is_active_item, desc: (desc.length ? desc : loc).join(" ").slice(0, 420), stats, up: Array.isArray(it.upgrades) ? it.upgrades.map(u => typeof u === "string" ? u : u?.class_name || u?.name || u?.id).filter(Boolean) : [] };
+}
+async function buildItemLibrary(env, ctx) {
+  const res = await getEndpointData("assets:shoplib:v2", `${API_BASE}/assets/items/by-type/upgrade`, CONFIG.TTL.ITEM_ASSETS, env, ctx, false, raw => {
+    const all = (Array.isArray(raw) ? raw : []).filter(it => it.name && !it.disabled && it.shopable);
+    const items = all.map(libItem), byCls = Object.fromEntries(items.map(x => [x.cls, x])), byId = Object.fromEntries(items.map(x => [String(x.id), x])), byName = Object.fromEntries(items.map(x => [x.name, x]));
+    // "upgrades" can point either way; sort each link by tier into "from" (components) and "into"
+    for (const x of items) for (const ref of x.up) { const o = byCls[ref] || byId[String(ref)] || byName[ref]; if (!o || o === x) continue;
+      const lo = (o.tier || 0) < (x.tier || 0) ? o : x, hi = lo === o ? x : o; (hi.from ||= []).includes(lo.id) || hi.from.push(lo.id); (lo.into ||= []).includes(hi.id) || lo.into.push(hi.id); }
+    return items.map(({ up, cls, ...x }) => x).sort((a, b) => (a.tier || 0) - (b.tier || 0) || String(a.slot).localeCompare(String(b.slot)) || a.name.localeCompare(b.name));
+  });
+  const art = await ensureOfficialHeroArt(env, ctx) || {};
+  const heroes = Object.entries(art).filter(([, h]) => h.live && h.name).map(([id, h]) => ({ id: num(id), name: h.name, image: h.small || h.card, card: h.card, spikes: h.spikes || {} })).sort((a, b) => a.name.localeCompare(b.name));
+  return { items: res.data || [], heroes };
+}
 
 // ============================================================
 // SIGN IN WITH DISCORD (only the five squad accounts)
