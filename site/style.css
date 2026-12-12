@@ -2175,3 +2175,60 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 @media (max-width:900px){.hz-top{grid-template-columns:1fr 1fr}.hz-card.first{grid-column:1/-1}}
 @media (max-width:600px){.hz-top{grid-template-columns:1fr}.hz-card{min-height:250px}.hz-card.first{min-height:280px}.hz-name{font-size:26px}}
 @media (prefers-reduced-motion:reduce){.hz-card{animation:none}.hz-art img{transition:none}}
+
+/* pass: fill the empty space */
+.who li{grid-template-columns:76px 112px 74px 26px 54px minmax(40px,1fr) 78px}
+.who .rbar{height:8px;border-radius:4px;background:rgba(156,135,99,.18);overflow:hidden}
+.who .rbar i{display:block;height:100%;border-radius:4px;opacity:.85}
+.who .souls{text-align:end;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink-2);white-space:nowrap}
+.who .souls small{font-weight:500;color:var(--ink-3);font-size:.8em}
+.slip.compact .who li{grid-template-columns:62px minmax(0,96px) 66px 22px 48px minmax(20px,1fr) 0}
+.slip.compact .who .souls{display:none}
+@media (max-width:900px){.who li{grid-template-columns:70px minmax(0,100px) 70px 24px 50px minmax(20px,1fr) 0}.who .souls{display:none}}
+@media (max-width:720px){.who li,.slip.compact .who li{grid-template-columns:minmax(0,1fr) auto 22px 48px}.who .rbar,.who .souls{display:none}}
+.sq-cards>:last-child:nth-child(odd):not(:first-child){grid-column:1/-1}
+.sheet.news .honours .clips{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+.sheet.news .gos-grid{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.st-career{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.slip.compact .who .rbar{display:none}
+.slip.compact .who li{grid-template-columns:62px minmax(0,96px) 66px 22px 48px}
+/* home sidebar: everyone's week and the party shortcut */
+.hw-list{margin-top:18px;display:grid;gap:6px}
+.hw-list h3{margin:0 0 4px;font:400 20px var(--display);color:var(--paper-hi)}
+.hw{display:grid;grid-template-columns:30px minmax(0,1fr) 40px 70px 36px;align-items:center;gap:9px;padding:6px 8px;border-radius:9px;background:rgba(244,236,218,.06);color:var(--paper-hi);text-decoration:none;font:600 15px var(--cond);transition:background .15s}
+.hw:hover{background:rgba(244,236,218,.13)}
+.hw img{width:30px;height:30px;border-radius:50%;object-fit:cover;border:1.5px solid var(--brass)}
+.hw .wl{color:var(--paper-lo);font-variant-numeric:tabular-nums}
+.hw .bar{height:6px;border-radius:3px;background:rgba(244,236,218,.15);overflow:hidden}
+.hw .bar i{display:block;height:100%;background:linear-gradient(90deg,#8A5A12,var(--gold))}
+.hw .avg{text-align:end;color:var(--gold)}
+.home-party{display:flex;align-items:center;gap:12px;margin-top:16px;padding:12px 14px;border-radius:12px;text-decoration:none;color:var(--paper-hi);background:linear-gradient(120deg,#2E6F8E,#9A2B22);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.18);transition:transform .15s,filter .15s}
+.home-party:hover{transform:translateY(-2px);filter:brightness(1.08)}
+.home-party span{flex:1;display:grid;gap:2px}
+.home-party b{font:400 20px var(--display)}
+.home-party small{font:500 13.5px var(--cond);opacity:.85}
+.home-party em{font-style:normal;font:700 15px var(--cond);padding:6px 14px;border-radius:8px;background:rgba(0,0,0,.25)}
+.slip.compact .who li.tight{grid-template-columns:minmax(0,1fr) auto 22px 48px}
+.slip.compact .who li.tight .hero{display:none}
+/* phones: medals two to a row, weekly grids two to a row, box score fits */
+@media (max-width:600px){
+  .medals{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .medal{flex-direction:column}
+  .case{width:auto;min-height:96px}
+  .medal b{font-size:15px}.medal .how{font-size:13px}
+  .sheet.news .honours .clips,.sheet.news .gos-grid{grid-template-columns:1fr}
+  .sheet.news .sqtable.box{font-size:14px}
+  .sheet.news .sqtable.box th,.sheet.news .sqtable.box td{padding-inline:4px}
+}
+.party-card{position:relative;padding-right:190px;min-height:170px}
+.party-art{position:absolute;right:18px;top:50%;transform:translateY(-50%);width:150px;opacity:.95;transition:transform .3s cubic-bezier(.3,1.5,.5,1)}
+.party-card:hover .party-art{transform:translateY(-50%) rotate(-3deg) scale(1.05)}
+.party-art svg{display:block;width:100%;height:auto}
+@media (max-width:600px){.party-card{padding-right:20px;padding-top:96px}.party-art{top:14px;right:auto;left:20px;transform:none;width:120px}.party-card:hover .party-art{transform:none}}
+@media (max-width:600px){
+  .st-career{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .st-career>div{padding:7px 9px}.st-career b{font-size:18px}.st-career small{font-size:11.5px}
+  /* every stat: you next to your rank's average; the rest is on wider screens */
+  .lgr.st th:nth-child(3),.lgr.st th:nth-child(4),.lgr.st th:nth-child(5),.lgr.st td:nth-child(3):not([colspan]),.lgr.st td:nth-child(4),.lgr.st td:nth-child(5){display:none}
+  .lgr.st td,.lgr.st th{white-space:normal}
+}

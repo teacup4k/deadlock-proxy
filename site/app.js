@@ -147,7 +147,7 @@ function gameSlip(g, compact = false) {
   const stamp = g.result === "split" ? t("VS") : word;
   // the whole hero card art (no server-side crop); CSS shows head and shoulders
   const fan = g.rows.slice(0, 5).map((r, i) => `<span class="panel" style="--i:${i}">${img(thumb(r.hero_image, compact ? 160 : 220), r.hero)}</span>`).join("");
-  const lines = g.rows.map(r => `<li${compact && g.rows.length > 3 ? ' class="tight"' : ""}><b>${esc(r.name)}</b><span class="hero">${esc(r.hero)}</span><span class="kda">${L(`${r.k}/${r.d}/${r.a}`)}</span>${seal(r.grade, r.grade_color)}<span class="rt">${pct(r.rating)}</span></li>`).join("");
+  const lines = g.rows.map(r => `<li${compact && g.rows.length > 3 ? ' class="tight"' : ""}><b>${esc(r.name)}</b><span class="hero">${esc(r.hero)}</span><span class="kda">${L(`${r.k}/${r.d}/${r.a}`)}</span>${seal(r.grade, r.grade_color)}<span class="rt">${pct(r.rating)}</span><span class="rbar" aria-hidden="true"><i style="width:${Math.max(3, Math.min(100, r.rating || 0)).toFixed(1)}%;background:${esc(r.grade_color || "#9C8763")}"></i></span><span class="souls">${r.souls != null ? `${k(r.souls)} <small>${esc(t("souls"))}</small>` : ""}</span></li>`).join("");
   return `<a class="slip ${g.result} ${compact ? "compact" : ""}" href="${matchHref(g.match_id, lead?.name)}" style="--n:${Math.min(n, 5)}" aria-label="${esc(t("Open the scoreboard: {who}, {res}", { who: tx(g.together), res: word }))}">
     <span class="fan" aria-hidden="true">${fan}</span>
     <span class="slip-body">
@@ -193,6 +193,8 @@ async function viewHome(soft) {
         </div>` : `<p class="muted">${esc(t("The week's numbers aren't ready yet."))}</p>`}
         ${w?.potw ? `<div class="potw">${img(thumb(potw?.photo, 128, 128), w.potw.nickname)}<div><small>${esc(t("Leading the week"))}</small><b>${esc(w.potw.nickname)}</b><div class="muted num">${t("avg {r} over {n} games", { r: pct(w.potw.avg_rating), n: w.potw.games })}</div></div></div>` : ""}
         <a class="btn" href="/weekly/current">${esc(t("Open the weekly report"))}</a>
+        ${(() => { const ws = d.players.filter(x => x.week?.games).sort((a, b) => (b.week.avg_rating || 0) - (a.week.avg_rating || 0)); return ws.length ? `<div class="hw-list"><h3>${esc(t("Everyone's week"))}</h3>${ws.map(x => `<a href="/p/${slug(x.name)}/week" class="hw">${img(thumb(x.photo, 64, 64), x.name)}<b>${esc(x.name)}</b><span class="wl">${x.week.wins}–${x.week.games - x.week.wins}</span><span class="bar"><i style="width:${Math.round(x.week.avg_rating || 0)}%"></i></span><span class="avg">${Number(x.week.avg_rating || 0).toFixed(0)}%</span></a>`).join("")}</div>` : ""; })()}
+        <a class="home-party" href="/play"><span><b>${esc(t("Party games"))}</b><small>${esc(t("Wavelength and Imposter for the squad, right in the browser."))}</small></span><em>${esc(t("Play"))}</em></a>
       </aside>
     </div>`;
   startLive();
@@ -760,7 +762,7 @@ async function fillTab(box, p, tab, arg) {
     else if (tab === "rank") await tabRank(box, p);
     else if (tab === "stats") await tabStats(box, p);
     else if (tab === "album") await tabAlbum(box, p);
-    else if (tab === "week") await tabWeek(box, p, arg === "last" ? "last" : "current");
+    else if (tab === "week") await tabWeek(box, p, arg === "last" ? "last" : "current", arg == null);
     else tabPictures(box, p);
   } catch (e) { box.innerHTML = errorBox(e); }
   box.style.opacity = ""; box.style.minHeight = "";
@@ -1198,10 +1200,12 @@ function medalTile(b, who) {
     <div class="meta">${esc(others ? t(others === 1 ? "{n} of the squad has it" : "{n} of the squad have it", { n: others }) : t("Nobody has it yet"))}</div></div></div>`;
 }
 
-async function tabWeek(box, p, which) {
+async function tabWeek(box, p, which, auto = false, fellBack = false) {
   const w = await api(`type=weekly_report&player=${encodeURIComponent(p.name)}${which === "current" ? "&week=current" : ""}`, 60000);
+  if (auto && which === "current" && !w.games) return tabWeek(box, p, "last", false, true);
+  if (fellBack && !w.games) return tabWeek(box, p, "current");
   const seg = `<div class="seg" role="group" aria-label="${esc(t("Which week"))}"><button type="button" data-w="current" aria-pressed="${which === "current"}">${esc(t("This week"))}</button><button type="button" data-w="last" aria-pressed="${which === "last"}">${esc(t("Last week"))}</button></div>`;
-  box.innerHTML = `<div class="head" style="margin-bottom:6px"><div class="num muted" style="font:600 17px var(--cond)">${L(esc(w.period))}</div>${seg}</div>
+  box.innerHTML = `${fellBack ? `<div class="note" style="margin-bottom:10px">${esc(t("{name} hasn't played since Friday, so here's last week.", { name: p.name }))}</div>` : ""}<div class="head" style="margin-bottom:6px"><div class="num muted" style="font:600 17px var(--cond)">${L(esc(w.period))}</div>${seg}</div>
     ${w.games ? `<div class="strip" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:10px">
       <div class="stat"><small>${esc(t("Games"))}</small><b>${w.games}</b></div>
       <div class="stat"><small>${esc(t("Record"))}</small><b>${L(`${w.wins}–${w.losses}`)}</b></div>
@@ -2164,11 +2168,19 @@ const GAMES = {
   wavelength: { name: "Wavelength", blurb: "One of you sees where the target sits between two ideas and gives a hint. Everyone turns their own needle to match.", min: 2 },
   imposter: { name: "Imposter", blurb: "Everyone gets the same secret hero except one. Give one-word clues, then vote out who's faking it.", min: 3 }
 };
+// little drawings for the two games: a dial for Wavelength, a line-up with one faker for Imposter
+const PARTY_ART = {
+  wavelength: `<svg viewBox="0 0 160 96"><path d="M10 88 A70 70 0 0 1 150 88" fill="#E8DBC0" stroke="#5E4A2E" stroke-width="3"/>
+    <path d="M80 88 L36.6 33.1 A70 70 0 0 1 60.3 20.8Z" fill="#E8B04A"/><path d="M80 88 L60.3 20.8 A70 70 0 0 1 99.7 20.8Z" fill="#D2584A"/><path d="M80 88 L99.7 20.8 A70 70 0 0 1 123.4 33.1Z" fill="#E8B04A"/>
+    <line x1="80" y1="88" x2="96" y2="26" stroke="#1C140D" stroke-width="4" stroke-linecap="round"/><circle cx="80" cy="88" r="8" fill="#1C140D"/></svg>`,
+  imposter: `<svg viewBox="0 0 160 96">${[0, 1, 2, 3].map(i => { const x = 22 + i * 38, bad = i === 2; return `<circle cx="${x}" cy="40" r="14" fill="${bad ? "#9A2B22" : "#5E4A2E"}"/><path d="M${x - 19} 86 Q${x - 19} 58 ${x} 58 Q${x + 19} 58 ${x + 19} 86Z" fill="${bad ? "#9A2B22" : "#5E4A2E"}"/>${bad ? `<text x="${x}" y="47" text-anchor="middle" font-size="20" font-weight="700" fill="#FFE9E4" font-family="Georgia,serif">?</text>` : ""}`; }).join("")}</svg>`
+};
 async function viewPlay() {
   wvClose();
   siteData().catch(() => {});
   view.innerHTML = `<div class="head"><div><h1>${esc(t("Party games"))}</h1><p class="lede">${esc(t("Games for the squad to play together on Discord. Everyone opens the same table, no codes or passwords."))}</p></div></div>
     <div class="party-grid">${Object.entries(GAMES).map(([key, g]) => `<article class="party-card ${key}">
+      <span class="party-art" aria-hidden="true">${PARTY_ART[key]}</span>
       <h2>${esc(t(g.name))}</h2><p>${esc(t(g.blurb))}</p><small>${esc(t("{n}+ players", { n: g.min }))}</small>
       <div class="row"><a class="btn wv-go" href="/${key}/SQUAD">${esc(t("Join the squad table"))}</a><button class="btn link" type="button" data-newtable="${key}">${esc(t("Start a separate table"))}</button></div></article>`).join("")}</div>
     <section class="party-live"><h2 class="mx-h2">${esc(t("Tables open now"))}</h2><div id="wv-rooms"><p class="muted">${esc(t("Looking…"))}</p></div></section>
