@@ -9638,7 +9638,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "44";
+const SITE_BUILD = "45";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9866,7 +9866,7 @@ async function squadLiveMatches(env) {
 }
 
 const SITE_HOSTS = new Set(["fairfaxstats.com", "www.fairfaxstats.com"]);
-const SITE_PATH = /^\/(games|medals|weekly|boards|memories|wavelength|imposter|play|about|test|p|match|site)(\/|$)/;
+const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|play|about|test|p|match|site)(\/|$)/;
 
 // One match, trimmed down for the website's scoreboard (the full scoreboard JSON is over 1 MB).
 const SITE_LANES = { 1: "Yellow", 4: "Blue", 6: "Green" };

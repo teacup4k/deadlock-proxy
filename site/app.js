@@ -533,7 +533,7 @@ function squadCard(m, p, isFocus) {
         <span><small>${esc(t("Healing"))}</small><b>${k(p.heal)}</b>${placeTag(m, p, "heal")}</span>
         <span><small>${esc(t("Accuracy"))}</small><b>${p.acc != null ? `${Math.round(p.acc)}%` : "—"}</b></span>
       </div>
-      ${fresh.length ? `<div class="sq-new">${fresh.map(b => `<span class="sq-medal" style="--tc:${TIER_COLOR[b.tier]}">${medalArt(b.tier, "have", "", b.cat)}${esc(t("First time: {m}", { m: medalName(b.id, b.name) }))}</span>`).join("")}</div>` : ""}
+      ${fresh.length ? `<div class="sq-new">${fresh.map(b => `<span class="sq-medal" style="--tc:${TIER_COLOR[b.tier]}">${medalArt(b.tier, "have", "", b.cat, b.id)}${esc(t("First time: {m}", { m: medalName(b.id, b.name) }))}</span>`).join("")}</div>` : ""}
     </div>
     <div class="sq-more"><div>
       <div class="sq-more-grid">
@@ -1045,7 +1045,7 @@ async function tabAlbum(box, p) {
       return `<section class="album-page ${tier}" style="--ink:${STAMP_INK[tier]}"><header><h3>${esc(t(TIER_NAME[tier]))}</h3><span>${esc(t("{a} of {b} · worth {v} points each", { a: have, b: list.length, v: STAMP_VALUE[tier] }))}</span></header>
         <div class="album-grid">${list.map((b, i) => { const me = b.players[p.name] || {}, got = me.times > 0;
           return `<figure class="slot ${got ? "got" : "empty"} ${b.tier}" style="--tilt:${[-2, 1.5, -1, 2.2, -1.6, .8][i % 6]}deg">
-            <div class="mount">${got ? (b.tier === "legendary" ? holo(medalArt(b.tier, "have", me.times > 1 ? `×${me.times}` : "", b.cat)) : medalArt(b.tier, "have", me.times > 1 ? `×${me.times}` : "", b.cat)) : `<span class="ghost">${medalArt(b.tier, "have", "", b.cat)}</span>`}</div>
+            <div class="mount">${got ? (b.tier === "legendary" ? holo(medalArt(b.tier, "have", me.times > 1 ? `×${me.times}` : "", b.cat, b.id)) : medalArt(b.tier, "have", me.times > 1 ? `×${me.times}` : "", b.cat, b.id)) : `<span class="ghost">${medalArt(b.tier, "have", "", b.cat, b.id)}</span>`}</div>
             <figcaption><b>${esc(medalName(b.id, b.name))}</b><span>${esc(medalHow(b.id, b.how))}</span>${got ? `<span class="slot-first">${esc(me.first_time ? t("First on {d}", { d: day(me.first_time) }) : t("Earned"))}${me.times > 1 ? ` · ${esc(t("{n} times", { n: me.times }))}` : ""}</span>` : ""}
               ${!got && me.goal ? `<span class="slot-best">${L(esc(t("Best {a} of {b}", { a: me.best, b: me.goal })))}</span>` : ""}</figcaption></figure>`; }).join("")}</div></section>`; }).join("")}`;
 }
@@ -1102,7 +1102,37 @@ const STAMP_ICON = {
 };
 // engraving: fine lines across the picture, drawn once
 const STAMP_LINES = Array.from({ length: 13 }, (_, i) => `M9 ${10.5 + i * 3}h42`).join("");
-function medalArt(tier, state, label = "", cat = "") {
+// Each medal is matched with a shop item of the same tier (Common = Tier 1 ... Legendary = Tier 4),
+// picked because it fits what the medal is for. The item's art is the picture on the stamp.
+const MEDAL_ITEM = {
+  // legendary · tier 4
+  bloodbath: "Leech", ace: "Ricochet", one_man_army: "Juggernaut", whole_show: "Vortex Web", ghost: "Ethereal Shift", wrecking_ball: "Glass Cannon",
+  artillery: "Lightning Scroll", flawless_contract: "Lucky Shot", unpaid_overtime: "Cheat Death", demolition_man: "Crushing Fists", whale: "Boundless Spirit",
+  the_mint: "Spiritual Overflow", harvest_moon: "Siphon Bullets", iron_curtain: "Inhibitor", lane_executioner: "Silencer", saint: "Healing Tempo",
+  immovable: "Unstoppable", miracle: "Divine Barrier", endurance: "Indomitable",
+  // rare · tier 3
+  rampage: "Berserker", double_duty: "Heroic Aura", chain_reaction: "Tesla Bullets", untouchable: "Veil Walker", surgeon: "Headhunter", heavy_hitter: "Hollow Point",
+  firing_line: "Burst Fire", spotless_ledger: "Sharpshooter", lone_wolf: "Shadow Weave", everywhere_at_once: "Warp Stone", siege_engine: "Tankbuster",
+  monopoly: "Spirit Snatch", tycoon: "Surge of Power", harvester: "Torment Pulse", all_in: "Fury Trance", gatekeeper: "Silence Wave", field_medic: "Rescue Beam",
+  bulwark: "Metal Skin", blitz: "Express Shot",
+  // uncommon · tier 2
+  killing_spree: "Intensifying Magazine", team_player: "Enchanter's Emblem", ringleader: "Slowing Hex", s_class: "Active Reload", suppressing_fire: "Titanic Magazine",
+  thick_of_it: "Kinetic Dash", shock_absorber: "Battle Vest", money_printer: "Trophy Collector", comeback_kid: "Return Fire", bruiser: "Swift Striker",
+  wrecker: "Bullet Resist Shredder", patch_up: "Healing Booster", clean_sheet: "Reactive Barrier", lane_lead: "Opening Rounds", lane_bully: "Split Shot",
+  hoarder: "Restorative Locket", stacked: "Arcane Surge",
+  // common · tier 1
+  double_digits: "Headshot Booster", helping_hand: "Healing Rite", busy_night: "Extra Stamina", good_work: "High-Velocity Rounds", top_of_team: "Mystic Burst",
+  top_of_ledger: "Golden Goose Egg", triple_threat: "Rapid Rounds", farmer: "Monster Rounds", long_shift: "Extra Regen", full_squad: "Extra Health",
+  lane_won: "Spirit Strike", careful: "Grit", big_spender: "Extended Magazine", rejuv_run: "Sprint Boots", squad_night: "Mystic Regeneration",
+  first_blood: "Close Quarters", pickpocket: "Restorative Shot"
+};
+const ITEM_MEDAL = Object.fromEntries(Object.entries(MEDAL_ITEM).map(([m, i]) => [i, m]));
+let ITEM_LIB = null, ITEM_LIB_P = null, ITEM_BY_NAME = {}, ITEM_BY_ID = {};
+const itemLib = () => ITEM_LIB_P ||= api("type=items_lib", 21600000).then(r => {
+  ITEM_LIB = r; ITEM_BY_NAME = Object.fromEntries((r.items || []).map(x => [x.name, x])); ITEM_BY_ID = Object.fromEntries((r.items || []).map(x => [String(x.id), x])); return r;
+}).catch(e => { ITEM_LIB_P = null; throw e; });
+const medalItem = id => ITEM_BY_NAME[MEDAL_ITEM[id]] || null;
+function medalArt(tier, state, label = "", cat = "", id = "") {
   if (state === "missing") return `<svg class="medal-art stamp-art blind" viewBox="-2 -2 64 76" aria-hidden="true">
     <path d="${STAMP_PERF}" class="b-d"/><text x="30" y="43" text-anchor="middle" class="b-q">?</text></svg>`;
   const ink = STAMP_INK[tier] || STAMP_INK.common, icon = STAMP_ICON[cat] || STAMP_ICON[tier] || STAMP_ICON.common;
@@ -1115,7 +1145,7 @@ function medalArt(tier, state, label = "", cat = "") {
     <rect x="5" y="5" width="50" height="62" rx="1" class="s-frame"/>
     <rect x="8.5" y="8.5" width="43" height="41" class="s-pic"/>
     <path d="${STAMP_LINES}" class="s-eng"/>
-    <g class="s-icon" transform="translate(18 17)">${icon}</g>
+    ${medalItem(id)?.image ? `<image href="${esc(medalItem(id).image)}" x="11" y="10.5" width="38" height="37" preserveAspectRatio="xMidYMid meet" class="s-item"/>` : `<g class="s-icon" transform="translate(18 17)">${icon}</g>`}
     <text x="10" y="61.8" class="s-word">FAIRFAX</text><text x="50.5" y="62.6" text-anchor="end" class="s-val">${STAMP_VALUE[tier] ?? ""}</text>
     ${tier === "legendary" ? `<path d="M5 5h50L30 36z" class="s-foil"/>` : ""}
     ${post}</svg>`;
@@ -1150,11 +1180,11 @@ const holo = art => `<span class="holo"><span class="holo-in">${art}<i class="ho
   }, { passive: true });
   document.addEventListener("pointerleave", off); document.addEventListener("pointerdown", e => { if (!e.target.closest?.(".holo")) off(); });
 })();
-const hang = (tier, state, label, cat) => `<span class="hang ${state}">${medalArt(tier, state, label, cat)}<span class="shine"></span></span>`;
+const hang = (tier, state, label, cat, id) => `<span class="hang ${state}">${medalArt(tier, state, label, cat, id)}<span class="shine"></span></span>`;
 // The top of a medal card. Claimed: the medal on velvet under a spotlight (it turns toward the mouse).
 // Not claimed: a ring that fills with how close the best attempt is, with that player's face inside.
-function medalCase(tier, have, label, ring, cat) {
-  if (have) return `<div class="case velvet" aria-hidden="true"><span class="spot"></span>${tier === "legendary" ? holo(medalArt(tier, "have", label, cat)) : hang(tier, "have", label, cat)}</div>`;
+function medalCase(tier, have, label, ring, cat, id) {
+  if (have) return `<div class="case velvet" aria-hidden="true"><span class="spot"></span>${tier === "legendary" ? holo(medalArt(tier, "have", label, cat, id)) : hang(tier, "have", label, cat, id)}</div>`;
   const pctv = Math.max(0, Math.min(99.9, ring?.pct || 0)), C = 2 * Math.PI * 40;
   return `<div class="case blank" aria-hidden="true"><svg class="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" class="track"/><circle cx="50" cy="50" r="40" class="fill" stroke-dasharray="${(C * pctv / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 50 50)"/></svg>
     <span class="ring-in">${ring?.faces?.length ? `<span class="ring-faces n${Math.min(2, ring.faces.length)}">${ring.faces.slice(0, 2).map(nm => img(thumb(photoOf(nm), 96, 96), nm)).join("")}</span>` : `<span class="ring-q">?</span>`}</span>
@@ -1193,7 +1223,7 @@ async function viewMedals(soft, tier) {
       <div class="toolbar"><div class="filters" role="group" aria-label="${esc(t("Show"))}">${[["all", "All"], ["claimed", "Claimed"], ["unclaimed", "Nobody has it"]].map(([key, l]) => `<button type="button" data-f="${key}" aria-pressed="${squadShow === key}">${esc(t(l))}</button>`).join("")}</div></div>
       <div class="medals">${list.map(b => {
         const c = b.holders ? null : closest(b);
-        return `<div class="medal ${b.holders ? "have" : "missing"} ${b.tier}" style="--tc:${TIER_COLOR[b.tier]}">${medalCase(b.tier, !!b.holders, `${b.holders}/5`, c ? { pct: c.r * 100, faces: c.names } : null, b.cat)}
+        return `<div class="medal ${b.holders ? "have" : "missing"} ${b.tier}" style="--tc:${TIER_COLOR[b.tier]}">${medalCase(b.tier, !!b.holders, `${b.holders}/5`, c ? { pct: c.r * 100, faces: c.names } : null, b.cat, b.id)}
           <div class="label"><b>${esc(medalName(b.id, b.name))}</b><div class="how">${esc(medalHow(b.id, b.how))}</div>
           ${holderRow(b, m.squad)}
           ${c ? `<div class="meta">${L(esc(`${c.nm} · ${c.best} / ${c.goal}`))}</div>` : !b.holders ? `<div class="meta">${esc(t("Nobody has come close yet."))}</div>` : ""}</div></div>`;
@@ -1209,7 +1239,7 @@ function medalTile(b, who) {
   const style = `style="--tc:${TIER_COLOR[b.tier]}"`;
   const head = `<b>${esc(medalName(b.id, b.name))}</b><div class="how">${esc(medalHow(b.id, b.how))}</div>`;
   if (me.times) {
-    return `<div class="medal have ${b.tier}" ${style}>${medalCase(b.tier, true, `×${me.times}`, null, b.cat)}<div class="label">${head}
+    return `<div class="medal have ${b.tier}" ${style}>${medalCase(b.tier, true, `×${me.times}`, null, b.cat, b.id)}<div class="label">${head}
       <div class="meta">${me.first_time ? `${esc(t("First on {d}", { d: day(me.first_time) }))} · ` : ""}${esc(b.holders === 1 ? t("Only one in the squad") : t("{n} of 5 have it", { n: b.holders }))}</div></div></div>`;
   }
   return `<div class="medal missing ${b.tier}" ${style}>${medalCase(b.tier, false, "", me.goal ? { pct: me.ratio != null ? me.ratio * 100 : me.pct, faces: [who] } : null)}<div class="label">${head}
@@ -2473,6 +2503,138 @@ function impPickerGrid() {
   lock.innerHTML = `${IMP.pick ? impArtHtml(IMP.pick, "mini") : ""}<span>${esc(IMP.pick ? t("Your guess: {w}", { w: IMP.pick }) : t("Tap a card to choose"))}</span><button class="btn wv-go" data-imp="lockguess" type="button" ${IMP.pick ? "" : "disabled"}>${esc(t("Lock in guess"))}</button>`;
 }
 
+// ---------- Items: the library (every item, what it does, its medal) and the build builder ----------
+const ITEM_SLOTS = [["weapon", "Weapon"], ["vitality", "Vitality"], ["spirit", "Spirit"]];
+const TIER_MEDAL = { 1: "common", 2: "uncommon", 3: "rare", 4: "legendary" };
+const SPIKE_WORD = { weapon: "% weapon damage", vitality: "% bonus health", spirit: " spirit power" };
+const IT = { slot: "all", tier: 0, q: "", medal: false };
+let MEDALS_BY_ID = null;
+const medalsById = () => MEDALS_BY_ID ? Promise.resolve(MEDALS_BY_ID) : api("type=medal_case", 600000).then(m => (MEDALS_BY_ID = Object.fromEntries((m.badges || []).map(b => [b.id, b])))).catch(() => ({}));
+const itemIcon = (x, size = 64) => `<span class="ii s-${x.slot}" style="--sc:${SLOT_COLOR[x.slot] || "#8C7A5B"}">${x.image ? `<img src="${esc(x.image)}" alt="" loading="lazy">` : `<b>${esc(x.name.split(/\s+/).map(w => w[0]).join("").slice(0, 3))}</b>`}<i>${"◆".repeat(x.tier || 0)}</i></span>`;
+const costTxt = c => c == null ? "—" : n(c);
+function itemsTabs(cur) {
+  return `<div class="head"><div><h1>${esc(t("Items"))}</h1><p class="lede">${esc(t(cur === "build" ? "Plan a build: what it costs, how many souls go into each type, and the investment bonuses your hero unlocks along the way." : "Every item in the shop and what it does. The ones with a stamp are the item on that medal."))}</p></div></div>
+    <nav class="subtabs" aria-label="${esc(t("Items"))}"><a href="/items" ${cur !== "build" ? 'aria-current="page"' : ""}>${esc(t("Item library"))}</a><a href="/items/build" ${cur === "build" ? 'aria-current="page"' : ""}>${esc(t("Build builder"))}</a></nav>`;
+}
+function itemFilters(st, extra = "") {
+  return `<div class="it-bar"><input class="it-q" type="search" placeholder="${esc(t("Search items"))}" value="${esc(st.q)}" aria-label="${esc(t("Search items"))}">
+    <div class="seg" role="group">${[["all", "All"], ...ITEM_SLOTS].map(([v, l]) => `<button type="button" data-f="slot" data-v="${v}" aria-pressed="${st.slot === v}" ${v !== "all" ? `style="--sc:${SLOT_COLOR[v]}"` : ""}>${esc(t(l))}</button>`).join("")}</div>
+    <div class="seg" role="group">${[0, 1, 2, 3, 4, 5].map(v => `<button type="button" data-f="tier" data-v="${v}" aria-pressed="${st.tier === v}">${v ? `T${v}` : esc(t("Every tier"))}</button>`).join("")}</div>${extra}</div>`;
+}
+const itemMatch = (x, st) => (st.slot === "all" || x.slot === st.slot) && (!st.tier || x.tier === st.tier) && (!st.medal || ITEM_MEDAL[x.name]) && (!st.q || `${x.name} ${x.desc}`.toLowerCase().includes(st.q.toLowerCase()));
+async function viewItems() {
+  view.innerHTML = itemsTabs("lib") + `<div id="it-body"><div class="skel" style="height:300px"></div></div>`;
+  const [lib] = await Promise.all([itemLib(), medalsById()]);
+  const body = $("#it-body");
+  const draw = () => {
+    const list = lib.items.filter(x => itemMatch(x, IT)), tiers = [...new Set(list.map(x => x.tier))].sort();
+    body.querySelector(".it-list")?.remove();
+    const html = `<div class="it-list">${tiers.length ? tiers.map(tr => { const xs = list.filter(x => x.tier === tr), cost = xs[0]?.cost;
+      return `<section class="it-tier"><header><h2>${esc(t("Tier {n}", { n: tr }))}</h2><span>${esc(t("{c} souls", { c: costTxt(cost) }))}${TIER_MEDAL[tr] ? ` · ${esc(t("matches {m} medals", { m: t(TIER_NAME[TIER_MEDAL[tr]]) }))}` : ""}</span></header>
+        <div class="it-grid">${xs.map(x => { const mid = ITEM_MEDAL[x.name], md = mid && MEDALS_BY_ID?.[mid];
+          return `<button type="button" class="it-card ${mid ? "medal" : ""}" data-item="${x.id}" style="--sc:${SLOT_COLOR[x.slot] || "#8C7A5B"}">${itemIcon(x)}<span class="it-txt"><b>${esc(x.name)}</b><small>${esc(t(ITEM_SLOTS.find(s => s[0] === x.slot)?.[1] || ""))}${x.active ? ` · ${esc(t("Active"))}` : ""}</small><em>${esc(x.desc || x.stats.slice(0, 2).map(s => `${s[1]} ${s[0]}`).join(", "))}</em></span>
+            ${mid ? `<span class="it-medal">${medalArt(TIER_MEDAL[x.tier] || "common", "have", "", md?.cat || "", mid)}<span>${esc(medalName(mid, md?.name || mid))}</span></span>` : ""}</button>`; }).join("")}</div></section>`; }).join("") : `<div class="note">${esc(t("No items match."))}</div>`}</div>`;
+    body.insertAdjacentHTML("beforeend", html);
+  };
+  body.innerHTML = itemFilters(IT, `<label class="it-check"><input type="checkbox" data-f="medal" ${IT.medal ? "checked" : ""}> ${esc(t("Only items on a medal"))}</label>`) + `<p class="muted it-count"></p>`;
+  draw();
+  wireItemFilters(body, IT, draw);
+  body.addEventListener("click", e => { const c = e.target.closest("[data-item]"); if (c) openItem(c.dataset.item); });
+}
+function wireItemFilters(box, st, draw) {
+  let qt;
+  box.addEventListener("input", e => { if (e.target.matches(".it-q")) { clearTimeout(qt); qt = setTimeout(() => { st.q = e.target.value; draw(); }, 150); } });
+  box.addEventListener("change", e => { if (e.target.matches('[data-f="medal"]')) { st.medal = e.target.checked; draw(); } });
+  box.addEventListener("click", e => { const b = e.target.closest("button[data-f]"); if (!b) return; st[b.dataset.f] = b.dataset.f === "tier" ? Number(b.dataset.v) : b.dataset.v; b.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); draw(); });
+}
+// one item, in full
+async function openItem(id) {
+  const x = ITEM_BY_ID[String(id)]; if (!x) return;
+  await medalsById();
+  const mid = ITEM_MEDAL[x.name], md = mid && MEDALS_BY_ID?.[mid];
+  const dlg = document.createElement("dialog"); dlg.className = "it-dlg";
+  dlg.innerHTML = `<button type="button" class="it-x" aria-label="${esc(t("Close"))}">×</button>
+    <div class="it-hero" style="--sc:${SLOT_COLOR[x.slot]}">${itemIcon(x)}<div><h2>${esc(x.name)}</h2><p>${esc(t(ITEM_SLOTS.find(s => s[0] === x.slot)?.[1] || ""))} · ${esc(t("Tier {n}", { n: x.tier }))} · <b>${esc(t("{c} souls", { c: costTxt(x.cost) }))}</b>${x.active ? ` · <span class="it-act">${esc(t("Active"))}</span>` : ""}</p></div></div>
+    ${x.desc ? `<p class="it-desc">${esc(x.desc)}</p>` : ""}
+    ${x.stats.length ? `<dl class="it-stats">${x.stats.map(([l, v, innate]) => `<div class="${innate ? "innate" : ""}"><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""}
+    ${mid ? `<a class="it-onmedal" href="/medals/${TIER_MEDAL[x.tier]}">${medalArt(TIER_MEDAL[x.tier], "have", "", md?.cat || "", mid)}<span><small>${esc(t("The item on this medal"))}</small><b>${esc(medalName(mid, md?.name || mid))}</b><em>${esc(medalHow(mid, md?.how || ""))}</em></span></a>` : ""}
+    <div class="row"><a class="btn wv-go" href="/items/build?add=${x.id}">${esc(t("Add to my build"))}</a></div>`;
+  document.body.appendChild(dlg); dlg.showModal();
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("click", e => { if (e.target === dlg || e.target.closest(".it-x") || e.target.closest("a")) dlg.close(); });
+}
+
+// ---- the build builder ----
+const BB_KEY = "ffx-build";
+const BB = { hero: 0, items: [], pick: { slot: "all", tier: 0, q: "", medal: false } };
+function bbLoad() {
+  const q = new URLSearchParams(location.search);
+  let saved = {}; try { saved = JSON.parse(store.get(BB_KEY) || "{}"); } catch (e) {}
+  BB.hero = Number(q.get("h") || saved.hero || 0);
+  BB.items = (q.get("i") ? q.get("i").split(",") : saved.items || []).map(String).filter(id => ITEM_BY_ID[id]).slice(0, 16);
+  const add = q.get("add"); if (add && ITEM_BY_ID[add] && !BB.items.includes(add) && BB.items.length < 16) BB.items.push(add);
+  if (q.has("add") || q.has("i") || q.has("h")) history.replaceState(history.state, "", "/items/build");
+}
+const bbSave = () => store.set(BB_KEY, JSON.stringify({ hero: BB.hero, items: BB.items }));
+async function viewBuilder() {
+  view.innerHTML = itemsTabs("build") + `<div id="bb"><div class="skel" style="height:420px"></div></div>`;
+  const lib = await itemLib(); await medalsById();
+  bbLoad();
+  if (!BB.hero || !lib.heroes.find(h => h.id === BB.hero)) { const mine = (await siteData().catch(() => null))?.players?.find(x => x.name === me()); BB.hero = lib.heroes.find(h => h.name === mine?.identity_hero)?.id || lib.heroes[0]?.id || 0; }
+  const box = $("#bb");
+  box.innerHTML = `<div class="bb"><div class="bb-left" id="bb-left"></div><div class="bb-right">${itemFilters(BB.pick)}<div class="bb-pick" id="bb-pick"></div></div></div>`;
+  const drawPick = () => {
+    const list = lib.items.filter(x => itemMatch(x, BB.pick));
+    $("#bb-pick").innerHTML = list.length ? list.map(x => `<button type="button" class="bb-it ${BB.items.includes(String(x.id)) ? "in" : ""}" data-add="${x.id}" ${tip(`<b>${esc(x.name)}</b> · ${esc(costTxt(x.cost))}<br>${esc(x.desc.slice(0, 160))}`)}>${itemIcon(x)}<span>${esc(x.name)}</span><small>${esc(costTxt(x.cost))}</small></button>`).join("") : `<p class="muted">${esc(t("No items match."))}</p>`;
+  };
+  const draw = () => { bbSave(); $("#bb-left").innerHTML = bbPanel(lib); drawPick(); };
+  draw(); wireTips();
+  wireItemFilters(box.querySelector(".bb-right"), BB.pick, drawPick);
+  box.addEventListener("click", e => {
+    const a = e.target.closest("[data-add]"); if (a) { const id = a.dataset.add; const i = BB.items.indexOf(id); if (i >= 0) BB.items.splice(i, 1); else if (BB.items.length < 16) BB.items.push(id); else toast(t("A build holds 16 items.")); draw(); return; }
+    const r = e.target.closest("[data-rm]"); if (r) { BB.items.splice(Number(r.dataset.rm), 1); draw(); return; }
+    const mv = e.target.closest("[data-mv]"); if (mv) { const i = Number(mv.dataset.i), j = i + Number(mv.dataset.mv); if (j >= 0 && j < BB.items.length) { [BB.items[i], BB.items[j]] = [BB.items[j], BB.items[i]]; draw(); } return; }
+    if (e.target.closest("[data-clear]")) { if (!BB.items.length) return; BB.items = []; draw(); return; }
+    if (e.target.closest("[data-share]")) { const url = `${location.origin}/items/build?h=${BB.hero}&i=${BB.items.join(",")}`; navigator.clipboard?.writeText(url).then(() => toast(t("Link copied. Anyone who opens it sees this build."))); return; }
+    if (e.target.closest("[data-hero-pick]")) return openHeroPick(lib, id => { BB.hero = id; draw(); });
+    const info = e.target.closest("[data-info]"); if (info) openItem(info.dataset.info);
+  });
+}
+function bbPanel(lib) {
+  const hero = lib.heroes.find(h => h.id === BB.hero), items = BB.items.map(id => ITEM_BY_ID[id]).filter(Boolean);
+  const total = items.reduce((s, x) => s + (x.cost || 0), 0), per = { weapon: 0, vitality: 0, spirit: 0 };
+  items.forEach(x => { if (per[x.slot] != null) per[x.slot] += x.cost || 0; });
+  let run = 0;
+  const slots = Array.from({ length: Math.max(12, items.length) }, (_, i) => { const x = items[i]; if (!x) return `<li class="bb-slot empty"><span>${i + 1}</span></li>`; run += x.cost || 0;
+    return `<li class="bb-slot" style="--sc:${SLOT_COLOR[x.slot]}"><button type="button" class="bb-ic" data-info="${x.id}" aria-label="${esc(x.name)}">${itemIcon(x)}</button><b>${esc(x.name)}</b><small>${esc(costTxt(x.cost))} · ${esc(t("{n} total", { n: n(run) }))}</small>
+      <span class="bb-ctl"><button type="button" data-mv="-1" data-i="${i}" aria-label="${esc(t("Buy earlier"))}" ${i === 0 ? "disabled" : ""}>‹</button><button type="button" data-mv="1" data-i="${i}" aria-label="${esc(t("Buy later"))}" ${i === items.length - 1 ? "disabled" : ""}>›</button><button type="button" data-rm="${i}" aria-label="${esc(t("Remove"))}">×</button></span></li>`; }).join("");
+  // investment bonuses: each category's souls against this hero's thresholds
+  const spikes = ITEM_SLOTS.map(([k, l]) => {
+    const steps = (hero?.spikes?.[k] || []).slice().sort((a, b) => a[0] - b[0]), have = per[k], max = Math.max(steps.at(-1)?.[0] || 1, have, 1);
+    const got = steps.filter(s => have >= s[0]).at(-1), next = steps.find(s => have < s[0]);
+    return `<div class="bb-sp" style="--sc:${SLOT_COLOR[k]}"><div class="bb-sp-h"><b>${esc(t(l))}</b><span>${esc(t("{n} souls", { n: n(have) }))}</span><em>${got ? `+${got[1]}${esc(t(SPIKE_WORD[k]))}` : esc(t("no bonus yet"))}</em></div>
+      <div class="bb-sp-bar"><i style="width:${Math.min(100, 100 * have / max).toFixed(1)}%"></i>${steps.map(s => `<s class="${have >= s[0] ? "on" : ""}" style="left:${(100 * s[0] / max).toFixed(2)}%" ${tip(`<b>${esc(t("{g} souls in {c}", { g: n(s[0]), c: t(l) }))}</b><br>+${s[1]}${esc(t(SPIKE_WORD[k]))}`)}></s>`).join("")}</div>
+      <small>${next ? esc(t("Next: +{b}{w} at {g} souls ({m} more)", { b: next[1], w: t(SPIKE_WORD[k]), g: n(next[0]), m: n(next[0] - have) })) : steps.length ? esc(t("Every bonus in this category reached")) : esc(t("No investment bonus data for this hero"))}</small></div>`;
+  }).join("");
+  const medals = items.map(x => ITEM_MEDAL[x.name]).filter(Boolean);
+  return `<div class="bb-head"><button type="button" class="bb-hero" data-hero-pick>${hero ? img(thumb(hero.card || hero.image, 200, 250), hero.name) : ""}<span><small>${esc(t("Hero"))}</small><b>${esc(hero?.name || t("Pick a hero"))}</b><em>${esc(t("Change"))}</em></span></button>
+      <div class="bb-tot"><small>${esc(t("Build cost"))}</small><b>${n(total)}</b><span>${esc(t("souls · {n} items", { n: items.length }))}</span>
+        <div class="bb-mix">${ITEM_SLOTS.map(([k]) => `<i style="flex:${per[k] || 0};background:${SLOT_COLOR[k]}"></i>`).join("")}</div>
+        <div class="bb-mixl">${ITEM_SLOTS.map(([k, l]) => `<span style="--sc:${SLOT_COLOR[k]}">${esc(t(l))} ${total ? Math.round(100 * per[k] / total) : 0}%</span>`).join("")}</div></div></div>
+    <div class="bb-spikes">${spikes}</div>
+    <h3 class="bb-h3">${esc(t("Buy order"))}<span class="bb-acts"><button type="button" class="btn" data-share ${items.length ? "" : "disabled"}>${esc(t("Copy link"))}</button><button type="button" class="btn link" data-clear>${esc(t("Clear"))}</button></span></h3>
+    <ol class="bb-slots">${slots}</ol>
+    ${medals.length ? `<p class="bb-medals">${esc(t("Medal items in this build:"))} ${medals.map(m => `<span>${medalArt(MEDAL_TIER_OF(m), "have", "", "", m)}${esc(medalName(m, MEDALS_BY_ID?.[m]?.name || m))}</span>`).join("")}</p>` : ""}`;
+}
+const MEDAL_TIER_OF = mid => MEDALS_BY_ID?.[mid]?.tier || TIER_MEDAL[ITEM_BY_NAME[MEDAL_ITEM[mid]]?.tier] || "common";
+function openHeroPick(lib, done) {
+  const dlg = document.createElement("dialog"); dlg.className = "it-dlg hero-dlg";
+  dlg.innerHTML = `<button type="button" class="it-x" aria-label="${esc(t("Close"))}">×</button><h2>${esc(t("Pick a hero"))}</h2><div class="hero-grid">${lib.heroes.map(h => `<button type="button" data-h="${h.id}" class="${h.id === BB.hero ? "on" : ""}">${img(thumb(h.card || h.image, 160, 200), h.name)}<span>${esc(h.name)}</span></button>`).join("")}</div>`;
+  document.body.appendChild(dlg); dlg.showModal();
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("click", e => { const b = e.target.closest("[data-h]"); if (b) { done(Number(b.dataset.h)); dlg.close(); } else if (e.target === dlg || e.target.closest(".it-x")) dlg.close(); });
+}
+
 // ---------- about and privacy ----------
 function viewAbout() {
   view.innerHTML = `<div class="head"><div><h1>${esc(t("About & privacy"))}</h1><p class="lede">${esc(t("What this site is, where its numbers come from, and what it keeps."))}</p></div></div>
@@ -2603,6 +2765,8 @@ async function route(restoreY) {
   view.classList.toggle("news", top === "weekly");
   if (!((top === "wavelength" || top === "imposter") && parts[1]) && WV.ws) wvClose();
   try {
+    // medal stamps show their item, so have the item list ready (but never wait long for it)
+    if (["medals", "p", "match"].includes(top)) await Promise.race([itemLib().catch(() => {}), new Promise(r => setTimeout(r, 2500))]);
     if (top === "p" && parts[1]) await viewPlayer(soft, parts[1], parts[2], parts[3]);
     else if (top === "games") await viewGames(soft);
     else if (top === "match" && parts[1]) await viewMatch(soft, parts[1], parts[2]);
@@ -2615,10 +2779,12 @@ async function route(restoreY) {
     else if (top === "wavelength") await viewWavelength(soft, parts[1]);
     else if (top === "imposter" && parts[1]) await viewImposter(parts[1]);
     else if (top === "about") viewAbout();
+    else if (top === "items" && parts[1] === "build") await viewBuilder();
+    else if (top === "items") await viewItems();
     else if (top === "test") await viewTest();
     else if (top && top !== "site") view.innerHTML = `<div class="head"><div><h1>${esc(t("Page not found"))}</h1><p class="lede">${esc(t("There's nothing at this address. It may be an old link."))}</p></div></div><div class="row"><a class="btn" href="/">${esc(t("Go to the squad"))}</a><a class="btn" href="/games">${esc(t("Squad games"))}</a><a class="btn" href="/play">${esc(t("Party games"))}</a></div>`;
     else await viewHome(soft);
-    const titles = { games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", play: "Party games", about: "About", test: "Test bench" };
+    const titles = { games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", play: "Party games", about: "About", test: "Test bench", items: "Items" };
     document.title = `${top === "p" && parts[1] ? parts[1] + " · " : titles[top] ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
     if (restoreY != null && me === token) window.scrollTo({ top: restoreY });
   } catch (e) {
