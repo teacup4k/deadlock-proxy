@@ -10444,6 +10444,13 @@ export default {
     if (mode === "weekly_report") {
       return await handleWeeklyReport(url, env, ctx, RESPONSE_HEADERS);
     }
+    if (mode === "items_probe") { // temporary: what the item assets look like
+      const r = await fetch(`${API_BASE}/assets/items/by-type/upgrade`, { headers: API_HEADERS }); const all = await r.json();
+      const pick = all.find(x => x.shopable && x.name === "Headshot Booster") || all.find(x => x.shopable);
+      const trim = v => JSON.stringify(v)?.slice(0, 900);
+      const h = await fetch(`${API_BASE}/assets/heroes?only_active=true`, { headers: API_HEADERS }).then(x => x.json()).catch(() => []);
+      return new Response(JSON.stringify({ n: all.length, keys: Object.keys(pick), name: pick.name, cost: pick.cost, tier: pick.item_tier, slot: pick.item_slot_type, description: trim(pick.description), components: pick.component_items, tooltip: trim(pick.tooltip_sections), props: trim(Object.fromEntries(Object.entries(pick.properties || {}).slice(0, 4))), activation: pick.activation, is_active: pick.is_active_item, hero_keys: Object.keys(h[0] || {}), hero_costbonus: trim(h[0]?.cost_bonuses), hero_purchase: trim(h[0]?.purchase_bonuses) }, null, 1), { headers: { "Content-Type": "application/json" } });
+    }
     if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live" || mode === "wave_ref" || mode === "history_all" || mode === "history_items" || mode === "player_stats") {
       return await handleSite(mode, url, env, ctx, RESPONSE_HEADERS);
     }
