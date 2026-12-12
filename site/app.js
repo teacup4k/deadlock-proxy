@@ -136,7 +136,7 @@ function rankBadge(p, cls = "rankb") {
 const matchHref = (id, who) => `/match/${encodeURIComponent(id)}${who ? `/${slug(who)}` : ""}`;
 // One squad game as a "dispatch slip": a fan of the heroes the squad played (fading into the paper),
 // who played what, and the result as an ink stamp. The whole card clips to its rounded corners.
-const MODE_WORD = { ranked: "Ranked", unranked: "Unranked", private: "Private lobby", other: "Other mode" };
+const MODE_WORD = { ranked: "Ranked", unranked: "Unranked", private: "Custom game", other: "Custom game" };
 const modeTag = mode => mode && MODE_WORD[mode] ? `<span class="mode ${mode}">${esc(t(MODE_WORD[mode]))}</span>` : "";
 const modeOf = label => { const x = String(label || "").toLowerCase(); return !x ? null : x.includes("unranked") ? "unranked" : x.includes("ranked") || x.includes("placement") ? "ranked" : x.includes("private") ? "private" : "other"; };
 const sizeWord = n => n === 1 ? t("Solo") : n === 2 ? t("Duo") : n >= 5 ? t("Full squad") : t("Squad of {n}", { n });
@@ -724,6 +724,7 @@ async function viewPlayer(soft, name, tab = "history", arg) {
           <div class="fact"><small>${esc(t("Week avg rating"))}</small><b>${wk?.games ? pct(wk.avg_rating) : "—"}</b></div>
           ${p.last_game ? `<div class="fact"><small>${esc(t("Last squad game"))}</small><b><a class="btn" style="padding:3px 10px;font-size:16px" href="${matchHref(p.last_game.match_id, p.name)}">${esc(t(p.last_game.won ? "Win" : "Loss"))} · ${esc(p.last_game.hero)} · ${esc(ago(p.last_game.start))}</a></b></div>` : ""}
         </div>
+        <div class="pf-form" id="pf-form" aria-label="${esc(t("Recent games"))}"></div>
       </div>
     </div>
     <nav class="subtabs ptabs" aria-label="${esc(p.name)}">${PTABS.map(([key, l]) => `<a href="/p/${slug(p.name)}/${key}" ${key === tab ? 'aria-current="page"' : ""}>${esc(t(l))}</a>`).join("")}</nav>
@@ -734,7 +735,22 @@ async function viewPlayer(soft, name, tab = "history", arg) {
     const row = view.dataset.file === p.id && $(".ident .row");
     if (on && row && !row.querySelector(".live-chip")) row.insertAdjacentHTML("beforeend", `<span class="chip live-chip"><span class="live-dot"></span>${esc(t("Playing right now"))}</span>`);
   }).catch(() => {});
+  if (!fake) pfForm(p);
   return fillTab($("#ptab"), p, tab, arg);
+}
+// the last 12 games as a strip of hero tiles under the player's name
+async function pfForm(p) {
+  const el = $("#pf-form"); if (!el) return;
+  try {
+    const h = await playerHistory(p), last = h.rows.filter(r => r.mode !== 3).sort((a, b) => b.start - a.start).slice(0, 12);
+    if (!last.length || !$("#pf-form")) return;
+    const w = last.filter(r => r.won).length;
+    let streak = 0; for (const r of last) { if (r.won !== last[0].won) break; streak++; }
+    el.innerHTML = `<div class="pf-head"><b>${esc(t("Last {n} games", { n: last.length }))}</b><span>${w}–${last.length - w}</span>${streak >= 3 ? `<em class="${last[0].won ? "up" : "down"}">${esc(t(last[0].won ? "{n} wins in a row" : "{n} losses in a row", { n: streak }))}</em>` : ""}</div>
+      <div class="pf-strip">${last.slice().reverse().map((r, i) => { const hero = h.heroes[r.hero] || [];
+        return `<a href="${matchHref(r.id, p.name)}" class="${r.won ? "w" : "l"}" style="--i:${i}" ${tip(`<b>${esc(t(r.won ? "Win" : "Loss"))}</b> · ${esc(hero[0] || "")}<br>${r.k}/${r.d}/${r.a}${r.rating != null ? ` · ${r.rating.toFixed(1)}%` : ""} · ${esc(ago(r.start))}`)}>${img(thumb(hero[1], 80, 80), hero[0] || "")}<i>${esc(t(r.won ? "W" : "L"))}</i></a>`; }).join("")}</div>`;
+    wireTips();
+  } catch (e) { el.remove(); }
 }
 async function fillTab(box, p, tab, arg) {
   box.dataset.tab = tab;
@@ -757,6 +773,28 @@ const HX_ITEMS = new Map(); // "player:match" -> items in buy order
 const HX_COLS = [["date", "Game"], ["hero", "Hero"], ["k", "K"], ["d", "D"], ["a", "A"], ["kda", "KDA"], ["souls", "Souls"], ["dur", "Time"], ["rating", "Rating"], ["rp", "Rank"]];
 const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12] });
 const hxModeOf = { 1: "ranked", 0: "unranked", 2: "other", 3: "brawl" };
+const HX_SORTS = [["date", "Date"], ["rating", "Rating"], ["k", "Kills"], ["d", "Deaths"], ["a", "Assists"], ["kda", "KDA"], ["souls", "Souls"], ["dur", "Game length"], ["rp", "Rank points"], ["hero", "Hero"]];
+const hxItems = it => it?.length ? itemSlots({ items: it }) : `<span class="gc-noitems">${esc(t("No build recorded"))}</span>`;
+// One game as a card: the hero's Gloat art for a win, Critical for a loss, the line, the rating and the build.
+function hxCards(rows, h, p) {
+  let day = "";
+  return rows.map((r, i) => {
+    const hero = h.heroes[r.hero] || [], art = (r.won ? hero[2] : hero[3]) || hero[1], brawl = r.mode === 3, href = brawl ? "" : matchHref(r.id, p.name);
+    const kda = (r.k + r.a) / Math.max(1, r.d), dt = r.start ? new Date(r.start * 1000) : null;
+    // a day heading whenever the date changes (only when the list is in date order)
+    let head = "";
+    if (HS.sort === "date" && dt) { const label = dt.toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }); if (label !== day) { day = label; const same = rows.filter(x => x.start && new Date(x.start * 1000).toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }) === label); const w = same.filter(x => x.won).length; head = `<div class="gc-day"><b>${esc(label)}</b><span>${esc(t("{w}–{l} on this page", { w, l: same.length - w }))}</span></div>`; } }
+    const tag = href ? "a" : "div", rating = r.rating != null ? gradeOf(r.rating) : null;
+    return `${head}<${tag} class="gc ${r.won ? "won" : "lost"} ${brawl ? "brawl" : ""}" ${href ? `href="${href}"` : ""} style="--i:${i}">
+      <div class="gc-art">${img(thumb(art, 360, 300), hero[0] || "")}<span class="gc-res">${esc(t(r.won ? "Win" : "Loss"))}</span></div>
+      <div class="gc-main"><div class="gc-hero"><b>${esc(hero[0] || "?")}</b>${r.mvp === 1 ? `<span class="tag">MVP</span>` : r.mvp === 2 ? `<span class="tag key">KEY</span>` : ""}</div>
+        <div class="gc-meta">${hxModeTag(r)}<span>${esc(r.start ? ago(r.start) : "")}</span><span class="dot">·</span><span>${clock(r.dur)}</span></div></div>
+      <div class="gc-kda"><div class="gc-line"><b>${r.k}</b><i>/</i><b class="d">${r.d}</b><i>/</i><b>${r.a}</b></div><small>${esc(t("KDA {x}", { x: kda.toFixed(1) }))}${r.souls != null ? ` · ${esc(t("{n} souls", { n: k(r.souls) }))}` : ""}</small></div>
+      <div class="gc-rate">${rating ? `<span class="gc-seal" style="--g:${rating.color}">${esc(rating.grade)}</span><span><b>${r.rating.toFixed(1)}</b><small>${esc(t("rating"))}</small></span>` : `<span class="gc-seal none">–</span><span><b>—</b><small>${esc(t(brawl ? "not rated" : "no rating"))}</small></span>`}${r.rp != null && r.rp !== 0 ? `<em class="gc-rp ${r.rp > 0 ? "up" : "down"}">${r.rp > 0 ? "▲" : "▼"} ${Math.abs(r.rp)} ${esc(t("pts"))}</em>` : ""}</div>
+      <div class="gc-items" data-items="${esc(r.id)}">${brawl ? `<span class="gc-noitems">${esc(t("Street Brawl has no shop build"))}</span>` : HX_ITEMS.has(`${p.name}:${r.id}`) ? hxItems(HX_ITEMS.get(`${p.name}:${r.id}`)) : `<span class="hx-load"></span>`}</div>
+    </${tag}>`;
+  }).join("");
+}
 const hxModeTag = r => r.mode === 3 ? `<span class="mode other">${esc(t("Street Brawl"))}</span>` : modeTag(hxModeOf[r.mode]);
 async function playerHistory(p) {
   const h = await api(`type=history_all&player=${encodeURIComponent(p.name)}`, 60000);
@@ -764,7 +802,7 @@ async function playerHistory(p) {
   return { ...h, rows: h.games.map(hxRow) };
 }
 function hxFilter(h) {
-  return h.rows.filter(r => (HS.mode === "all" || (HS.mode === "ranked" ? r.mode === 1 : HS.mode === "unranked" ? r.mode === 0 : HS.mode === "brawl" ? r.mode === 3 : r.mode !== 3))
+  return h.rows.filter(r => (HS.mode === "all" || (HS.mode === "ranked" ? r.mode === 1 : HS.mode === "unranked" ? r.mode === 0 : HS.mode === "brawl" ? r.mode === 3 : HS.mode === "custom" ? r.mode === 2 : r.mode !== 3))
     && (HS.result === "all" || (HS.result === "win" ? r.won : !r.won)) && (!HS.hero || r.hero === HS.hero));
 }
 const hxVal = (r, k) => k === "date" ? r.start : k === "hero" ? 0 : k === "kda" ? (r.k + r.a) / Math.max(1, r.d) : k === "rating" ? (r.rating ?? -1) : k === "rp" ? (r.rp ?? -1e9) : k === "dur" ? r.dur : (r[k] ?? -1);
@@ -786,20 +824,12 @@ async function tabHistory(box, p, page) {
     const seg = (k, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-hs="${k}" data-v="${v}" aria-pressed="${HS[k] === v}">${esc(t(l))}</button>`).join("")}</div>`;
     const th = ([k, l]) => `<th class="h-${k} ${HS.sort === k ? "on" : ""}" aria-sort="${HS.sort === k ? (HS.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-sort="${k}">${esc(t(l))}${HS.sort === k ? `<i class="${HS.dir > 0 ? "up" : "dn"}"></i>` : ""}</button></th>`;
     const go = num => `/p/${slug(p.name)}/history/${num}`, off = 'disabled aria-disabled="true" tabindex="-1"';
-    box.innerHTML = `<div class="hx-bar">${seg("mode", [["all", "All"], ["ranked", "Ranked"], ["unranked", "Unranked"], ["brawl", "Street Brawl"]])}${seg("result", [["all", "All"], ["win", "Wins"], ["loss", "Losses"]])}
-        <select data-hs="hero" aria-label="${esc(t("Hero"))}"><option value="0">${esc(t("Every hero"))}</option>${Object.keys(heroCounts).sort((a, b) => heroCounts[b] - heroCounts[a]).map(id => `<option value="${id}" ${HS.hero === Number(id) ? "selected" : ""}>${esc(h.heroes[id]?.[0] || id)} (${heroCounts[id]})</option>`).join("")}</select></div>
+    box.innerHTML = `<div class="hx-bar">${seg("mode", [["all", "All"], ["ranked", "Ranked"], ["unranked", "Unranked"], ["custom", "Custom"], ["brawl", "Street Brawl"]])}${seg("result", [["all", "All"], ["win", "Wins"], ["loss", "Losses"]])}
+        <select data-hs="hero" aria-label="${esc(t("Hero"))}"><option value="0">${esc(t("Every hero"))}</option>${Object.keys(heroCounts).sort((a, b) => heroCounts[b] - heroCounts[a]).map(id => `<option value="${id}" ${HS.hero === Number(id) ? "selected" : ""}>${esc(h.heroes[id]?.[0] || id)} (${heroCounts[id]})</option>`).join("")}</select>
+        <div class="hx-sort"><label><span>${esc(t("Sort"))}</span><select data-sortsel aria-label="${esc(t("Sort by"))}">${HX_SORTS.map(([k2, l]) => `<option value="${k2}" ${HS.sort === k2 ? "selected" : ""}>${esc(t(l))}</option>`).join("")}</select></label>
+          <button type="button" class="btn" data-sortdir aria-label="${esc(t("Flip the order"))}">${esc(HS.sort === "date" ? t(HS.dir < 0 ? "Newest first" : "Oldest first") : HS.sort === "hero" ? t(HS.dir > 0 ? "A to Z" : "Z to A") : t(HS.dir < 0 ? "Highest first" : "Lowest first"))}</button></div></div>
       ${hxSummary(list)}
-      ${rows.length ? `<div class="lgr-sheet hx-sheet"><div class="lgr-scroll"><table class="lgr hx m-flex"><thead><tr>${HX_COLS.map(th).join("")}<th class="h-items">${esc(t("Items"))}</th></tr></thead><tbody>
-        ${rows.map(r => { const hero = h.heroes[r.hero] || []; const brawl = r.mode === 3, href = brawl ? "" : matchHref(r.id, p.name);
-          return `<tr class="lgr-r ${r.won ? "won" : "lost"} ${brawl ? "" : "click"}" ${href ? `data-href="${href}"` : ""} style="--team:${r.won ? "var(--win)" : "var(--loss)"}">
-          <td class="h-date"><span class="res ${r.won ? "win" : "loss"}">${esc(t(r.won ? "Win" : "Loss"))}</span><small>${esc(r.start ? ago(r.start) : "")}</small></td>
-          <td class="c-pl h-hero"><div class="lgr-who">${img(thumb(hero[1], 88, 88), hero[0], "lgr-hero")}<div class="lgr-nm"><b>${href ? `<a class="nmx" href="${href}">${esc(hero[0] || "?")}</a>` : `<span class="nmx">${esc(hero[0] || "?")}</span>`}${r.mvp === 1 ? `<span class="tag">MVP</span>` : r.mvp === 2 ? `<span class="tag key">KEY</span>` : ""}</b><span>${hxModeTag(r)}</span></div></div></td>
-          <td class="num" data-l="K">${r.k}</td><td class="num c-d" data-l="D"><b>${r.d}</b></td><td class="num c-a" data-l="A">${r.a}</td><td class="num" data-l="KDA">${((r.k + r.a) / Math.max(1, r.d)).toFixed(1)}</td>
-          <td class="num" data-l="${esc(t("Souls"))}">${r.souls != null ? k(r.souls) : "—"}</td><td class="num" data-l="${esc(t("Time"))}">${clock(r.dur)}</td>
-          <td class="c-rating">${r.rating != null ? `<span class="rt">${seal(gradeOf(r.rating).grade, gradeOf(r.rating).color)}${r.rating.toFixed(1)}</span>` : `<span class="muted">${esc(t(brawl ? "not rated" : "—"))}</span>`}</td>
-          <td class="num h-rp" data-l="${esc(t("Rank"))}">${r.rp != null && r.rp !== 0 ? `<b class="${r.rp > 0 ? "up" : "down"}">${signed(r.rp)}</b>` : `<span class="muted">—</span>`}</td>
-          <td class="h-items" data-items="${esc(r.id)}">${brawl ? "" : HX_ITEMS.has(`${p.name}:${r.id}`) ? itemSlots({ items: HX_ITEMS.get(`${p.name}:${r.id}`) }) : `<span class="hx-load"></span>`}</td></tr>`; }).join("")}
-      </tbody></table></div></div>
+      ${rows.length ? `<div class="gc-list">${hxCards(rows, h, p)}</div>
       <div class="pager"><a class="btn" href="${go(1)}" ${pg <= 1 ? off : ""}>${esc(t("First"))}</a><a class="btn" href="${go(pg - 1)}" ${pg <= 1 ? off : ""}>${esc(t("Newer"))}</a>
         <span class="where">${esc(t("Page {p} of {n}", { p: pg, n: pages }))}</span><a class="btn" href="${go(pg + 1)}" ${pg >= pages ? off : ""}>${esc(t("Older"))}</a><a class="btn" href="${go(pages)}" ${pg >= pages ? off : ""}>${esc(t("Last"))}</a></div>`
       : `<div class="note">${esc(t("No games match these filters."))}</div>`}`;
@@ -807,7 +837,7 @@ async function tabHistory(box, p, page) {
     const need = rows.filter(r => r.mode !== 3 && !HX_ITEMS.has(`${p.name}:${r.id}`)).map(r => r.id);
     if (need.length) api(`type=history_items&player=${encodeURIComponent(p.name)}&ids=${need.join(",")}`, 3600000).then(res => {
       for (const id of need) HX_ITEMS.set(`${p.name}:${id}`, res.items?.[id] || []);
-      box.querySelectorAll("[data-items]").forEach(td => { const it = HX_ITEMS.get(`${p.name}:${td.dataset.items}`); if (it && td.querySelector(".hx-load")) td.innerHTML = it.length ? itemSlots({ items: it }) : `<span class="muted">${esc(t("no item data"))}</span>`; });
+      box.querySelectorAll("[data-items]").forEach(td => { const it = HX_ITEMS.get(`${p.name}:${td.dataset.items}`); if (it && td.querySelector(".hx-load")) td.innerHTML = hxItems(it); });
     }).catch(() => box.querySelectorAll(".hx-load").forEach(x => x.replaceWith(Object.assign(document.createElement("span"), { className: "muted", textContent: "—" }))));
   };
   draw();
@@ -815,9 +845,12 @@ async function tabHistory(box, p, page) {
     const s = e.target.closest("[data-sort]");
     if (s) { const key = s.dataset.sort; HS.dir = HS.sort === key ? -HS.dir : (key === "d" || key === "hero" ? 1 : -1); if (key === "d" && HS.sort !== key) HS.dir = 1; HS.sort = key; page = 1; draw(); return; }
     const b = e.target.closest("button[data-hs]"); if (b) { HS[b.dataset.hs] = b.dataset.v; page = 1; draw(); return; }
-    const tr = e.target.closest("tr[data-href]"); if (tr && !e.target.closest("a")) navigate(tr.dataset.href);
+    if (e.target.closest("[data-sortdir]")) { HS.dir = -HS.dir; page = 1; draw(); return; }
   };
-  box.onchange = e => { if (e.target.matches("select[data-hs]")) { HS.hero = Number(e.target.value); page = 1; draw(); } };
+  box.onchange = e => {
+    if (e.target.matches("select[data-hs]")) { HS.hero = Number(e.target.value); page = 1; draw(); }
+    if (e.target.matches("select[data-sortsel]")) { HS.sort = e.target.value; HS.dir = HS.sort === "d" || HS.sort === "hero" ? 1 : -1; page = 1; draw(); }
+  };
 }
 // same bands as the worker's ratings
 const GRADE_BANDS = [[96.6, "S+", "#18C8F0"], [93.3, "S", "#18C8F0"], [90, "S-", "#18C8F0"], [85, "A+", "#F2B705"], [80, "A", "#F2B705"], [75, "A-", "#F2B705"], [70, "B+", "#A8A8A8"], [65, "B", "#A8A8A8"], [57.5, "B-", "#A8A8A8"],
@@ -840,7 +873,19 @@ async function tabHeroes(box, p) {
     const maxN = Math.max(1, ...list.map(e => e.n));
     const th = ([k, l]) => `<th class="z-${k} ${HZ.sort === k ? "on" : ""}"><button type="button" data-zs="${k}">${esc(t(l))}${HZ.sort === k ? `<i class="${HZ.dir > 0 ? "up" : "dn"}"></i>` : ""}</button></th>`;
     const accTxt = v => v == null ? "—" : `${Math.round(v > 1 ? v : v * 100)}%`;
-    box.innerHTML = `<p class="muted hz-note">${esc(t("Every hero {name} has played (Street Brawl left out). Click a hero to see those games.", { name: p.name }))}</p>
+    // their three most-played heroes as big cards, with a mastery level from games played
+    const top3 = Object.values(per).sort((a, b) => b.n - a.n).slice(0, 3);
+    const mastery = n => [[200, "5"], [100, "4"], [50, "3"], [25, "2"], [10, "1"]].find(([x]) => n >= x) || null;
+    const nextM = n => [10, 25, 50, 100, 200].find(x => n < x);
+    box.innerHTML = `<div class="hz-top">${top3.map((e, i) => { const hero = h.heroes[e.id] || [], m = mastery(e.n), nx = nextM(e.n), wr = e.w / e.n, art = (wr >= .5 ? hero[2] : hero[3]) || hero[1];
+        return `<button type="button" class="hz-card ${i === 0 ? "first" : ""}" data-hero="${e.id}" style="--i:${i}">
+          <span class="hz-art">${img(thumb(art, 420, 520), hero[0] || "")}</span>
+          <span class="hz-rank">#${i + 1}</span>${m ? `<span class="hz-m" title="${esc(t("Mastery level {m}: {n} games", { m: m[1], n: e.n }))}"><small>${esc(t("Mastery"))}</small><b>${esc(t("Lv {m}", { m: m[1] }))}</b></span>` : ""}
+          <span class="hz-body"><b class="hz-name">${esc(hero[0] || "?")}</b>
+            <span class="hz-stats"><span><b>${e.n}</b><small>${esc(t("games"))}</small></span><span><b class="${wr >= .55 ? "up" : wr <= .45 ? "down" : ""}">${Math.round(100 * wr)}%</b><small>${e.w}–${e.n - e.w}</small></span><span><b>${((e.k + e.a) / Math.max(1, e.d)).toFixed(1)}</b><small>KDA</small></span><span><b>${e.rn ? Math.round(e.rs / e.rn) + "%" : "—"}</b><small>${esc(t("rating"))}</small></span></span>
+            ${nx ? `<span class="hz-next"><i style="width:${Math.round(100 * e.n / nx)}%"></i><small>${esc(t("{n} more games to mastery level {m}", { n: nx - e.n, m: (mastery(nx) || [0, "1"])[1] }))}</small></span>` : `<span class="hz-next max"><small>${esc(t("Top mastery"))}</small></span>`}</span>
+        </button>`; }).join("")}</div>
+      <p class="muted hz-note">${esc(t("Every hero {name} has played (Street Brawl left out). Click a hero to see those games.", { name: p.name }))}</p>
       <div class="lgr-sheet"><div class="lgr-scroll"><table class="lgr hz"><thead><tr>${COLS.map(th).join("")}</tr></thead><tbody>${list.map(e => { const x = ext[e.id] || {}, hero = h.heroes[e.id] || [];
         return `<tr class="lgr-r click" data-hero="${e.id}"><td class="c-pl"><div class="lgr-who">${img(thumb(hero[1], 88, 88), hero[0], "lgr-hero")}<div class="lgr-nm"><b><span class="nmx">${esc(hero[0] || "?")}</span>${e.mvp ? `<span class="tag">${e.mvp}× MVP</span>` : ""}</b></div></div></td>
           <td class="num"><b>${e.n}</b><i class="hb" style="width:${(100 * e.n / maxN).toFixed(1)}%"></i></td>
@@ -2127,7 +2172,7 @@ async function viewPlay() {
       <h2>${esc(t(g.name))}</h2><p>${esc(t(g.blurb))}</p><small>${esc(t("{n}+ players", { n: g.min }))}</small>
       <div class="row"><a class="btn wv-go" href="/${key}/SQUAD">${esc(t("Join the squad table"))}</a><button class="btn link" type="button" data-newtable="${key}">${esc(t("Start a separate table"))}</button></div></article>`).join("")}</div>
     <section class="party-live"><h2 class="mx-h2">${esc(t("Tables open now"))}</h2><div id="wv-rooms"><p class="muted">${esc(t("Looking…"))}</p></div></section>
-    <section class="wv-cards" id="wv-cards"><h2 class="mx-h2">${esc(t("Wavelength questions"))}</h2><div class="muted">${esc(t("Loading…"))}</div></section>`;
+    <p class="party-more"><a class="btn" href="/play/questions">${esc(t("Add or remove Wavelength questions"))}</a></p>`;
   view.querySelectorAll("[data-newtable]").forEach(b => b.addEventListener("click", () => navigate(`/${b.dataset.newtable}/${wvCode()}`)));
   const load = async () => {
     const el = $("#wv-rooms"); if (!el) return;
@@ -2139,6 +2184,13 @@ async function viewPlay() {
     } catch (e) { el.innerHTML = `<p class="muted">${esc(t("Couldn't load the list."))}</p>`; }
   };
   load(); const iv = setInterval(() => { if (!$("#wv-rooms")) clearInterval(iv); else load(); }, 8000);
+}
+// the Wavelength question deck, on its own page
+function viewQuestions() {
+  wvClose();
+  view.innerHTML = `<div class="head"><div><h1>${esc(t("Wavelength questions"))}</h1><p class="lede">${esc(t("Add your own two-sided questions or take out the ones nobody likes. Built-in questions you remove can be brought back."))}</p></div></div>
+    <p><a class="btn link" href="/play">${esc(t("Back to party games"))}</a></p>
+    <section class="wv-cards" id="wv-cards"><div class="muted">${esc(t("Loading…"))}</div></section>`;
   wvCards($("#wv-cards"));
 }
 // add and remove Wavelength questions; built-in ones can be removed and brought back
@@ -2153,8 +2205,7 @@ async function wvCards(box) {
   };
   const draw = () => {
     const list = data.cards.filter(c => !q || `${c.l} ${c.r}`.toLowerCase().includes(q.toLowerCase())).slice().reverse();
-    box.innerHTML = `<h2 class="mx-h2">${esc(t("Wavelength questions"))}</h2>
-      <p class="muted">${esc(t("{n} cards in the deck ({c} added by the squad). New ones are used from the next new deck at any table.", { n: data.cards.length, c: data.custom }))}</p>
+    box.innerHTML = `<p class="muted">${esc(t("{n} cards in the deck ({c} added by the squad). New ones are used from the next new deck at any table.", { n: data.cards.length, c: data.custom }))}</p>
       ${canEdit() ? `<form class="card-add" id="card-add"><input name="l" maxlength="60" placeholder="${esc(t("Left side, e.g. Item you'd want in real life"))}" required><span>↔</span><input name="r" maxlength="60" placeholder="${esc(t("Right side, e.g. Item you'd never want"))}" required><button class="btn wv-go" type="submit">${esc(t("Add question"))}</button></form>`
         : `<div class="note">${esc(t("Sign in with Discord to add or remove questions."))} <a class="btn discord-btn" href="${esc(signInHref())}">${esc(t("Sign in with Discord"))}</a></div>`}
       <input class="tg-q card-q" type="search" placeholder="${esc(t("Search the questions"))}" value="${esc(q)}">
@@ -2162,7 +2213,7 @@ async function wvCards(box) {
       ${list.length > shown ? `<button class="btn" type="button" data-more>${esc(t("Show more ({n} left)", { n: list.length - shown }))}</button>` : ""}
       ${data.hidden?.length ? `<details class="card-hidden"><summary>${esc(t("Removed built-in questions ({n})", { n: data.hidden.length }))}</summary><ul class="card-list">${data.hidden.map(c => `<li><span class="l">${esc(c.l)}</span><span class="r">${esc(c.r)}</span>${canEdit() ? `<button type="button" data-restore="${esc(c.id)}">${esc(t("Bring back"))}</button>` : ""}</li>`).join("")}</ul></details>` : ""}`;
   };
-  try { data = await (await fetch("/wavelength/cards", { cache: "no-store" })).json(); } catch (e) { box.innerHTML = ""; return; }
+  try { data = await (await fetch("/wavelength/cards", { cache: "no-store" })).json(); if (!data?.cards) throw 0; } catch (e) { box.innerHTML = `<div class="note">${esc(t("Couldn't load the questions. Refresh the page to try again."))}</div>`; return; }
   draw();
   box.addEventListener("submit", async e => { if (!e.target.matches("#card-add")) return; e.preventDefault(); const f = new FormData(e.target); try { await post({ action: "add", l: f.get("l"), r: f.get("r") }); toast(t("Question added.")); } catch (err) { toast(err.message); } });
   box.addEventListener("click", async e => {
@@ -2478,7 +2529,7 @@ async function viewTest() {
     .filter((g, i, a) => a.indexOf(g) === i);
   const medalPicks = m ? TIERS.flatMap(tr => { const all = m.badges.filter(b => b.tier === tr); const mine = all.find(b => b.players[benchWho]?.times), not = all.find(b => !b.players[benchWho]?.times); return [mine, not].filter(Boolean); }) : [];
   const draw = () => {
-    view.innerHTML = `<div class="head"><div><h1>${esc(t("Test bench"))}</h1><p class="lede">${esc(t("Every rank plaque, game slip and medal state in one place. The ranks here are made up; nothing on this page changes real data."))}</p></div></div>
+    view.innerHTML = `<div class="head"><div><h1>${esc(t("Test bench"))}</h1><p class="lede">${esc(t("Every rank plaque, game slip and medal state in one place. The ranks here are made up; nothing on this page changes real data."))}</p></div></div><p class="row"><a class="btn" href="/play/questions">${esc(t("Wavelength questions"))}</a></p>
       <section class="health" id="health">${HEALTH_HTML || `<h2 class="bench-h">${esc(t("Site health"))}</h2><div class="muted">${esc(t("Checking Cloudflare's free-plan limits…"))}</div>`}</section>
       <h2 class="bench-h">${esc(t("Rank plaques"))}</h2>
       <div class="toolbar"><div class="filters" role="group" aria-label="${esc(t("Sub-rank"))}">${[1, 2, 3, 4, 5, 6].map(s => `<button type="button" data-sub="${s}" aria-pressed="${s === benchSub}">${esc(t("Sub-rank {n}", { n: s }))}</button>`).join("")}</div>
@@ -2530,6 +2581,7 @@ async function route(restoreY) {
     else if (top === "weekly") await viewWeekly(soft, parts[1] === "current" ? "current" : "last");
     else if (top === "boards") await viewBoards(soft, parts[1]);
     else if (top === "memories") await viewMemories(soft);
+    else if (top === "play" && parts[1] === "questions") viewQuestions();
     else if (top === "play" || (top === "wavelength" && !parts[1])) await viewPlay();
     else if (top === "wavelength") await viewWavelength(soft, parts[1]);
     else if (top === "imposter" && parts[1]) await viewImposter(parts[1]);

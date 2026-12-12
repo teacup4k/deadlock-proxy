@@ -8457,7 +8457,7 @@ async function buildHistoryAll(accountId, env, ctx) {
   const games = all.map(m => {
     const brawl = isStreetBrawlMatch(m);
     const rt = brawl ? null : decodeRating(mine[num(m.match_id)]) || (ratingFromIndex(idx, accountId, m.match_id) != null ? { rating: ratingFromIndex(idx, accountId, m.match_id) } : null);
-    const hid = num(m.hero_id); if (!heroes[hid]) heroes[hid] = [heroName(hid), heroArt(hid, "card")];
+    const hid = num(m.hero_id); if (!heroes[hid]) heroes[hid] = [heroName(hid), heroArt(hid, "card"), heroArt(hid, "won"), heroArt(hid, "lost")];
     const mode = brawl ? 3 : m.from_badge_scan ? 0 : isRankedMatch(m) ? 1 : (m.match_mode === 1 || m.match_mode == null) ? 0 : 2;
     return [String(m.match_id), m.start_time ? unixTime(m.start_time) : 0, hid, matchWon(m) ? 1 : 0, num(m.player_kills), num(m.player_deaths), num(m.player_assists),
       m.net_worth != null ? num(m.net_worth) : null, num(m.match_duration_s), mode, rt ? Math.round(rt.rating * 10) / 10 : null,
@@ -9638,7 +9638,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "41";
+const SITE_BUILD = "42";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
