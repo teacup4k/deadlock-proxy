@@ -8468,6 +8468,10 @@ async function buildHistoryAll(accountId, env, ctx) {
 // The items a player finished with in each of up to 25 games, in the order they were bought.
 // One light call for all of them; a finished game never changes, so each is kept in memory.
 async function buildHistoryItems(accountId, ids, env, ctx) {
+  // only games this player really played: random ids can't be used to spend the API budget
+  const hist = await freshHistory(accountId, env, ctx).catch(() => ({}));
+  const known = new Set(extractMatchList(hist?.data).map(m => String(m.match_id)));
+  if (known.size) ids = ids.filter(id => known.has(String(id)));
   const out = {}, need = [];
   for (const id of ids) { const c = memoryCache.get(`hitems:${accountId}:${id}`); if (c) out[id] = c; else need.push(id); }
   if (need.length) {
@@ -9634,7 +9638,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "36";
+const SITE_BUILD = "37";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9666,8 +9670,23 @@ function sameSecret(given, want) {
   for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i] || 0) ^ (b[i] || 0);
   return diff === 0;
 }
-const memAdmin = (req, env) => sameSecret(req.headers.get("X-Admin-Key"), env.MEMORY_ADMIN_KEY);
-const memPoster = (req, env) => memAdmin(req, env) || sameSecret(req.headers.get("X-Upload-Key"), env.MEMORY_UPLOAD_KEY) || sameSecret(req.headers.get("X-Upload-Key"), env.MEMORY_ADMIN_KEY);
+// Who may post / delete: a signed-in squad member (Discord), or the old passwords until sign-in is set up.
+// Wrong passwords count toward the lockout (5 tries, then 15 minutes).
+async function memAccess(req, env) {
+  const user = await sessionUser(req, env);
+  const up = req.headers.get("X-Upload-Key"), ad = req.headers.get("X-Admin-Key");
+  let admin = !!user?.admin, poster = !!user, locked = false;
+  if ((up || ad) && !user) {
+    const g = await guardCheck(env, req);
+    if (g.locked) locked = true;
+    else {
+      const adOk = sameSecret(ad, env.MEMORY_ADMIN_KEY), upOk = sameSecret(up, env.MEMORY_UPLOAD_KEY) || sameSecret(up, env.MEMORY_ADMIN_KEY);
+      admin = adOk; poster = adOk || upOk;
+      if ((ad && !adOk) || (up && !upOk && !adOk)) await guardFail(env, req);
+    }
+  }
+  return { user, admin, poster, locked };
+}
 async function memReadIndex(bucket) {
   const o = await bucket.get(MEM_INDEX);
   if (!o) return { etag: null, idx: { posts: [] } };
@@ -9691,7 +9710,9 @@ async function memUpdateIndex(bucket, change) {
 const memClean = (v, max) => String(v ?? "").replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 async function handleMemories(mode, request, url, env) {
   const bucket = env.MEMORIES;
-  const can = { upload: !!(env.MEMORY_UPLOAD_KEY || env.MEMORY_ADMIN_KEY), delete: !!env.MEMORY_ADMIN_KEY };
+  const can = { upload: !!(env.MEMORY_UPLOAD_KEY || env.MEMORY_ADMIN_KEY) || authConfigured(env), delete: !!env.MEMORY_ADMIN_KEY || authConfigured(env), signin: authConfigured(env) };
+  const acc = request.method === "POST" ? await memAccess(request, env) : null;
+  if (acc?.locked) return memJson({ error: "Too many wrong passwords. Try again in 15 minutes." }, 429);
   if (!bucket) return memJson({ ready: false, posts: [], can, why: "Storage isn't connected yet: the R2 bucket binding MEMORIES is missing." }, mode === "memories" ? 200 : 503);
   try {
     if (mode === "memories") {
@@ -9702,7 +9723,7 @@ async function handleMemories(mode, request, url, env) {
     }
     if (mode === "memory_check") {
       if (request.method !== "POST") return memJson({ error: "Use POST." }, 405);
-      return memJson({ upload: memPoster(request, env), admin: memAdmin(request, env) });
+      return memJson({ upload: acc.poster, admin: acc.admin, user: acc.user });
     }
     if (mode === "memory_file") {
       const id = String(url.searchParams.get("id") || "");
@@ -9733,7 +9754,7 @@ async function handleMemories(mode, request, url, env) {
     if (request.method !== "POST") return memJson({ error: "Use POST." }, 405);
     if (mode === "memory_upload") {
       if (!can.upload) return memJson({ error: "Uploads aren't switched on yet (no MEMORY_UPLOAD_KEY secret)." }, 503);
-      if (!memPoster(request, env)) return memJson({ error: "That upload password isn't right." }, 403);
+      if (!acc.poster) return memJson({ error: can.signin ? "Sign in with Discord to post." : "That upload password isn't right." }, 403);
       const type = String(request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
       const kind = MEM_TYPES[type];
       if (!kind) return memJson({ error: "Only videos (MP4, WebM, MOV) and pictures (JPG, PNG, WebP, GIF) can be added." }, 415);
@@ -9746,7 +9767,7 @@ async function handleMemories(mode, request, url, env) {
       const people = (Array.isArray(meta.with) ? meta.with : []).map(x => memClean(x, 24)).filter(x => !squad.size || squad.has(x.toLowerCase())).slice(0, 6);
       const { idx: before } = await memReadIndex(bucket);
       const dayAgo = Date.now() / 1000 - 86400;
-      if (!memAdmin(request, env) && before.posts.filter(p => p.at > dayAgo).length >= MEM_PER_DAY) return memJson({ error: "That's a lot of uploads for one day. Try again tomorrow." }, 429);
+      if (!acc.admin && before.posts.filter(p => p.at > dayAgo).length >= MEM_PER_DAY) return memJson({ error: "That's a lot of uploads for one day. Try again tomorrow." }, 429);
       const used = before.posts.reduce((t, p) => t + (p.size || 0) + (p.poster_size || 0), 0);
       if (used + size > MEM_STORAGE_SOFT_LIMIT) return memJson({ error: "The gallery is full (10 GB free storage). Delete some old posts first." }, 507);
       const id = (Date.now().toString(36) + crypto.getRandomValues(new Uint32Array(2)).reduce((s, v) => s + v.toString(36), "")).slice(0, 20);
@@ -9754,13 +9775,13 @@ async function handleMemories(mode, request, url, env) {
       const put = await bucket.put(key, request.body, { httpMetadata: { contentType: type } });
       if (!put) return memJson({ error: "The file didn't save. Try again." }, 500);
       const when = Number(meta.when) > 1.5e9 && Number(meta.when) < Date.now() / 1000 + 86400 ? Math.floor(Number(meta.when)) : Math.floor(Date.now() / 1000);
-      const post = { id, key, kind: kind[0], type, size: put.size, title: memClean(meta.title, 90), by: Object.values(SQUAD_MAP).find(x => x.toLowerCase() === memClean(meta.by, 24).toLowerCase()) || "", with: people.map(x => Object.values(SQUAD_MAP).find(y => y.toLowerCase() === x.toLowerCase()) || x),
+      const post = { id, key, kind: kind[0], type, size: put.size, title: memClean(meta.title, 90), by: acc.user?.name || Object.values(SQUAD_MAP).find(x => x.toLowerCase() === memClean(meta.by, 24).toLowerCase()) || "", with: people.map(x => Object.values(SQUAD_MAP).find(y => y.toLowerCase() === x.toLowerCase()) || x),
         when, at: Math.floor(Date.now() / 1000), poster: false, match_id: /^\d{5,12}$/.test(String(meta.match_id || "")) ? String(meta.match_id) : undefined, w: Number(meta.w) | 0 || null, h: Number(meta.h) | 0 || null, secs: Math.round(Number(meta.secs) || 0) || null };
       await memUpdateIndex(bucket, idx => { idx.posts.push(post); });
       return memJson({ ok: true, post });
     }
     if (mode === "memory_poster") {
-      if (!memPoster(request, env)) return memJson({ error: "That upload password isn't right." }, 403);
+      if (!acc.poster) return memJson({ error: "Not allowed." }, 403);
       const id = String(url.searchParams.get("id") || "");
       const size = Number(request.headers.get("Content-Length") || 0);
       if (String(request.headers.get("Content-Type") || "").split(";")[0].trim() !== "image/jpeg" || !size || size > MEM_POSTER_MAX) return memJson({ error: "The cover picture must be a JPEG under 3 MB." }, 415);
@@ -9774,7 +9795,7 @@ async function handleMemories(mode, request, url, env) {
     }
     if (mode === "memory_delete") {
       if (!can.delete) return memJson({ error: "Deleting isn't switched on yet (no MEMORY_ADMIN_KEY secret)." }, 503);
-      if (!memAdmin(request, env)) return memJson({ error: "Only the admin password can delete posts." }, 403);
+      if (!acc.admin) return memJson({ error: "Only teacup can delete posts." }, 403);
       const id = String(url.searchParams.get("id") || "");
       const { idx } = await memReadIndex(bucket);
       const post = idx.posts.find(p => p.id === id);
@@ -9785,7 +9806,7 @@ async function handleMemories(mode, request, url, env) {
     }
     // link a post to one of the squad's games (anyone with the upload password, or the admin)
     if (mode === "memory_link") {
-      if (!memPoster(request, env)) return memJson({ error: "That upload password isn't right." }, 403);
+      if (!acc.poster) return memJson({ error: "Not allowed." }, 403);
       const id = String(url.searchParams.get("id") || ""), body = await request.json().catch(() => ({}));
       const mid = /^\d{5,12}$/.test(String(body.match_id || "")) ? String(body.match_id) : null;
       const idx = await memUpdateIndex(bucket, x => { const p = x.posts.find(q => q.id === id); if (!p) return false; if (mid) p.match_id = mid; else delete p.match_id; });
@@ -9845,7 +9866,7 @@ async function squadLiveMatches(env) {
 }
 
 const SITE_HOSTS = new Set(["fairfaxstats.com", "www.fairfaxstats.com"]);
-const SITE_PATH = /^\/(games|medals|weekly|boards|memories|wavelength|test|p|match|site)(\/|$)/;
+const SITE_PATH = /^\/(games|medals|weekly|boards|memories|wavelength|imposter|play|about|test|p|match|site)(\/|$)/;
 
 // One match, trimmed down for the website's scoreboard (the full scoreboard JSON is over 1 MB).
 const SITE_LANES = { 1: "Yellow", 4: "Blue", 6: "Green" };
@@ -10010,9 +10031,21 @@ async function buildSiteBoard(board, env, ctx) {
   return out;
 }
 
+// Standard protective headers for the website's pages: no framing by other sites, no guessing of
+// file types, HTTPS only, and a content policy that only allows what the site actually loads.
+const SITE_CSP = [
+  "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data: blob: https:", "media-src 'self' blob:",
+  "connect-src 'self' wss://fairfaxstats.com wss://api.fairfaxstats.com", "frame-ancestors 'none'", "base-uri 'self'", "object-src 'none'", "form-action 'self'"
+].join("; ");
+const SITE_SECURITY_HEADERS = {
+  "Content-Security-Policy": SITE_CSP, "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin", "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()", "Cross-Origin-Opener-Policy": "same-origin"
+};
 async function handleSite(mode, url, env, ctx, headers) {
   if (mode === "site") {
-    return new Response(SITE_HTML.replace("__VERSION__", `${CONFIG.CACHE_VERSION}.${SITE_BUILD}`), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff" } });
+    return new Response(SITE_HTML.replace("__VERSION__", `${CONFIG.CACHE_VERSION}.${SITE_BUILD}`), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", ...SITE_SECURITY_HEADERS } });
   }
   const json = (body, status = 200, maxAge = 30) => new Response(JSON.stringify(body), { status, headers: { ...headers, "Cache-Control": `public, max-age=${maxAge}` } });
   try {
@@ -10218,11 +10251,24 @@ export default {
     await applyIconOverrides(env);
 
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/auth/")) return handleAuth(request, url, env);
     // Wavelength rooms: the game page's live connection goes straight to that room's Durable Object
     if (url.pathname === "/wavelength/rooms" && env.WAVE) return env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/rooms");
+    if (url.pathname === "/wavelength/cards" && env.WAVE) {
+      const lobby = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY));
+      if (request.method !== "POST") return lobby.fetch("https://wave/cards");
+      const body = await request.json().catch(() => ({}));
+      if (authConfigured(env)) { const u = await sessionUser(request, env); if (!u) return new Response(JSON.stringify({ error: "Sign in with Discord to change the cards." }), { status: 401, headers: { "Content-Type": "application/json" } }); body.by = u.name; }
+      return lobby.fetch("https://wave/cards", { method: "POST", body: JSON.stringify(body) });
+    }
     if (url.pathname === "/wavelength/ws") {
       const room = String(url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
       if (!room || !env.WAVE) return new Response("No room", { status: 400 });
+      if (url.searchParams.get("game") === "imposter") {
+        const ref = await siteTimeout(buildWaveReference(env, ctx), 4000, { heroes: [], items: [] });
+        const req = new Request(request); req.headers.set("X-Words", encodeURIComponent(JSON.stringify({ heroes: ref.heroes.map(h => h.name), items: ref.items.map(i => i.name) })));
+        return env.WAVE.get(env.WAVE.idFromName(`imp:${room}`)).fetch(req);
+      }
       return env.WAVE.get(env.WAVE.idFromName(room)).fetch(request);
     }
     const accountId = url.searchParams.get("account_id") || url.searchParams.get("accountId");
@@ -10297,7 +10343,9 @@ export default {
     // a squad member picks their picture for the site (and the bot's images)
     if (mode === "set_icon") {
       if (request.method !== "POST") return new Response(JSON.stringify({ error: "Use POST." }), { status: 405, headers: RESPONSE_HEADERS });
-      const r = await setPlayerIcon(env, await request.json().catch(() => ({})));
+      const body = await request.json().catch(() => ({}));
+      if (authConfigured(env)) { const u = await sessionUser(request, env); if (!u) return new Response(JSON.stringify({ error: "Sign in with Discord to change your picture." }), { status: 401, headers: RESPONSE_HEADERS }); body.name = u.name; }
+      const r = await setPlayerIcon(env, body);
       return new Response(JSON.stringify(r.body), { status: r.status, headers: { ...RESPONSE_HEADERS, "Cache-Control": "no-store" } });
     }
     // Memories gallery (clips and pictures in the R2 bucket bound as MEMORIES)
@@ -11214,6 +11262,95 @@ async function buildWaveReference(env, ctx) {
   return { heroes, items };
 }
 
+
+// ============================================================
+// SIGN IN WITH DISCORD (only the five squad accounts)
+// ============================================================
+// /auth/discord sends you to Discord; Discord sends you back to /auth/discord/callback with a code;
+// the worker swaps it for your Discord user id and, if that id is one of the squad's, sets a signed
+// session cookie (HttpOnly, Secure, SameSite=Lax, 90 days). No passwords are stored anywhere.
+// Needs: DISCORD_CLIENT_ID (wrangler.jsonc vars), secrets DISCORD_CLIENT_SECRET and SESSION_SECRET.
+// Until those exist, the site keeps working the old way (upload password).
+const SESSION_COOKIE = "ffx_s", SESSION_DAYS = 90, ADMIN_ACCOUNT = "1226015871"; // teacup
+const authConfigured = env => !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET && env.SESSION_SECRET);
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const b64uText = s => b64u(new TextEncoder().encode(s));
+const unb64uText = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)));
+async function hmac(secret, data) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return b64u(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(data)));
+}
+async function makeSession(env, accountId, discordId) {
+  const body = b64uText(JSON.stringify({ a: accountId, d: discordId, e: Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400 }));
+  return `${body}.${await hmac(env.SESSION_SECRET, body)}`;
+}
+const readCookie = (req, name) => { const m = (req.headers.get("Cookie") || "").match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`)); return m ? m[1] : null; };
+// -> { id, name, admin } for a signed-in squad member, otherwise null
+async function sessionUser(request, env) {
+  if (!env.SESSION_SECRET) return null;
+  const raw = readCookie(request, SESSION_COOKIE); if (!raw || !raw.includes(".")) return null;
+  const [body, sig] = raw.split(".");
+  if (!sameSecret(sig, await hmac(env.SESSION_SECRET, body))) return null;
+  try {
+    const p = JSON.parse(unb64uText(body));
+    if (!p.a || !SQUAD_MAP[p.a] || p.e < Date.now() / 1000 || SQUAD_DISCORD_IDS[p.a] !== p.d) return null;
+    return { id: p.a, name: SQUAD_MAP[p.a], admin: p.a === ADMIN_ACCOUNT };
+  } catch (e) { return null; }
+}
+const cookieAttrs = maxAge => `Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+async function handleAuth(request, url, env) {
+  const origin = url.origin, redirectUri = `${origin}/auth/discord/callback`;
+  const back = (to, cookies = []) => { const h = new Headers({ Location: to, "Cache-Control": "no-store" }); cookies.forEach(c => h.append("Set-Cookie", c)); return new Response(null, { status: 302, headers: h }); };
+  if (url.pathname === "/auth/me") {
+    const u = await sessionUser(request, env);
+    return new Response(JSON.stringify({ configured: authConfigured(env), user: u }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+  }
+  if (url.pathname === "/auth/logout") {
+    if (request.method !== "POST") return new Response("Use POST", { status: 405 });
+    return new Response('{"ok":true}', { headers: { "Content-Type": "application/json", "Set-Cookie": `${SESSION_COOKIE}=; ${cookieAttrs(0)}`, "Cache-Control": "no-store" } });
+  }
+  if (!authConfigured(env)) return back("/?signin=off");
+  if (url.pathname === "/auth/discord") {
+    const state = b64u(crypto.getRandomValues(new Uint8Array(18)));
+    const ret = String(url.searchParams.get("return") || "/"); const safe = ret.startsWith("/") && !ret.startsWith("//") ? ret : "/";
+    const q = new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, response_type: "code", redirect_uri: redirectUri, scope: "identify", state, prompt: "none" });
+    return back(`https://discord.com/oauth2/authorize?${q}`, [`ffx_state=${state}.${b64uText(safe)}; Path=/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=600`]);
+  }
+  if (url.pathname === "/auth/discord/callback") {
+    const st = readCookie(request, "ffx_state") || "", [want, retB] = st.split(".");
+    const clear = `ffx_state=; Path=/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+    let ret = "/"; try { ret = unb64uText(retB || "") || "/"; } catch (e) {}
+    if (!want || !sameSecret(url.searchParams.get("state") || "", want) || !url.searchParams.get("code")) return back("/?signin=failed", [clear]);
+    try {
+      const tok = await fetch("https://discord.com/api/oauth2/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET, grant_type: "authorization_code", code: url.searchParams.get("code"), redirect_uri: redirectUri }) });
+      const t = await tok.json(); if (!t.access_token) return back("/?signin=failed", [clear]);
+      const me = await (await fetch("https://discord.com/api/users/@me", { headers: { Authorization: `Bearer ${t.access_token}` } })).json();
+      const accountId = Object.keys(SQUAD_DISCORD_IDS).find(a => SQUAD_DISCORD_IDS[a] === String(me.id));
+      if (!accountId) return back("/?signin=notsquad", [clear]);
+      return back(`${ret}${ret.includes("?") ? "&" : "?"}signin=ok`, [clear, `${SESSION_COOKIE}=${await makeSession(env, accountId, String(me.id))}; ${cookieAttrs(SESSION_DAYS * 86400)}`]);
+    } catch (e) { return back("/?signin=failed", [clear]); }
+  }
+  return new Response("Not found", { status: 404 });
+}
+
+// ============================================================
+// PASSWORD GUARD: 5 wrong passwords from one address = 15 minutes locked out
+// ============================================================
+// Counted in a small Durable Object (the same free system as Wavelength), so it holds across
+// every copy of the worker. Used before any upload/admin password is checked.
+const GUARD_NAME = "__guard__";
+async function guardCheck(env, request) {
+  if (!env.WAVE) return { locked: false };
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  try { return await (await env.WAVE.get(env.WAVE.idFromName(GUARD_NAME)).fetch(`https://wave/guard?ip=${encodeURIComponent(ip)}`)).json(); } catch (e) { return { locked: false }; }
+}
+async function guardFail(env, request) {
+  if (!env.WAVE) return;
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  try { await env.WAVE.get(env.WAVE.idFromName(GUARD_NAME)).fetch(`https://wave/guard?ip=${encodeURIComponent(ip)}`, { method: "POST" }); } catch (e) {}
+}
+
 // ============================================================
 // WAVELENGTH: a squad party game, one Durable Object per room
 // ============================================================
@@ -11308,6 +11445,7 @@ export class WaveRoom {
   online() { return new Set(this.sockets().map(ws => ws.deserializeAttachment()?.id).filter(Boolean)); }
   guessers() { const on = this.online(); return this.s.players.filter(p => on.has(p.id) && p.id !== this.s.psychic); }
   view(forId) {
+    if (this.s.game === "imposter") return this.impView(forId);
     const s = this.s, on = this.online(), seeAll = s.phase === "reveal" || s.psychic === forId;
     const guesses = {};
     for (const [id, g] of Object.entries(s.guesses)) guesses[id] = seeAll || id === forId ? { v: g.v, locked: !!g.locked, moved: !!g.moved } : { locked: !!g.locked, moved: !!g.moved };
@@ -11319,22 +11457,26 @@ export class WaveRoom {
   report() {
     const on = this.online(), s = this.s;
     if (!s.code) return;
-    this.ctx.waitUntil(waveReport(this.env, { code: s.code, phase: s.phase, round: s.round, players: s.players.filter(p => on.has(p.id)).map(p => p.name), at: Date.now() }));
+    this.ctx.waitUntil(waveReport(this.env, { code: s.code, game: s.game || "wavelength", phase: s.phase, round: s.round, players: s.players.filter(p => on.has(p.id)).map(p => p.name), at: Date.now() }));
   }
-  drawCard() {
+  async drawCard() {
     const s = this.s;
-    if (!s.deck?.length) s.deck = WAVE_CARDS.map((_, i) => i).sort(() => Math.random() - .5);
-    const c = WAVE_CARDS[s.deck.pop()];
+    if (!Array.isArray(s.deck) || !s.deck.length || typeof s.deck[0] === "number") {
+      let list = WAVE_CARDS;
+      try { const r = await this.env.WAVE.get(this.env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/cards"); const j = await r.json(); if (j.cards?.length) list = j.cards.map(c => [c.l, c.r]); } catch (e) {}
+      s.deck = list.slice().sort(() => Math.random() - .5);
+    }
+    const c = s.deck.pop();
     s.card = Math.random() < .5 ? c : [c[1], c[0]];
     s.target = Math.round((4 + Math.random() * 92) * 10) / 10;
   }
-  newRound() {
+  async newRound() {
     const s = this.s, on = this.online(), active = s.players.filter(p => on.has(p.id));
     if (!active.length) return;
     // the psychic role goes round the table in the order people joined
     const psy = active[s.psyTurn % active.length]; s.psyTurn++;
     s.psychic = psy.id; s.round++; s.clue = ""; s.phase = "clue"; s.last = null; s.guesses = {};
-    this.drawCard();
+    await this.drawCard();
   }
   reveal() {
     const s = this.s, results = [];
@@ -11353,14 +11495,113 @@ export class WaveRoom {
     s.log.push({ round: s.round, card: s.card, clue: s.clue, psychic: psy?.name || "", psyPts, best: results[0] ? { name: results[0].name, pts: results[0].pts } : null });
     if (s.log.length > 40) s.log = s.log.slice(-40);
   }
+  // ---------- IMPOSTER ----------
+  // Everyone sees the same secret hero (or item) except one imposter, who only knows the category.
+  // In turn, each player gives a one-word clue (two times round), then everyone votes. If the
+  // imposter is caught they get one guess at the word to steal the round.
+  impView(forId) {
+    const s = this.s, on = this.online(), I = s.imp || {}, reveal = s.phase === "reveal";
+    const amImp = I.imposter === forId;
+    return { t: "state", game: "imposter", code: s.code, phase: s.phase, round: s.round, you: forId,
+      category: I.category || "heroes", rounds: I.rounds || 2,
+      secret: reveal || (!amImp && s.phase !== "lobby") ? I.secret || null : null, imposter: reveal ? I.imposter : null, amImposter: s.phase !== "lobby" && amImp,
+      order: I.order || [], turn: I.turn || 0, current: s.phase === "clues" ? this.impCurrent() : null, accused: s.phase === "guess" || reveal ? I.accused || null : null, why: reveal ? I.why || null : null, clues: I.clues || [], voted: Object.keys(I.votes || {}), votes: reveal ? I.votes || {} : {},
+      guess: reveal ? I.guess || null : null, result: reveal ? I.result || null : null,
+      players: s.players.map(p => ({ id: p.id, name: p.name, on: on.has(p.id), pts: p.pts || 0 })), log: (s.log || []).slice(-10) };
+  }
+  // whose turn it is to give a clue; anyone who left is skipped
+  impCurrent() { const I = this.s.imp, on = this.online(); if (!I?.order?.length) return null; const total = I.order.length * (I.rounds || 2);
+    while (I.turn < total) { const id = I.order[I.turn % I.order.length]; if (on.has(id)) return id; I.turn++; } return null; }
+  impNorm(x) { return String(x || "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]/g, ""); }
+  impFinish(result, extra = {}) {
+    const s = this.s, I = s.imp; I.result = result; Object.assign(I, extra); s.phase = "reveal";
+    const imp = s.players.find(p => p.id === I.imposter);
+    if (result === "imposter") { if (imp) imp.pts = (imp.pts || 0) + 3; }
+    else for (const p of s.players) if (I.order.includes(p.id) && p.id !== I.imposter) p.pts = (p.pts || 0) + 1;
+    s.log = s.log || []; s.log.push({ round: s.round, secret: I.secret, imposter: imp?.name || "", result });
+    if (s.log.length > 40) s.log = s.log.slice(-40);
+  }
+  impTally() {
+    const s = this.s, I = s.imp, count = {};
+    for (const v of Object.values(I.votes)) count[v] = (count[v] || 0) + 1;
+    const top = Object.entries(count).sort((a, b) => b[1] - a[1]);
+    const caught = top.length && (top.length === 1 || top[0][1] > top[1][1]) ? top[0][0] : null;
+    I.accused = caught;
+    if (caught === I.imposter) { s.phase = "guess"; } else this.impFinish("imposter", { why: caught ? "wrong" : "tie" });
+  }
+  async impMessage(m, me) {
+    const s = this.s, on = this.online(), I = s.imp || (s.imp = {});
+    if (m.t === "settings" && (s.phase === "lobby" || s.phase === "reveal")) {
+      if (["heroes", "items", "mixed"].includes(m.category)) I.category = m.category;
+      if ([1, 2, 3].includes(Number(m.rounds))) I.rounds = Number(m.rounds);
+      return true;
+    }
+    if (m.t === "start" && (s.phase === "lobby" || s.phase === "reveal")) {
+      const active = s.players.filter(p => on.has(p.id)).map(p => p.id);
+      if (active.length < 3) return false;
+      const W = s.words || {}, cat = I.category || "heroes";
+      const pool = cat === "items" ? W.items : cat === "mixed" ? [...(W.heroes || []), ...(W.items || [])] : W.heroes;
+      const list = (pool && pool.length ? pool : ["Haze", "Abrams", "Seven", "Lash", "Infernus", "Wraith", "Paradox", "Vyper"]).filter(w => w !== I.secret);
+      Object.assign(I, { secret: list[Math.floor(Math.random() * list.length)], imposter: active[Math.floor(Math.random() * active.length)],
+        order: active.slice().sort(() => Math.random() - .5), turn: 0, clues: [], votes: {}, guess: null, result: null, accused: null, why: null, rounds: I.rounds || 2, category: cat });
+      s.round = (s.round || 0) + 1; s.phase = "clues";
+      return true;
+    }
+    if (m.t === "clue" && s.phase === "clues") {
+      const cur = this.impCurrent(); if (cur !== me.id) return false;
+      const word = String(m.text || "").trim().split(/\s+/).slice(0, 2).join(" ").slice(0, 24); if (!word) return false;
+      I.clues.push({ id: me.id, text: word, round: Math.floor(I.turn / I.order.length) + 1 }); I.turn++;
+      if (this.impCurrent() === null) s.phase = "vote";
+      return true;
+    }
+    if (m.t === "skipturn" && s.phase === "clues") { if (this.impCurrent()) I.turn++; if (this.impCurrent() === null) s.phase = "vote"; return true; }
+    if (m.t === "vote" && s.phase === "vote" && I.order.includes(me.id) && I.order.includes(m.target) && m.target !== me.id) {
+      I.votes[me.id] = m.target;
+      const voters = I.order.filter(id => on.has(id));
+      if (voters.every(id => I.votes[id])) this.impTally();
+      return true;
+    }
+    if (m.t === "endvote" && s.phase === "vote" && Object.keys(I.votes).length) { this.impTally(); return true; }
+    if (m.t === "guess" && s.phase === "guess" && me.id === I.imposter) {
+      I.guess = String(m.text || "").trim().slice(0, 40);
+      const g = this.impNorm(I.guess), w = this.impNorm(I.secret);
+      this.impFinish(g && (g === w || (g.length >= 4 && w.startsWith(g) && g.length >= w.length - 2)) ? "imposter" : "squad", { why: "guessed" });
+      return true;
+    }
+    if (m.t === "reset") { s.phase = "lobby"; s.round = 0; s.log = []; for (const p of s.players) p.pts = 0; return true; }
+    return false;
+  }
   async fetch(request) {
     const url = new URL(request.url);
+    // the password guard object: wrong-password counts per address
+    if (url.pathname === "/guard") {
+      const ip = url.searchParams.get("ip") || "?", now = Date.now(), g = (await this.ctx.storage.get(`g:${ip}`)) || { n: 0, until: 0, first: now };
+      if (now - g.first > 15 * 60e3 && now > g.until) { g.n = 0; g.first = now; }
+      if (request.method === "POST") { g.n++; if (g.n >= 5) g.until = now + 15 * 60e3; await this.ctx.storage.put(`g:${ip}`, g); }
+      return new Response(JSON.stringify({ locked: now < g.until, tries: g.n }), { headers: { "Content-Type": "application/json" } });
+    }
+    // the lobby object also keeps the Wavelength cards: the built-in ones (some may be hidden) plus the squad's own
+    if (url.pathname === "/cards") {
+      const c = (await this.ctx.storage.get("cards")) || { custom: [], hidden: [] };
+      if (request.method === "POST") {
+        const b = await request.json().catch(() => ({})), clean = v => String(v || "").replace(/\s+/g, " ").trim().slice(0, 60);
+        if (b.action === "add" && clean(b.l) && clean(b.r)) { if (c.custom.length < 300) c.custom.push({ id: crypto.randomUUID().slice(0, 8), l: clean(b.l), r: clean(b.r), by: clean(b.by).slice(0, 24), at: Date.now() }); }
+        else if (b.action === "remove") { const before = c.custom.length; c.custom = c.custom.filter(x => x.id !== b.id); if (c.custom.length === before && /^b\d+$/.test(b.id || "")) { const i = Number(b.id.slice(1)); if (!c.hidden.includes(i)) c.hidden.push(i); } }
+        else if (b.action === "restore" && /^b\d+$/.test(b.id || "")) c.hidden = c.hidden.filter(i => i !== Number(b.id.slice(1)));
+        else return new Response(JSON.stringify({ error: "Write both sides of the card." }), { status: 400, headers: { "Content-Type": "application/json" } });
+        await this.ctx.storage.put("cards", c);
+      }
+      const builtIn = WAVE_CARDS.map(([l, r], i) => ({ id: `b${i}`, l, r, builtin: true, hidden: c.hidden.includes(i) }));
+      const all = [...builtIn, ...c.custom];
+      return new Response(JSON.stringify({ cards: all.filter(x => !x.hidden), hidden: builtIn.filter(x => x.hidden), custom: c.custom.length }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+    }
     // the lobby object: a small list of rooms with people in them
     if (url.pathname === "/report" || url.pathname === "/rooms") {
       const rooms = (await this.ctx.storage.get("rooms")) || {};
       if (request.method === "POST") {
         const r = await request.json().catch(() => null);
-        if (r?.code) { if (r.players?.length) rooms[r.code] = r; else delete rooms[r.code]; }
+        const rk = r ? `${r.game || "wavelength"}:${r.code}` : null;
+        if (r?.code) { if (r.players?.length) rooms[rk] = r; else delete rooms[rk]; delete rooms[r.code]; }
         for (const [k, v] of Object.entries(rooms)) if (Date.now() - v.at > 6 * 3600e3) delete rooms[k];
         await this.ctx.storage.put("rooms", rooms);
         return new Response("ok");
@@ -11370,7 +11611,13 @@ export class WaveRoom {
     if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
     await this.load();
     const code = String(url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
-    if (code && this.s.code !== code) { this.s.code = code; await this.save(); }
+    const game = url.searchParams.get("game") === "imposter" ? "imposter" : "wavelength";
+    let dirty = false;
+    if (code && this.s.code !== code) { this.s.code = code; dirty = true; }
+    if (this.s.game !== game) { this.s.game = game; dirty = true; }
+    const words = request.headers.get("X-Words");
+    if (words) { try { this.s.words = JSON.parse(decodeURIComponent(words)); dirty = true; } catch (e) {} }
+    if (dirty) await this.save();
     const pair = new WebSocketPair(), [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ id: null });
@@ -11390,6 +11637,7 @@ export class WaveRoom {
       await this.save(); this.broadcast(); this.report(); return;
     }
     if (!me.id) return;
+    if (s.game === "imposter") { if (await this.impMessage(m, me, ws)) { await this.save(); this.broadcast(); this.report(); } return; }
     const isPsy = s.psychic === me.id;
     if (m.t === "dial") {
       if (s.phase !== "guess" || isPsy) return;
@@ -11407,9 +11655,9 @@ export class WaveRoom {
       if (m.end || firstMove) await this.save(); // kept if the room naps while people argue
       return;
     }
-    if (m.t === "start" && (s.phase === "lobby" || s.phase === "reveal")) this.newRound();
-    else if (m.t === "reroll" && s.phase === "clue" && isPsy) this.drawCard();
-    else if (m.t === "skip" && s.phase === "clue") { s.round = Math.max(0, s.round - 1); this.newRound(); }
+    if (m.t === "start" && (s.phase === "lobby" || s.phase === "reveal")) await this.newRound();
+    else if (m.t === "reroll" && s.phase === "clue" && isPsy) await this.drawCard();
+    else if (m.t === "skip" && s.phase === "clue") { s.round = Math.max(0, s.round - 1); await this.newRound(); }
     else if (m.t === "clue" && s.phase === "clue" && isPsy) { s.clue = String(m.text || "").trim().slice(0, 80) || "(said out loud)"; s.phase = "guess"; s.guesses = {}; }
     else if (m.t === "lock" && s.phase === "guess" && !isPsy) {
       const g = s.guesses[me.id] || (s.guesses[me.id] = { v: 50 });
@@ -11426,6 +11674,12 @@ export class WaveRoom {
     this.closing = ws;
     await this.load();
     const s = this.s;
+    if (s.game === "imposter") {
+      const I = s.imp || {};
+      if (s.phase === "clues" && this.impCurrent() === null) s.phase = "vote";
+      if (s.phase === "vote" && I.order?.filter(id => this.online().has(id)).every(id => I.votes?.[id]) && Object.keys(I.votes || {}).length) this.impTally();
+      await this.save(); this.broadcast(); this.report(); this.closing = null; return;
+    }
     // if everyone still here has locked in, don't make them wait for someone who left
     if (s.phase === "guess" && this.guessers().length && this.guessers().every(p => s.guesses[p.id]?.locked)) { this.reveal(); await this.save(); }
     this.broadcast(); this.report();
