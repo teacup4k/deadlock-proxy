@@ -1044,9 +1044,9 @@ async function tabAlbum(box, p) {
     ${TIERS.map(tier => { const list = m.badges.filter(b => b.tier === tier), have = list.filter(b => b.players[p.name]?.times).length;
       return `<section class="album-page ${tier}" style="--ink:${STAMP_INK[tier]}"><header><h3>${esc(t(TIER_NAME[tier]))}</h3><span>${esc(t("{a} of {b} · worth {v} points each", { a: have, b: list.length, v: STAMP_VALUE[tier] }))}</span></header>
         <div class="album-grid">${list.map((b, i) => { const me = b.players[p.name] || {}, got = me.times > 0;
-          return `<figure class="slot ${got ? "got" : "empty"}" style="--tilt:${[-2, 1.5, -1, 2.2, -1.6, .8][i % 6]}deg">
-            <div class="mount">${got ? medalArt(b.tier, "have", me.times > 1 ? `×${me.times}` : "", b.cat) : `<span class="ghost">${medalArt(b.tier, "have", "", b.cat)}</span>`}</div>
-            <figcaption><b>${esc(medalName(b.id, b.name))}</b><span>${esc(got ? (me.first_time ? t("First on {d}", { d: day(me.first_time) }) : t("Earned")) : medalHow(b.id, b.how))}</span>
+          return `<figure class="slot ${got ? "got" : "empty"} ${b.tier}" style="--tilt:${[-2, 1.5, -1, 2.2, -1.6, .8][i % 6]}deg">
+            <div class="mount">${got ? (b.tier === "legendary" ? holo(medalArt(b.tier, "have", me.times > 1 ? `×${me.times}` : "", b.cat)) : medalArt(b.tier, "have", me.times > 1 ? `×${me.times}` : "", b.cat)) : `<span class="ghost">${medalArt(b.tier, "have", "", b.cat)}</span>`}</div>
+            <figcaption><b>${esc(medalName(b.id, b.name))}</b><span>${esc(medalHow(b.id, b.how))}</span>${got ? `<span class="slot-first">${esc(me.first_time ? t("First on {d}", { d: day(me.first_time) }) : t("Earned"))}${me.times > 1 ? ` · ${esc(t("{n} times", { n: me.times }))}` : ""}</span>` : ""}
               ${!got && me.goal ? `<span class="slot-best">${L(esc(t("Best {a} of {b}", { a: me.best, b: me.goal })))}</span>` : ""}</figcaption></figure>`; }).join("")}</div></section>`; }).join("")}`;
 }
 
@@ -1108,7 +1108,9 @@ function medalArt(tier, state, label = "", cat = "") {
   const ink = STAMP_INK[tier] || STAMP_INK.common, icon = STAMP_ICON[cat] || STAMP_ICON[tier] || STAMP_ICON.common;
   const post = label ? `<g class="pm"><circle cx="44" cy="19" r="12.5"/><circle cx="44" cy="19" r="9.5" stroke-dasharray="1.6 1.6"/>
       <path d="M2 14.5q4.5-3 9 0t9 0 9 0M2 19q4.5-3 9 0t9 0 9 0M2 23.5q4.5-3 9 0t9 0 9 0"/><text x="44" y="22.6" text-anchor="middle">${esc(label)}</text></g>` : "";
-  return `<svg class="medal-art stamp-art ${tier}" viewBox="-2 -2 64 76" aria-hidden="true" style="--ink:${ink}">
+  const gold = tier === "legendary" ? `<defs><linearGradient id="lg-paper" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF6D2"/><stop offset=".45" stop-color="#F3D98A"/><stop offset=".7" stop-color="#FFF1BE"/><stop offset="1" stop-color="#D9AE4E"/></linearGradient>
+    <linearGradient id="lg-frame" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F7D774"/><stop offset=".35" stop-color="#B8862B"/><stop offset=".6" stop-color="#FFE59A"/><stop offset="1" stop-color="#8A5A12"/></linearGradient></defs>` : "";
+  return `<svg class="medal-art stamp-art ${tier}" viewBox="-2 -2 64 76" aria-hidden="true" style="--ink:${ink}">${gold}
     <path d="${STAMP_PERF}" class="s-paper"/>
     <rect x="5" y="5" width="50" height="62" rx="1" class="s-frame"/>
     <rect x="8.5" y="8.5" width="43" height="41" class="s-pic"/>
@@ -1133,11 +1135,26 @@ function holderRow(b, squad) {
     return `<a class="hchip" href="/p/${slug(nm)}/medals/${b.tier}" title="${esc(t("{name}: earned {n}×", { name: nm, n: x.times }))}">${img(thumb(photoOf(nm), 60, 60), nm)}<span>${esc(nm)}</span>${x.times > 1 ? `<i>${L("×" + x.times)}</i>` : ""}</a>`; }).join("")}</div>`;
 }
 // the medal hangs from the card's top edge; claimed ones tilt and catch the light under the mouse
+// a legendary stamp you own: gold foil that catches the light and tilts in 3D under the pointer
+const holo = art => `<span class="holo"><span class="holo-in">${art}<i class="holo-foil"></i><i class="holo-glare"></i><i class="spark s1"></i><i class="spark s2"></i><i class="spark s3"></i></span></span>`;
+(() => {
+  try { document.documentElement.style.setProperty("--stamp-mask", `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='-2 -2 64 76'><path d='${STAMP_PERF}'/></svg>`)}")`); } catch (e) {}
+  let on = null;
+  const off = () => { if (!on) return; on.classList.remove("on"); on.style.removeProperty("--rx"); on.style.removeProperty("--ry"); on.style.removeProperty("--mx"); on.style.removeProperty("--my"); on = null; };
+  document.addEventListener("pointermove", e => {
+    const h = e.target.closest?.(".holo"); if (h !== on) off(); if (!h) return;
+    on = h; h.classList.add("on");
+    const r = h.getBoundingClientRect(), x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    h.style.setProperty("--ry", `${((x - .5) * 34).toFixed(1)}deg`); h.style.setProperty("--rx", `${((.5 - y) * 30).toFixed(1)}deg`);
+    h.style.setProperty("--mx", `${(x * 100).toFixed(1)}%`); h.style.setProperty("--my", `${(y * 100).toFixed(1)}%`);
+  }, { passive: true });
+  document.addEventListener("pointerleave", off); document.addEventListener("pointerdown", e => { if (!e.target.closest?.(".holo")) off(); });
+})();
 const hang = (tier, state, label, cat) => `<span class="hang ${state}">${medalArt(tier, state, label, cat)}<span class="shine"></span></span>`;
 // The top of a medal card. Claimed: the medal on velvet under a spotlight (it turns toward the mouse).
 // Not claimed: a ring that fills with how close the best attempt is, with that player's face inside.
 function medalCase(tier, have, label, ring, cat) {
-  if (have) return `<div class="case velvet" aria-hidden="true"><span class="spot"></span>${hang(tier, "have", label, cat)}</div>`;
+  if (have) return `<div class="case velvet" aria-hidden="true"><span class="spot"></span>${tier === "legendary" ? holo(medalArt(tier, "have", label, cat)) : hang(tier, "have", label, cat)}</div>`;
   const pctv = Math.max(0, Math.min(99.9, ring?.pct || 0)), C = 2 * Math.PI * 40;
   return `<div class="case blank" aria-hidden="true"><svg class="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" class="track"/><circle cx="50" cy="50" r="40" class="fill" stroke-dasharray="${(C * pctv / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 50 50)"/></svg>
     <span class="ring-in">${ring?.faces?.length ? `<span class="ring-faces n${Math.min(2, ring.faces.length)}">${ring.faces.slice(0, 2).map(nm => img(thumb(photoOf(nm), 96, 96), nm)).join("")}</span>` : `<span class="ring-q">?</span>`}</span>
