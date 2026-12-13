@@ -3086,7 +3086,7 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
 .alm-tile small{display:block;font:600 13px var(--cond);color:var(--ink-3);letter-spacing:.03em}
 .alm-tile b{display:block;font:700 34px/1.1 var(--cond);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .alm-tile b .w{color:var(--win)}.alm-tile b .l{color:var(--loss)}
-.alm-tile span{display:block;font:500 13.5px/1.25 var(--cond);color:var(--ink-3)}
+.alm-tile>span{display:block;font:500 13.5px/1.25 var(--cond);color:var(--ink-3)}
 .alm-tile span .w{color:var(--win);font-weight:700}.alm-tile span .l{color:var(--loss);font-weight:700}
 .alm-card{background:var(--paper-hi);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 6px 16px rgba(42,28,19,.06);min-width:0}
 .alm-card h3{margin:0 0 10px;font:400 22px var(--display)}
@@ -3160,7 +3160,7 @@ a.wk-aw2{text-decoration:none;color:inherit}
 .alm-facts>div{padding:10px 12px;border-radius:12px;background:var(--paper-hi);border:1px solid var(--line);min-width:0}
 .alm-facts small{display:block;font:600 13px var(--cond);color:var(--ink-3)}
 .alm-facts b{display:block;font:700 26px/1.1 var(--cond)}
-.alm-facts span{display:block;font:500 13.5px/1.25 var(--cond);color:var(--ink-3)}
+.alm-facts>div>span{display:block;font:500 13.5px/1.25 var(--cond);color:var(--ink-3)}
 .alm-podium{display:grid;grid-template-columns:1.15fr 1fr 1fr;gap:14px;align-items:end}
 .alm-hcard{position:relative;display:grid;border-radius:16px;overflow:hidden;background:var(--paper-hi);border:1px solid var(--line);box-shadow:0 8px 20px rgba(42,28,19,.12)}
 .alm-hcard.p1{border:3px solid var(--gold)}
@@ -3201,7 +3201,7 @@ a.wk-aw2{text-decoration:none;color:inherit}
 .alm-gtxt{display:grid;gap:1px;padding:4px 14px 12px}
 .alm-gtxt small{font:700 13px var(--cond);color:color-mix(in srgb,var(--accent) 70%,#2A1C13);letter-spacing:.04em}
 .alm-gtxt b{font:700 32px/1.05 var(--cond)}
-.alm-gtxt span{font:600 14.5px var(--cond);color:var(--ink-2)}
+.alm-gtxt>span{font:600 14.5px var(--cond);color:var(--ink-2)}
 .alm-gtxt i{font:500 13px var(--cond);color:var(--ink-3);font-style:normal}
 .alm-medals{display:grid;gap:8px}
 .alm-mrow{display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px;align-items:start}
