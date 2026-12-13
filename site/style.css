@@ -2976,3 +2976,23 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
 @media (max-width:600px){.hz-art,.hz-card.first .hz-art{min-height:200px}}
 /* last-12 strip: losses stay readable, even for the darkest art */
 .pf-strip a.l img{filter:grayscale(.35) brightness(.96)}
+/* ===================== v59: who carried (team shares on the match page) ===================== */
+.sh-teams{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.sh-team{background:var(--paper-hi);border:1px solid var(--line);border-radius:14px;padding:14px 16px 16px;box-shadow:inset 0 4px 0 var(--team)}
+.sh-team h3{display:flex;align-items:center;gap:10px;margin:2px 0 10px;font:400 22px var(--display);color:var(--ink)}
+.sh-key{display:flex;flex-wrap:wrap;gap:6px 12px;margin-bottom:10px}
+.sh-key span{display:flex;align-items:center;gap:5px;font:600 13.5px var(--cond);color:var(--ink-2)}
+.sh-key img{width:24px;height:24px;border-radius:50%;object-fit:cover;object-position:50% 10%;box-shadow:0 0 0 2.5px var(--c)}
+.sh-key .sq b{color:var(--ink);text-decoration:underline;text-decoration-color:var(--gold);text-decoration-thickness:2px;text-underline-offset:3px}
+.sh-row{display:grid;grid-template-columns:118px minmax(0,1fr);align-items:center;gap:10px;margin-top:7px}
+.sh-row small{font:600 13.5px var(--cond);color:var(--ink-3)}
+.sh-bar{display:flex;height:30px;border-radius:8px;overflow:hidden;background:rgba(156,135,99,.2)}
+.sh-bar i{position:relative;display:flex;align-items:center;gap:4px;min-width:0;padding-inline:3px;background:var(--c);border-inline-end:2px solid var(--paper-hi);overflow:hidden;transition:filter .15s}
+.sh-bar i:last-child{border-inline-end:0}
+.sh-bar i:not(.sq){filter:saturate(.55) brightness(1.08)}
+.sh-bar i.sq{box-shadow:inset 0 0 0 2px rgba(255,246,220,.75)}
+.sh-bar i:hover{filter:none;z-index:1}
+.sh-bar i img{width:22px;height:22px;border-radius:50%;object-fit:cover;object-position:50% 10%;flex:none;box-shadow:0 0 0 1.5px rgba(255,253,247,.8)}
+.sh-bar em{font:700 12.5px var(--cond);font-style:normal;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);white-space:nowrap}
+@media (max-width:900px){.sh-teams{grid-template-columns:1fr}}
+@media (max-width:600px){.sh-row{grid-template-columns:1fr;gap:3px}.sh-bar{height:28px}.sh-bar em{font-size:11.5px}.sh-team{padding:12px}}

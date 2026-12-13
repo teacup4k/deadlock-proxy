@@ -577,6 +577,21 @@ function mxStory(m) {
   </div>`;
 }
 
+// ---- who carried: each side's souls, damage, fights and objectives split between its six players ----
+const SHARE_COLS = ["#C9A227", "#B0603A", "#5E9E3A", "#2B6FA8", "#8C5FC8", "#8E7C61"];
+const SHARE_KEYS = [["souls", "Souls"], ["dmg", "Hero damage"], ["ka", "Kills + assists"], ["obj", "Objective damage"], ["heal", "Healing"], ["taken", "Damage taken"]];
+function mxShare(m, fp) {
+  const order = fp ? [fp.team, 1 - fp.team] : [0, 1];
+  return `<div class="sh-teams">${order.map(tm => {
+    const ps = m.players.filter(p => p.team === tm).sort((a, b) => (a.place ?? 99) - (b.place ?? 99));
+    const col = new Map(ps.map((p, i) => [p, SHARE_COLS[i % SHARE_COLS.length]]));
+    return `<section class="sh-team" style="--team:${TEAM_COLOR[tm]}"><h3>${esc(m.teams[tm].name)} <span class="lgr-stamp ${m.teams[tm].won ? "win" : "loss"}">${esc(t(m.teams[tm].won ? "Victory" : "Defeat"))}</span></h3>
+      <div class="sh-key">${ps.map(p => `<span class="${p.squad ? "sq" : ""}" style="--c:${col.get(p)}">${img(thumb(p.hero_image, 64, 64), p.hero)}<b>${esc(pname(p))}</b></span>`).join("")}</div>
+      ${SHARE_KEYS.map(([key, label]) => { const tot = ps.reduce((s, p) => s + mxVal(p, key), 0); if (!tot) return "";
+        return `<div class="sh-row"><small>${esc(t(label))}</small><div class="sh-bar">${ps.map(p => { const v = mxVal(p, key), f = v / tot; return f > 0 ? `<i class="${p.squad ? "sq" : ""}" style="flex:${f.toFixed(4)};--c:${col.get(p)}" ${tip(`<b>${esc(pname(p))}</b> · ${esc(p.hero)}<br>${esc(t(label))}: ${key === "ka" ? n(v) : k(v)} (${Math.round(f * 100)}%)`)}>${f >= .11 ? `${img(thumb(p.hero_image, 48, 48), "")}<em>${Math.round(f * 100)}%</em>` : ""}</i>` : ""; }).join("")}</div></div>`; }).join("")}
+    </section>`; }).join("")}</div>`;
+}
+
 // ---- the lobby side by side ----
 function mxCompare(m) {
   const rows = m.players.slice().sort((a, b) => mxVal(b, mxMetric) - mxVal(a, mxMetric));
@@ -623,6 +638,7 @@ async function viewMatch(soft, id, who) {
     <h2 class="mx-h2">${esc(t("Scoreboard"))}</h2>
     <div id="mx-board">${mxBoard(m, fp)}</div>
     ${squad.length ? `<h2 class="mx-h2">${esc(t(squad.length === 1 ? "The squad member in this game" : "The squad in this game"))}</h2><p class="muted mx-note">${esc(t("Hover a card for their souls, build and who got them most."))}</p><div class="sq-cards">${squad.map(p => squadCard(m, p, p === fp)).join("")}</div>` : ""}
+    <h2 class="mx-h2">${esc(t("Who carried"))}</h2>${mxShare(m, fp)}
     <h2 class="mx-h2">${esc(t("How the game went"))}</h2>${mxStory(m)}
     <h2 class="mx-h2">${esc(t("The lobby side by side"))}</h2><div id="mx-compare">${mxCompare(m)}</div>
     ${m.lanes?.length ? `<h2 class="mx-h2">${esc(t("Lanes at 10:00"))}</h2>${mxLanes(m)}` : ""}
