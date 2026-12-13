@@ -11334,16 +11334,19 @@ function libItem(it) {
     if (stats.length >= 7) break;
   }
   return { id: it.id, cls: it.class_name, name: it.name, image: it.shop_image_webp || it.image_webp || it.shop_image || it.image || null, slot: normalizeItemSlot(it.item_slot_type), tier: normalizeItemTier(it.item_tier),
-    cost: it.cost ?? null, active: !!it.is_active_item, desc: (desc.length ? desc : loc).join(" ").slice(0, 420), stats, up: Array.isArray(it.upgrades) ? it.upgrades.map(u => typeof u === "string" ? u : u?.class_name || u?.name || u?.id).filter(Boolean) : [] };
+    cost: it.cost ?? null, active: !!it.is_active_item, desc: (desc.length ? desc : loc).join(" ").slice(0, 420), stats,
+    // the shop's upgrade links: component_items are what this item is built from
+    up: [...(Array.isArray(it.component_items) ? it.component_items : []), ...(Array.isArray(it.components) ? it.components : []), ...(Array.isArray(it.upgrades) ? it.upgrades : [])].map(u => typeof u === "string" ? u : u?.class_name || u?.name || u?.id).filter(Boolean),
+    _keys: undefined };
 }
 async function buildItemLibrary(env, ctx) {
-  const res = await getEndpointData("assets:shoplib:v2", `${API_BASE}/assets/items/by-type/upgrade`, CONFIG.TTL.ITEM_ASSETS, env, ctx, false, raw => {
+  const res = await getEndpointData("assets:shoplib:v3", `${API_BASE}/assets/items/by-type/upgrade`, CONFIG.TTL.ITEM_ASSETS, env, ctx, false, raw => {
     const all = (Array.isArray(raw) ? raw : []).filter(it => it.name && !it.disabled && it.shopable);
     const items = all.map(libItem), byCls = Object.fromEntries(items.map(x => [x.cls, x])), byId = Object.fromEntries(items.map(x => [String(x.id), x])), byName = Object.fromEntries(items.map(x => [x.name, x]));
     // "upgrades" can point either way; sort each link by tier into "from" (components) and "into"
     for (const x of items) for (const ref of x.up) { const o = byCls[ref] || byId[String(ref)] || byName[ref]; if (!o || o === x) continue;
       const lo = (o.tier || 0) < (x.tier || 0) ? o : x, hi = lo === o ? x : o; (hi.from ||= []).includes(lo.id) || hi.from.push(lo.id); (lo.into ||= []).includes(hi.id) || lo.into.push(hi.id); }
-    return items.map(({ up, cls, ...x }) => x).sort((a, b) => (a.tier || 0) - (b.tier || 0) || String(a.slot).localeCompare(String(b.slot)) || a.name.localeCompare(b.name));
+    return items.map(({ up, cls, _keys, ...x }) => x).sort((a, b) => (a.tier || 0) - (b.tier || 0) || String(a.slot).localeCompare(String(b.slot)) || a.name.localeCompare(b.name));
   });
   const art = await ensureOfficialHeroArt(env, ctx) || {};
   const heroes = Object.entries(art).filter(([, h]) => h.live && h.name).map(([id, h]) => ({ id: num(id), name: h.name, image: h.small || h.card, card: h.card, spikes: h.spikes || {} })).sort((a, b) => a.name.localeCompare(b.name));
