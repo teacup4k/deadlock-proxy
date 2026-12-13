@@ -9703,7 +9703,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "64";
+const SITE_BUILD = "65";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10254,7 +10254,7 @@ export default {
     await ensureOfficialHeroArt(env, ctx);
     // new squad games -> badge index -> automatic Discord posts (S-tier / Rare / Legendary)
     let cronIdx = null;
-    try { const idx = await updateBadgeIndex(env, ctx, 0); cronIdx = idx; await runGamePosts(env, ctx, idx); await runWeeklyPost(env, ctx, idx); try { await runMilestonePosts(env, ctx); } catch (e) { log("MILESTONE ERR", e.message); } await warmHistoryForNewGames(env, ctx, idx); await prefillImageSlots(env); } catch (e) { log("GAME POST ERR", e.message); }
+    try { const idx = await updateBadgeIndex(env, ctx, 0); cronIdx = idx; await runGamePosts(env, ctx, idx); await runWeeklyPost(env, ctx, idx); try { await runMilestonePosts(env, ctx); } catch (e) { log("MILESTONE ERR", e.message); } try { await runAlmanacPost(env, ctx); } catch (e) { log("ALMANAC POST ERR", e.message); } await warmHistoryForNewGames(env, ctx, idx); await prefillImageSlots(env); } catch (e) { log("GAME POST ERR", e.message); }
     log("CRON", "Initiating master background cache refresh...");
 
     let tasksOk = 0, tasksFailed = 0, cronError = null;
@@ -11751,6 +11751,22 @@ async function buildMilestoneSvg(id, key, at, matchId, env, ctx) {
     + T(rx + 280, y + hgt - 50, r ? cut(`${hero[0] || "?"} · ${r.k}/${r.d}/${r.a}${r.rating != null ? ` · ${r.rating.toFixed(1)}%` : ""}`, 26) : "—", { anchor: "middle", size: 38, fill: K.white });
   return kit.finish(s);
 }
+// New Year: the first cron run of January posts last year's Almanac to the channel, once (one KV write).
+// ALMANAC_POST = off stops it. Goes through the same BotGhost event as the site's "Post to Discord".
+async function runAlmanacPost(env, ctx) {
+  const kv = env.DEADLOCK_KV || env.KV, hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL;
+  if (!kv || (!hook && !viaBotGhost(env)) || env.ALMANAC_POST === "off") return { skipped: true };
+  const d = new Date(Date.now() + LOCAL_TZ_OFFSET_S * 1000);
+  if (d.getUTCMonth() !== 0 || d.getUTCDate() > 7) return { skipped: "not New Year" };
+  const year = d.getUTCFullYear() - 1, key = `almanac_post:${year}`;
+  if (await kv.get(key)) return { done: true };
+  const c = await discordCard("almanac", new URLSearchParams(`year=${year}`), env, ctx, PUBLIC_ORIGIN);
+  if (c.error) return { error: c.error };
+  const ok = await sendGamePost(env, "share", hook, { content: "", allowed_mentions: { parse: [] }, embeds: [{ title: c.title, url: c.url, description: c.description, color: c.color, image: { url: c.image },
+    footer: { text: `Happy new year from the ledger · ${c.footer}` }, timestamp: new Date().toISOString() }] });
+  if (ok) await kv.put(key, "1", { expirationTtl: 60 * 86400 });
+  return { posted: ok };
+}
 async function runMilestonePosts(env, ctx) {
   const kv = env.DEADLOCK_KV || env.KV, hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL;
   if (!kv || (!hook && !viaBotGhost(env)) || env.MILESTONE_POSTS === "off") return { skipped: true };
@@ -11785,9 +11801,10 @@ async function runMilestonePosts(env, ctx) {
 // bot always agree. Years run on the squad's clock (UTC+3). Nothing is written to KV: the answer is
 // kept in memory for 10 minutes and in the edge cache for an hour.
 const ALMANAC_COLORS = { "1226015871": "#C9A227", "1002625397": "#2B6FA8", "1530178825": "#A3262A", "771748301": "#3D8B4F", "1117534927": "#8A4FB5" };
+// the year shown by default: this one, except in January, when last year's Almanac is still the news
 const almanacYear = q => {
-  const now = new Date(Date.now() + LOCAL_TZ_OFFSET_S * 1000).getUTCFullYear(), y = num(q);
-  return y >= 2024 && y <= now ? y : now;
+  const d = new Date(Date.now() + LOCAL_TZ_OFFSET_S * 1000), now = d.getUTCFullYear(), y = num(q);
+  return y >= 2024 && y <= now ? y : d.getUTCMonth() === 0 ? now - 1 : now;
 };
 const almanacBounds = y => [Date.UTC(y, 0, 1) / 1000 - LOCAL_TZ_OFFSET_S, Date.UTC(y + 1, 0, 1) / 1000 - LOCAL_TZ_OFFSET_S];
 const almanacLocal = s => { const d = new Date((s + LOCAL_TZ_OFFSET_S) * 1000); return { m: d.getUTCMonth(), h: d.getUTCHours(), day: d.toISOString().slice(0, 10), dow: d.getUTCDay() }; };
@@ -11850,7 +11867,7 @@ async function buildAlmanac(year, env, ctx) {
   ]);
   const mc = idx ? buildMedalCase(idx) : null;
   const P = squadIds.map((id, i) => hs[i] ? almanacPlayer(id, hs[i], y0, y1, mc) : null).filter(Boolean);
-  for (const p of P) { const pk = (Array.isArray(peaks) ? peaks : []).find(r => String(r.account_id) === p.id); p.peak = pk?.has_peak === false ? null : pk?.rank_name || null; }
+  for (const p of P) { const pk = (Array.isArray(peaks) ? peaks : []).find(r => String(r.account_id) === p.id); p.peak = pk?.has_peak === false || /^Obscurus/.test(pk?.rank_name || "") ? null : pk?.rank_name || null; }
   // teammates: games where both played on the same side (same result), and the times they met as opponents
   const pairs = [];
   for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
@@ -11891,7 +11908,7 @@ async function buildAlmanac(year, env, ctx) {
   const fmtH = h => `${Math.round(h)} h`, pctS = v => `${Math.round(v * 100)}%`;
   const awards = [];
   // an award everyone shares (or nobody earned) says nothing, so it's left out
-  const add = (key, title, t0, big, detail, artOf, shame = false) => { if (!t0 || !t0.who.length || t0.who.length > 2 || !t0.v) return; awards.push({ key, title, who: t0.who.map(p => p.name), big: big(t0.v, t0.who[0]), detail: detail(t0.v, t0.who[0]), art: artOf ? artOf(t0.who[0]) : t0.who[0].photo, shame }); };
+  const add = (key, title, t0, big, detail, artOf, shame = false) => { if (!t0 || !t0.who.length || t0.who.length > 3 || !t0.v) return; awards.push({ key, title, who: t0.who.map(p => p.name), big: big(t0.v, t0.who[0]), detail: detail(t0.v, t0.who[0]), art: artOf ? artOf(t0.who[0]) : t0.who[0].photo, shame }); };
   const bestG = top(p => p.best_game?.rating ?? null);
   add("goty", "Game of the year", bestG, v => `${v.toFixed(1)}%`, (v, p) => `${p.best_game.hero} · ${p.best_game.k}/${p.best_game.d}/${p.best_game.a}`, p => p.best_game.won ? p.best_game.gloat : p.best_game.crit);
   if (bestG) awards[awards.length - 1].match_id = bestG.who[0].best_game.id;
@@ -11996,7 +12013,7 @@ async function buildAlmanacSvg(year, playerId, env, ctx) {
   const maxG = Math.max(1, ...p.months.map(m => m[0])), bw = (mw - 48) / 12, bh = mh - 110;
   p.months.forEach(([g, w], i) => {
     const bx = rx + 24 + i * bw, h0 = g ? Math.max(6, bh * g / maxG) : 0, wr = g ? w / g : 0;
-    s += `<rect x="${(bx + 6).toFixed(1)}" y="${(my + 64 + bh - h0).toFixed(1)}" width="${(bw - 12).toFixed(1)}" height="${h0.toFixed(1)}" rx="4" fill="${wr >= 0.5 ? K.win : K.loss}" opacity="${(0.45 + Math.abs(wr - 0.5)).toFixed(2)}"/>`
+    s += `<rect x="${(bx + 6).toFixed(1)}" y="${(my + 64 + bh - h0).toFixed(1)}" width="${(bw - 12).toFixed(1)}" height="${h0.toFixed(1)}" rx="4" fill="${wr >= 0.52 ? K.win : wr <= 0.48 ? K.loss : K.brass}" opacity="0.85"/>`
       + (g ? T(bx + bw / 2, my + 58 + bh - h0, String(g), { anchor: "middle", size: 18, fill: K.muted }) : "")
       + T(bx + bw / 2, my + mh - 18, MONTHS3[i], { anchor: "middle", size: 18, weight: "normal", fill: K.faint });
   });
