@@ -2528,3 +2528,16 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 @media (max-width:600px){.wk-tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.wk-tile{padding:8px 9px}.wk-tile b{font-size:24px}.wk-awards{grid-template-columns:1fr}}
 @media (pointer:coarse){.bb-ctl button{min-width:34px;min-height:34px}.bb-del{min-width:34px;min-height:34px}}
 @media (max-width:700px){.slip:not(.compact){grid-template-rows:124px auto}}
+/* straight, upright frames: no slant on the game cards */
+.panel{transform:none;inset-inline-start:calc(var(--i) * var(--pw));width:var(--pw)}
+.slip:hover .panel{transform:none}
+.panel:first-child{inset-inline-start:0;width:var(--pw)}
+.panel img,.panel:first-child img{left:0;width:100%;transform:translateX(calc(var(--mx,0) * -4px))}
+.slip{grid-template-columns:calc(var(--n) * var(--pw) + 18px) minmax(0,1fr)}
+.slip:not(.compact){--pw:104px}
+.slip.compact{--pw:72px}
+@media (max-width:700px){.slip,.slip.compact,.slip:not(.compact){--pw:calc((100% + 2px) / var(--n));grid-template-columns:minmax(0,1fr)}.panel:last-child{border-inline-end:0}}
+.slip:not(.compact)[style*="--n:4"],.slip:not(.compact)[style*="--n:5"]{--pw:86px}
+@media (max-width:700px){.slip:not(.compact)[style*="--n:4"],.slip:not(.compact)[style*="--n:5"]{--pw:calc((100% + 2px) / var(--n))}}
+.slip:not(.compact)[style*="--n:4"] .panel img,.slip:not(.compact)[style*="--n:5"] .panel img{top:0;object-fit:cover;object-position:50% 0}
+@media (max-width:700px){.slip:not(.compact) .fan::after{display:none}.slip:not(.compact) .stamp{top:131px;transform:rotate(-5deg) scale(.88);transform-origin:100% 0}.slip:not(.compact) .slip-head{padding-inline-end:64px}}
