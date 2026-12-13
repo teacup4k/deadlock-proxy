@@ -10254,7 +10254,7 @@ export default {
     await ensureOfficialHeroArt(env, ctx);
     // new squad games -> badge index -> automatic Discord posts (S-tier / Rare / Legendary)
     let cronIdx = null;
-    try { const idx = await updateBadgeIndex(env, ctx, 0); cronIdx = idx; await runGamePosts(env, ctx, idx); await runWeeklyPost(env, ctx, idx); try { await runMilestonePosts(env, ctx); } catch (e) { log("MILESTONE ERR", e.message); } await warmHistoryForNewGames(env, ctx, idx); await prefillImageSlots(env); } catch (e) { log("GAME POST ERR", e.message); }
+    try { const idx = await updateBadgeIndex(env, ctx, 0); cronIdx = idx; await runGamePosts(env, ctx, idx); await runWeeklyPost(env, ctx, idx); try { await runMilestonePosts(env, ctx); } catch (e) { log("MILESTONE ERR", e.message); } try { await runAlmanacPost(env, ctx); } catch (e) { log("ALMANAC POST ERR", e.message); } await warmHistoryForNewGames(env, ctx, idx); await prefillImageSlots(env); } catch (e) { log("GAME POST ERR", e.message); }
     log("CRON", "Initiating master background cache refresh...");
 
     let tasksOk = 0, tasksFailed = 0, cronError = null;
@@ -11750,6 +11750,22 @@ async function buildMilestoneSvg(id, key, at, matchId, env, ctx) {
     + T(rx + 280, y + hgt - 100, "THE GAME THAT DID IT", { anchor: "middle", size: 24, fill: K.brassLt, ls: 4 })
     + T(rx + 280, y + hgt - 50, r ? cut(`${hero[0] || "?"} · ${r.k}/${r.d}/${r.a}${r.rating != null ? ` · ${r.rating.toFixed(1)}%` : ""}`, 26) : "—", { anchor: "middle", size: 38, fill: K.white });
   return kit.finish(s);
+}
+// New Year: the first cron run of January posts last year's Almanac to the channel, once (one KV write).
+// ALMANAC_POST = off stops it. Goes through the same BotGhost event as the site's "Post to Discord".
+async function runAlmanacPost(env, ctx) {
+  const kv = env.DEADLOCK_KV || env.KV, hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL;
+  if (!kv || (!hook && !viaBotGhost(env)) || env.ALMANAC_POST === "off") return { skipped: true };
+  const d = new Date(Date.now() + LOCAL_TZ_OFFSET_S * 1000);
+  if (d.getUTCMonth() !== 0 || d.getUTCDate() > 7) return { skipped: "not New Year" };
+  const year = d.getUTCFullYear() - 1, key = `almanac_post:${year}`;
+  if (await kv.get(key)) return { done: true };
+  const c = await discordCard("almanac", new URLSearchParams(`year=${year}`), env, ctx, PUBLIC_ORIGIN);
+  if (c.error) return { error: c.error };
+  const ok = await sendGamePost(env, "share", hook, { content: "", allowed_mentions: { parse: [] }, embeds: [{ title: c.title, url: c.url, description: c.description, color: c.color, image: { url: c.image },
+    footer: { text: `Happy new year from the ledger · ${c.footer}` }, timestamp: new Date().toISOString() }] });
+  if (ok) await kv.put(key, "1", { expirationTtl: 60 * 86400 });
+  return { posted: ok };
 }
 async function runMilestonePosts(env, ctx) {
   const kv = env.DEADLOCK_KV || env.KV, hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL;
