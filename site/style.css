@@ -3136,7 +3136,7 @@ a.wk-aw2{text-decoration:none;color:inherit}
 .alm-sbar{display:block;height:12px;border-radius:6px;background:rgba(156,135,99,.2);overflow:hidden}
 .alm-sbar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#8A5A12,var(--gold))}
 .alm-wr{font:700 15px var(--cond);text-align:end}
-.up{color:var(--win)}.down{color:var(--loss)}
+.alm .up{color:var(--win)}.alm .down{color:var(--loss)}
 .alm-duos a{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;text-decoration:none;color:var(--ink);padding:5px 6px;border-radius:10px;transition:background .15s}
 .alm-duos a:hover{background:rgba(156,135,99,.14)}
 .alm-duos a>.alm-face+.alm-face{margin-inline-start:-14px}
