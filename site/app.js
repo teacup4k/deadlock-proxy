@@ -1163,13 +1163,13 @@ const holo = art => `<span class="holo"><span class="holo-in">${art}<i class="ho
 (() => {
   try { document.documentElement.style.setProperty("--stamp-mask", `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='-2 -2 64 76'><path d='${STAMP_PERF}'/></svg>`)}")`); } catch (e) {}
   let on = null;
-  const off = () => { if (!on) return; on.classList.remove("on"); on.style.removeProperty("--rx"); on.style.removeProperty("--ry"); on.style.removeProperty("--mx"); on.style.removeProperty("--my"); on = null; };
+  const off = () => { if (!on) return; on.classList.remove("on"); on.style.removeProperty("--hrx"); on.style.removeProperty("--hry"); on.style.removeProperty("--hmx"); on.style.removeProperty("--hmy"); on = null; };
   document.addEventListener("pointermove", e => {
     const h = e.target.closest?.(".holo"); if (h !== on) off(); if (!h) return;
     on = h; h.classList.add("on");
     const r = h.getBoundingClientRect(), x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
-    h.style.setProperty("--ry", `${((x - .5) * 34).toFixed(1)}deg`); h.style.setProperty("--rx", `${((.5 - y) * 30).toFixed(1)}deg`);
-    h.style.setProperty("--mx", `${(x * 100).toFixed(1)}%`); h.style.setProperty("--my", `${(y * 100).toFixed(1)}%`);
+    h.style.setProperty("--hry", `${((x - .5) * 34).toFixed(1)}deg`); h.style.setProperty("--hrx", `${((.5 - y) * 30).toFixed(1)}deg`);
+    h.style.setProperty("--hmx", `${(x * 100).toFixed(1)}%`); h.style.setProperty("--hmy", `${(y * 100).toFixed(1)}%`);
   }, { passive: true });
   document.addEventListener("pointerleave", off); document.addEventListener("pointerdown", e => { if (!e.target.closest?.(".holo")) off(); });
 })();
