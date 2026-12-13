@@ -177,12 +177,14 @@ async function viewHome(soft) {
   const w = d.week, s = w?.summary, potw = w?.potw ? player(w.potw.nickname) : null;
   const wr = s && s.wins + s.losses ? Math.round(100 * s.wins / (s.wins + s.losses)) : null;
   view.innerHTML = intro + `<div id="live" hidden></div><div class="roster ${soft ? "" : "enter"}">${roster}</div>
+    <section class="pulse" id="pulse" aria-label="${esc(t("Squad pulse"))}"><div class="pl-grid">${Array.from({ length: 3 }, () => `<div class="skel" style="height:300px"></div>`).join("")}</div></section>
     ${orn()}
     <section aria-labelledby="h-latest" class="home-latest">
       <div class="head" style="margin-bottom:14px"><h2 id="h-latest" style="margin:0">${esc(t("Latest squad games"))}</h2><a class="btn" href="/games">${esc(t("All {n} games", { n: d.games.length }))}</a></div>
       <div class="slips">${d.games.length ? d.games.slice(0, 8).map(g => gameSlip(g)).join("") : `<div class="note">${esc(t("No squad games in the ledger yet. New games appear here within about ten minutes of ending."))}</div>`}</div>
     </section>`;
   startLive();
+  homePulse($("#pulse"), d).catch(() => $("#pulse")?.remove());
 }
 
 let gamesWho = "", gamesRes = "all";
@@ -2281,12 +2283,15 @@ const PARTY_ART = {
 };
 async function viewPlay() {
   wvClose();
-  siteData().catch(() => {});
+  await siteData().catch(() => {});
   view.innerHTML = `<div class="head"><div><h1>${esc(t("Party games"))}</h1><p class="lede">${esc(t("Games for the squad to play together on Discord. Everyone opens the same table, no codes or passwords."))}</p></div></div>
     <div class="party-grid">${Object.entries(GAMES).map(([key, g]) => `<article class="party-card ${key}">
       <span class="party-art" aria-hidden="true">${PARTY_ART[key]}</span>
       <h2>${esc(t(g.name))}</h2><p>${esc(t(g.blurb))}</p><small>${esc(t("{n}+ players", { n: g.min }))}</small>
-      <div class="row"><a class="btn wv-go" href="/${key}/SQUAD">${esc(t("Join the squad table"))}</a><button class="btn link" type="button" data-newtable="${key}">${esc(t("Start a separate table"))}</button></div></article>`).join("")}</div>
+      <div class="row"><a class="btn wv-go" href="/${key}/SQUAD">${esc(t("Join the squad table"))}</a><button class="btn link" type="button" data-newtable="${key}">${esc(t("Start a separate table"))}</button></div></article>`).join("")}
+      <article class="party-card whose"><span class="party-art wg-art-faces" aria-hidden="true">${(site?.players || []).map((p, i) => `<i style="--i:${i}">${img(thumb(p.photo, 120, 120), "")}</i>`).join("")}<b>?</b></span>
+        <h2>${esc(t("Whose game?"))}</h2><p>${esc(t("A real game from the ledger: the hero, the K/D/A, the rating. Guess which of the five played it. Ten rounds, play any time."))}</p><small>${esc(t("1 player · on your own"))}</small>
+        <div class="row"><a class="btn wv-go" href="/play/whose">${esc(t("Play now"))}</a></div></article></div>
     <section class="party-live"><h2 class="mx-h2">${esc(t("Tables open now"))}</h2><div id="wv-rooms"><p class="muted">${esc(t("Looking…"))}</p></div></section>
     <p class="party-more"><a class="btn" href="/play/questions">${esc(t("Add or remove Wavelength questions"))}</a></p>`;
   view.querySelectorAll("[data-newtable]").forEach(b => b.addEventListener("click", () => navigate(`/${b.dataset.newtable}/${wvCode()}`)));
@@ -2855,6 +2860,119 @@ async function viewTest() {
 }
 
 // ---------- router: real addresses (fairfaxstats.com/weekly, /p/teacup/medals …) ----------
+// ---------- party: Whose game? A real game from the ledger - guess which of the five played it ----------
+const WG = { rounds: 10, round: 0, score: 0, streak: 0, cur: null, done: false, hard: false, log: [] }, WG_BEST = "ffx-whose-best";
+let WG_POOL = null;
+async function wgPool(d) {
+  if (WG_POOL) return WG_POOL;
+  const hs = await Promise.all(d.players.map(p => hxAll(p.name).catch(() => null)));
+  WG_POOL = d.players.map((p, i) => ({ p, h: hs[i], ids: new Set(hs[i] ? hs[i].rows.map(r => r.id) : []), rows: hs[i] ? hs[i].rows.filter(r => r.mode !== 3 && r.start && r.k + r.d + r.a > 0) : [] })).filter(x => x.rows.length);
+  return WG_POOL;
+}
+function wgPick(pool) {
+  // every player equally likely, so the one with the most games isn't always the answer
+  const who = pool[Math.floor(Math.random() * pool.length)], recent = who.rows.filter(r => r.start > Date.now() / 1000 - 400 * 86400);
+  const list = recent.length > 30 ? recent : who.rows, r = list[Math.floor(Math.random() * list.length)];
+  return { who: who.p, r, hero: who.h.heroes[r.hero] || [], mates: pool.filter(x => x !== who && x.ids.has(r.id)).length };
+}
+function wgCard(c, answered) {
+  const r = c.r, hero = c.hero, art = (r.won ? hero[2] : hero[3]) || hero[1], g = r.rating != null ? gradeOf(r.rating) : null;
+  const hide = WG.hard && !answered;
+  return `<div class="wg-card ${r.won ? "won" : "lost"} ${hide ? "hard" : ""}">
+    <div class="wg-art">${img(thumb(art, 360), hide ? "" : hero[0] || "")}<span class="wg-res">${esc(t(r.won ? "Win" : "Loss"))}</span></div>
+    <div class="wg-info">
+      <div class="wg-hero">${hide ? `<b class="wg-mys">${esc(t("Mystery hero"))}</b>` : `<b>${esc(hero[0] || "?")}</b>`}${r.mvp === 1 ? `<span class="tag">MVP</span>` : ""}</div>
+      <div class="wg-meta">${hxModeTag(r)}<span>${esc(day(r.start))}</span><span>· ${clock(r.dur)}</span><span class="wg-hint">${esc(c.mates ? t(c.mates === 1 ? "With 1 of the squad" : "With {n} of the squad", { n: c.mates }) : t("No one else from the squad"))}</span></div>
+      <div class="wg-kda"><b>${r.k}</b><i>/</i><b class="d">${r.d}</b><i>/</i><b>${r.a}</b></div>
+      <div class="wg-row">${g ? `<span class="gc-seal" style="--g:${g.color}">${esc(g.grade)}</span><span><b>${r.rating.toFixed(1)}</b><small>${esc(t("rating"))}</small></span>` : ""}${r.souls != null ? `<span><b>${k(r.souls)}</b><small>${esc(t("souls"))}</small></span>` : ""}${r.rp ? `<span><b class="${r.rp > 0 ? "up" : "down"}">${signed(r.rp)}</b><small>${esc(t("rank pts"))}</small></span>` : ""}</div>
+    </div></div>`;
+}
+function wgDraw(d) {
+  const box = $("#wg"); if (!box) return;
+  const best = Number(store.get(WG_BEST)) || 0;
+  if (WG.done) {
+    const verdict = WG.score >= 9 ? "Squad historian" : WG.score >= 7 ? "You know the squad" : WG.score >= 5 ? "Not bad" : WG.score >= 3 ? "Do you even play with them?" : "Stranger danger";
+    box.innerHTML = `<div class="wg-end"><small>${esc(t("Final score"))}</small><b class="wg-final">${WG.score}<i>/</i>${WG.rounds}</b><h2>${esc(t(verdict))}</h2>
+      <div class="wg-dots">${WG.log.map(x => `<i class="${x ? "ok" : "no"}"></i>`).join("")}</div>
+      <p class="muted">${esc(t("Best on this device: {n} in a row", { n: best }))}</p>
+      <div class="row" style="justify-content:center"><button class="btn primary" type="button" data-wg="again">${esc(t("Play again"))}</button><button class="btn" type="button" data-wg="mode">${esc(t(WG.hard ? "Switch to normal" : "Try hard mode"))}</button></div></div>`;
+    return;
+  }
+  const c = WG.cur, ans = c.answer;
+  box.innerHTML = `<div class="wg-top"><span>${esc(t("Round {n} of {m}", { n: WG.round, m: WG.rounds }))}</span><span class="wg-pips">${Array.from({ length: WG.rounds }, (_, i) => `<i class="${WG.log[i] === true ? "ok" : WG.log[i] === false ? "no" : i === WG.round - 1 ? "on" : ""}"></i>`).join("")}</span>
+      <span><b>${WG.score}</b> ${esc(t("right"))}</span><span class="wg-streak ${WG.streak >= 3 ? "hot" : ""}">${esc(t("Streak {n}", { n: WG.streak }))}</span><span class="muted">${esc(t("Best {n}", { n: best }))}</span></div>
+    ${wgCard(c, !!ans)}
+    <p class="wg-q">${esc(t(ans ? (ans === c.who.name ? "Right!" : "Nope.") : "Whose game was this?"))}${ans ? ` <span>${esc(t("It was {name}.", { name: c.who.name }))}</span>` : ""}</p>
+    <div class="wg-faces">${d.players.map(p => `<button type="button" class="wg-face ${ans ? (p.name === c.who.name ? "right" : p.name === ans ? "wrong" : "dim") : ""}" data-who="${esc(p.name)}" ${ans ? "disabled" : ""}>${img(thumb(p.photo, 200, 200), p.name)}<span>${esc(p.name)}</span></button>`).join("")}</div>
+    ${ans ? `<div class="row wg-next"><button class="btn primary" type="button" data-wg="next">${esc(t(WG.round >= WG.rounds ? "See the score" : "Next game"))}</button><a class="btn" href="${matchHref(c.r.id, c.who.name)}">${esc(t("Open this game"))}</a></div>` : ""}`;
+}
+async function viewWhose() {
+  wvClose();
+  view.innerHTML = `<div id="wg-page"><a class="back" href="/play">${esc(t("Party games"))}</a><div class="head"><div><h1>${esc(t("Whose game?"))}</h1><p class="lede">${esc(t("A real game from the ledger. Guess which of the five played it. Ten rounds."))}</p></div>
+      <div class="seg wg-mode" role="group"><button type="button" data-wg="normal" aria-pressed="${!WG.hard}">${esc(t("Normal"))}</button><button type="button" data-wg="hard" aria-pressed="${WG.hard}">${esc(t("Hard: no hero"))}</button></div></div>
+    <div id="wg">${skeleton(2, 220)}</div></div>`;
+  const d = await siteData(), pool = await wgPool(d);
+  if (!$("#wg")) return;
+  if (!pool.length) { $("#wg").innerHTML = `<div class="note">${esc(t("No games to play with yet."))}</div>`; return; }
+  const start = () => { Object.assign(WG, { round: 1, score: 0, streak: 0, done: false, log: [] }); WG.cur = wgPick(pool); wgDraw(d); };
+  start();
+  $("#wg-page").onclick = e => {
+    const f = e.target.closest("[data-who]");
+    if (f && !WG.cur.answer) {
+      const ok = f.dataset.who === WG.cur.who.name; WG.cur.answer = f.dataset.who; WG.log.push(ok);
+      if (ok) { WG.score++; WG.streak++; if (WG.streak > (Number(store.get(WG_BEST)) || 0)) store.set(WG_BEST, String(WG.streak)); } else WG.streak = 0;
+      wgDraw(d); return;
+    }
+    const b = e.target.closest("[data-wg]"); if (!b) return;
+    const act = b.dataset.wg;
+    if (act === "next") { if (WG.round >= WG.rounds) WG.done = true; else { WG.round++; WG.cur = wgPick(pool); } wgDraw(d); $("#wg")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+    else if (act === "again") start();
+    else if (act === "mode" || act === "hard" || act === "normal") { WG.hard = act === "mode" ? !WG.hard : act === "hard"; view.querySelectorAll(".wg-mode button").forEach(x => x.setAttribute("aria-pressed", String((x.dataset.wg === "hard") === WG.hard))); start(); }
+  };
+}
+
+// ---------- home: the squad pulse - who's hot, who's cold, milestones coming up and just reached ----------
+const MILESTONES = [["games", "games", 100], ["wins", "wins", 50], ["k", "kills", 1000], ["a", "assists", 1000], ["hours", "hours", 50], ["mvp", "MVPs", 25], ["souls", "souls", 5e6]];
+const msFmt = (key, v) => key === "souls" ? (v >= 1e6 ? `${(v / 1e6).toFixed(v % 1e6 ? 1 : 0)}M` : k(v)) : n(Math.round(v));
+const msVal = (key, r) => key === "games" ? 1 : key === "wins" ? (r.mode !== 3 && r.won ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mode !== 3 && r.mvp === 1 ? 1 : 0) : key === "souls" ? (r.mode !== 3 ? r.souls || 0 : 0) : (r.mode !== 3 ? r[key] || 0 : 0);
+function pulseOf(p, h) {
+  const asc = h.rows.slice().sort((a, b) => a.start - b.start), normal = asc.filter(r => r.mode !== 3), desc = normal.slice().reverse();
+  let streak = 0; for (const r of desc) { if (r.won !== desc[0].won) break; streak++; }
+  const weekAgo = Date.now() / 1000 - 7 * 86400, ahead = [], hits = [];
+  for (const [key, unit, step] of MILESTONES) {
+    let tot = 0, crossed = null;
+    for (const r of asc) { const before = tot; tot += msVal(key, r); if (r.start >= weekAgo && Math.floor(before / step) < Math.floor(tot / step)) crossed = { r, at: Math.floor(tot / step) * step }; }
+    const next = (Math.floor(tot / step) + 1) * step, left = next - tot;
+    if (tot >= step / 2) ahead.push({ p, key, unit, next, left, prog: 1 - left / step });
+    if (crossed) hits.push({ p, key, unit, ...crossed, hero: h.heroes[crossed.r.hero] || [] });
+  }
+  return { p, streak, won: desc[0]?.won, form: desc.slice(0, 10), ahead, hits };
+}
+async function homePulse(box, d) {
+  const [hs, mc] = await Promise.all([Promise.all(d.players.map(p => hxAll(p.name).catch(() => null))), api("type=medal_case", 60000).catch(() => null), itemLib().catch(() => null)]);
+  if (!box.isConnected) return;
+  const P = d.players.map((p, i) => hs[i] && pulseOf(p, hs[i])).filter(Boolean);
+  if (!P.length) { box.remove(); return; }
+  const hits = P.flatMap(x => x.hits).sort((a, b) => b.r.start - a.r.start).slice(0, 4);
+  const streaks = P.slice().sort((a, b) => (b.won ? b.streak : -b.streak) - (a.won ? a.streak : -a.streak));
+  const perP = {}, ahead = P.flatMap(x => x.ahead).sort((a, b) => b.prog - a.prog).filter(x => (perP[x.p.name] = (perP[x.p.name] || 0) + 1) <= 2).slice(0, 5);
+  const reach = [];
+  for (const b of mc?.badges || []) for (const [nm, x] of Object.entries(b.players || {})) if (!x.times && x.goal && (x.ratio ?? x.pct / 100) > 0) reach.push({ b, nm, x, r: x.ratio ?? x.pct / 100 });
+  const seen = new Set(), near = reach.sort((a, b) => b.r - a.r).filter(e => !seen.has(e.b.id) && seen.add(e.b.id)).slice(0, 4);
+  const face = p => img(thumb(p.photo, 80, 80), p.name);
+  box.innerHTML = `<div class="head pl-head"><h2>${esc(t("Squad pulse"))}</h2><span class="muted">${esc(t("Streaks, milestones and medals one good game away"))}</span></div>
+    ${hits.length ? `<div class="pl-hits">${hits.map(x => `<a class="pl-hit" href="${matchHref(x.r.id, x.p.name)}">${img(thumb(x.hero[2] || x.hero[1], 160), x.hero[0] || "")}
+      <span><small>${esc(t("Milestone"))} · ${esc(ago(x.r.start))}</small><b>${esc(t("{name} hit {n} {unit}", { name: x.p.name, n: msFmt(x.key, x.at), unit: t(x.unit) }))}</b><i>${esc(t("in a {res} as {hero}", { res: t(x.r.won ? "win" : "loss"), hero: x.hero[0] || "" }))}</i></span></a>`).join("")}</div>` : ""}
+    <div class="pl-grid">
+      <section class="pl-card pl-streaks"><h3>${esc(t("Hot and cold"))}</h3>${streaks.map(x => `<a class="pl-st ${x.won ? "w" : "l"} ${x.streak >= 3 ? "big" : ""}" href="/p/${slug(x.p.name)}">${face(x.p)}<span class="pl-nm">${esc(x.p.name)}</span>
+        <span class="pl-form">${x.form.slice().reverse().map(r => `<i class="${r.won ? "w" : "l"}"></i>`).join("")}</span><b>${esc(t(x.won ? "W" : "L"))}${x.streak}</b></a>`).join("")}
+        <p class="pl-note">${esc(t("Current run and the last 10 games, oldest on the left"))}</p></section>
+      <section class="pl-card pl-next"><h3>${esc(t("Milestones ahead"))}</h3>${ahead.map(x => `<a class="pl-ms" href="/p/${slug(x.p.name)}/stats">${face(x.p)}<span><b>${esc(t("{n} {unit} to go", { n: msFmt(x.key, x.left), unit: t(x.unit) }))}</b><small>${esc(t("{name} reaches {n} {unit}", { name: x.p.name, n: msFmt(x.key, x.next), unit: t(x.unit) }))}</small><span class="pl-bar"><i style="width:${(x.prog * 100).toFixed(1)}%"></i></span></span></a>`).join("")}</section>
+      <section class="pl-card pl-reach"><h3>${esc(t("Medals within reach"))}</h3>${near.length ? near.map(e => `<a class="pl-md" href="/medals/${e.b.tier}" style="--tc:${TIER_COLOR[e.b.tier]}">${medalArt(e.b.tier, "have", "", e.b.cat, e.b.id)}
+        <span><b>${esc(medalName(e.b.id, e.b.name))}</b><small>${esc(e.b.how)}</small><span class="pl-who">${img(thumb(photoOf(e.nm), 48, 48), e.nm)}${esc(t("{name}: best {best} of {goal}", { name: e.nm, best: e.x.best, goal: e.x.goal }))}</span><span class="pl-bar"><i style="width:${Math.min(100, e.r * 100).toFixed(1)}%"></i></span></span></a>`).join("") : `<p class="muted">${esc(t("Nothing close right now."))}</p>`}</section>
+    </div>`;
+}
+
 // ---------- head to head: any two of the five, face to face ----------
 // Built from both players' full match history (the same file the History tab uses), joined on match id.
 // Same result in a shared game = same team; different results = they were on opposite sides.
@@ -3027,6 +3145,7 @@ async function route(restoreY) {
     else if (top === "vs") await viewVs(soft, parts[1], parts[2]);
     else if (top === "memories") await viewMemories(soft);
     else if (top === "play" && parts[1] === "questions") viewQuestions();
+    else if (top === "play" && parts[1] === "whose") await viewWhose();
     else if (top === "play" || (top === "wavelength" && !parts[1])) await viewPlay();
     else if (top === "wavelength") await viewWavelength(soft, parts[1]);
     else if (top === "imposter" && parts[1]) await viewImposter(parts[1]);
