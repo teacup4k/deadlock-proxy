@@ -2976,3 +2976,46 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
 @media (max-width:600px){.hz-art,.hz-card.first .hz-art{min-height:200px}}
 /* last-12 strip: losses stay readable, even for the darkest art */
 .pf-strip a.l img{filter:grayscale(.35) brightness(.96)}
+/* ===================== v59: who carried (team shares on the match page) ===================== */
+.sh-teams{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.sh-team{background:var(--paper-hi);border:1px solid var(--line);border-radius:14px;padding:14px 16px 16px;box-shadow:inset 0 4px 0 var(--team)}
+.sh-team h3{display:flex;align-items:center;gap:10px;margin:2px 0 10px;font:400 22px var(--display);color:var(--ink)}
+.sh-key{display:flex;flex-wrap:wrap;gap:6px 12px;margin-bottom:10px}
+.sh-key span{display:flex;align-items:center;gap:5px;font:600 13.5px var(--cond);color:var(--ink-2)}
+.sh-key img{width:24px;height:24px;border-radius:50%;object-fit:cover;object-position:50% 10%;box-shadow:0 0 0 2.5px var(--c)}
+.sh-key .sq b{color:var(--ink);text-decoration:underline;text-decoration-color:var(--gold);text-decoration-thickness:2px;text-underline-offset:3px}
+.sh-row{display:grid;grid-template-columns:118px minmax(0,1fr);align-items:center;gap:10px;margin-top:7px}
+.sh-row small{font:600 13.5px var(--cond);color:var(--ink-3)}
+.sh-bar{display:flex;height:30px;border-radius:8px;overflow:hidden;background:rgba(156,135,99,.2)}
+.sh-bar i{position:relative;display:flex;align-items:center;gap:4px;min-width:0;padding-inline:3px;background:var(--c);border-inline-end:2px solid var(--paper-hi);overflow:hidden;transition:filter .15s}
+.sh-bar i:last-child{border-inline-end:0}
+.sh-bar i:not(.sq){filter:saturate(.55) brightness(1.08)}
+.sh-bar i.sq{box-shadow:inset 0 0 0 2px rgba(255,246,220,.75)}
+.sh-bar i:hover{filter:none;z-index:1}
+.sh-bar i img{width:22px;height:22px;border-radius:50%;object-fit:cover;object-position:50% 10%;flex:none;box-shadow:0 0 0 1.5px rgba(255,253,247,.8)}
+.sh-bar em{font:700 12.5px var(--cond);font-style:normal;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);white-space:nowrap}
+@media (max-width:900px){.sh-teams{grid-template-columns:1fr}}
+@media (max-width:600px){.sh-row{grid-template-columns:1fr;gap:3px}.sh-bar{height:28px}.sh-bar em{font-size:11.5px}.sh-team{padding:12px}}
+/* every pair: a 5x5 board of win rates together */
+.vs-mx{width:100%;border-collapse:separate;border-spacing:6px;table-layout:fixed}
+.vs-mx th{font:600 13px var(--cond);color:var(--ink-2);text-align:center;vertical-align:middle}
+.vs-mx th img{display:block;width:38px;height:38px;margin:0 auto 3px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 2px var(--brass)}
+.vs-mx tbody th{width:74px}
+.vs-mx thead th:first-child{width:74px}
+.vs-mx td{padding:0}
+.vs-mx td a{display:grid;place-items:center;align-content:center;gap:1px;height:66px;border-radius:12px;text-decoration:none;color:#fff;
+  background:#7A5A2A;background:color-mix(in oklch,#2E7A47 clamp(0%,calc((var(--wr) - 40) * 5%),100%),#A3262A);box-shadow:inset 0 -3px 0 rgba(0,0,0,.18);transition:transform .15s,box-shadow .15s}
+.vs-mx td a:hover{transform:scale(1.05);box-shadow:inset 0 -3px 0 rgba(0,0,0,.18),0 8px 18px rgba(42,28,19,.25)}
+.vs-mx td a.cur{outline:3px solid var(--gold);outline-offset:2px}
+.vs-mx td a b{font:700 22px/1 var(--cond);text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.vs-mx td a small{font:600 12px var(--cond);opacity:.9}
+.vs-mx td.self span{display:grid;place-items:center;height:66px;border-radius:12px;background:repeating-linear-gradient(45deg,rgba(156,135,99,.16) 0 6px,transparent 6px 12px)}
+.vs-mx td.self img{width:44px;height:44px;border-radius:50%;object-fit:cover;opacity:.75}
+@media (max-width:600px){
+  .vs-mx{border-spacing:3px}
+  .vs-mx th span{display:none}.vs-mx th img{width:26px;height:26px}
+  .vs-mx tbody th,.vs-mx thead th:first-child{width:32px}
+  .vs-mx td a,.vs-mx td.self span{height:50px;border-radius:9px}
+  .vs-mx td a b{font-size:15px}.vs-mx td a small{font-size:10px}
+  .vs-mx td.self img{width:28px;height:28px}
+}
