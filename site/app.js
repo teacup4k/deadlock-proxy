@@ -869,7 +869,7 @@ async function tabHeroes(box, p) {
     const nextM = n => [10, 25, 50, 100, 200].find(x => n < x);
     box.innerHTML = `<div class="hz-top">${top3.map((e, i) => { const hero = h.heroes[e.id] || [], m = mastery(e.n), nx = nextM(e.n), wr = e.w / e.n, art = (wr >= .5 ? hero[2] : hero[3]) || hero[1];
         return `<button type="button" class="hz-card ${i === 0 ? "first" : ""}" data-hero="${e.id}" style="--i:${i}">
-          <span class="hz-art">${img(thumb(art, 420, 520), hero[0] || "")}</span>
+          <span class="hz-art">${img(thumb(art, 420), hero[0] || "")}</span>
           <span class="hz-rank">#${i + 1}</span>${m ? `<span class="hz-m" title="${esc(t("Mastery level {m}: {n} games", { m: m[1], n: e.n }))}"><small>${esc(t("Mastery"))}</small><b>${esc(t("Lv {m}", { m: m[1] }))}</b></span>` : ""}
           <span class="hz-body"><b class="hz-name">${esc(hero[0] || "?")}</b>
             <span class="hz-stats"><span><b>${e.n}</b><small>${esc(t("games"))}</small></span><span><b class="${wr >= .55 ? "up" : wr <= .45 ? "down" : ""}">${Math.round(100 * wr)}%</b><small>${e.w}–${e.n - e.w}</small></span><span><b>${((e.k + e.a) / Math.max(1, e.d)).toFixed(1)}</b><small>KDA</small></span><span><b>${e.rn ? Math.round(e.rs / e.rn) + "%" : "—"}</b><small>${esc(t("rating"))}</small></span></span>

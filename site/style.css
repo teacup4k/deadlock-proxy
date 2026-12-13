@@ -2662,8 +2662,8 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
 .vs-face{display:grid;justify-items:center;gap:6px;text-decoration:none;color:var(--paper-hi)}
 .vs-face .frame{width:min(220px,100%);background:linear-gradient(160deg,color-mix(in srgb,var(--c) 45%,#fff),var(--c) 45%,#3A2A1C)}
 .vs-face .frame-in img:not(.rankb){object-position:50% 14%}
-.vs-face.s0 .frame{transform:rotate(-2deg)}.vs-face.s1 .frame{transform:rotate(2deg)}
-.vs-face:hover .frame{transform:rotate(0) translateY(-3px);transition:transform .25s}
+.vs-face .frame{transition:transform .25s}
+.vs-face:hover .frame{transform:translateY(-3px)}
 .vs-name{font:400 clamp(26px,3.4vw,40px)/1.05 var(--display);margin-top:6px;text-shadow:0 2px 0 rgba(0,0,0,.4)}
 .vs-rank{font:600 16px var(--cond);color:var(--brass-lt)}
 .vs-badge{display:grid;justify-items:center;gap:6px}
@@ -2858,7 +2858,7 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
 .btn.primary:hover{background:var(--ink)}
 .party-card.whose{grid-column:1/-1;border-top-color:#B8862B;background:linear-gradient(100deg,var(--paper-hi) 55%,color-mix(in srgb,var(--gold) 16%,var(--paper-hi)));padding-right:330px}
 .wg-art-faces{width:290px!important;height:110px;display:block}
-.wg-art-faces i{position:absolute;top:50%;left:calc(var(--i) * 46px);width:84px;height:84px;margin-top:-42px;border-radius:50%;overflow:hidden;border:3px solid var(--paper-hi);box-shadow:0 4px 10px rgba(28,20,13,.3);transform:rotate(calc((var(--i) - 2) * 5deg))}
+.wg-art-faces i{position:absolute;top:50%;left:calc(var(--i) * 46px);width:84px;height:84px;margin-top:-42px;border-radius:50%;overflow:hidden;border:3px solid var(--paper-hi);box-shadow:0 4px 10px rgba(28,20,13,.3)}
 .wg-art-faces i img{width:100%;height:100%;object-fit:cover}
 .wg-art-faces b{position:absolute;right:-6px;top:-8px;display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:#B02A20;color:#fff;font:400 36px/1 var(--display);box-shadow:0 4px 12px rgba(0,0,0,.35);transform:rotate(10deg)}
 .wg-mode{align-self:center}
@@ -2966,3 +2966,13 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
   .aw-big,.wk-col .aw-big{font-size:30px}.aw-txt b{font-size:19px}
   .aw-coin{width:34px;height:34px;font-size:18px}
 }
+/* hero mastery cards: the whole bust stands above the numbers instead of a zoomed face behind them */
+.hz-art{position:relative;inset:auto;grid-row:1;min-height:180px;background:radial-gradient(70% 80% at 50% 100%,rgba(217,184,102,.38),transparent 70%),repeating-conic-gradient(from -90deg at 50% 110%,rgba(255,236,190,.07) 0 6deg,transparent 6deg 12deg)}
+.hz-art img{position:absolute;inset:14px 0 0 0;width:100%;height:calc(100% - 14px);object-fit:contain;object-position:50% 100%;transform-origin:50% 100%}
+.hz-art::after{background:linear-gradient(0deg,rgba(18,11,7,.85),transparent 28%)}
+.hz-card:hover .hz-art img{transform:scale(1.04)}
+.hz-body{padding-top:6px}
+.hz-art{min-height:220px}.hz-card.first .hz-art{min-height:240px}
+@media (max-width:600px){.hz-art,.hz-card.first .hz-art{min-height:200px}}
+/* last-12 strip: losses stay readable, even for the darkest art */
+.pf-strip a.l img{filter:grayscale(.35) brightness(.96)}
