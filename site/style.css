@@ -2933,3 +2933,36 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
 }
 .wg-hint{padding:2px 9px;border-radius:999px;background:rgba(156,135,99,.18);color:var(--ink-2);font-size:14px}
 .wg-info{justify-content:start;background:radial-gradient(40% 80% at 92% 50%,rgba(156,135,99,.12),transparent 70%)}
+/* ===================== v57: weekly awards as trophy cards ===================== */
+.wk-awards2{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.wk-aw2{--accent:var(--gold);position:relative;display:grid;grid-template-columns:124px minmax(0,1fr);min-height:150px;border-radius:16px;overflow:hidden;isolation:isolate;
+  background:linear-gradient(120deg,color-mix(in srgb,var(--accent) 18%,var(--paper-hi)),var(--paper-hi) 62%);border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));
+  box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 6px 16px rgba(42,28,19,.08);animation:gcIn .35s calc(var(--i) * 45ms) both;transition:transform .2s,box-shadow .2s}
+.wk-aw2:hover{transform:translateY(-3px);box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 12px 24px rgba(42,28,19,.16)}
+.wk-aw2.shame{--accent:var(--loss)}.wk-aw2.fame{--accent:var(--win)}
+.aw-pic{position:relative;display:block;clip-path:polygon(0 0,100% 0,84% 100%,0 100%);background:radial-gradient(85% 70% at 44% 100%,color-mix(in srgb,var(--accent) 55%,#3A2A1C),transparent 72%),repeating-conic-gradient(from -90deg at 44% 112%,rgba(255,236,190,.08) 0 6deg,transparent 6deg 12deg),#1E150E}
+.aw-pic>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 15%}
+.wk-aw2.hero .aw-pic>img{inset:10px auto 0 0;width:92%;height:calc(100% - 10px);object-fit:contain;object-position:50% 100%}
+.wk-aw2.n2 .aw-pic>img{width:62%}.wk-aw2.n2 .aw-pic>img+img{left:auto;right:12%;box-shadow:-3px 0 0 #1E150E}
+.aw-who{position:absolute;left:8px;bottom:8px;width:38px;height:38px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 2.5px var(--paper-hi),0 3px 8px rgba(0,0,0,.5)}
+.aw-who img{width:100%;height:100%;object-fit:cover}
+.aw-coin{position:absolute;right:10px;top:10px;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;font-size:21px;line-height:1;
+  background:radial-gradient(circle at 35% 30%,#FFF1BE,#E2B04A 55%,#8A5A12);box-shadow:inset 0 0 0 2px rgba(255,246,220,.6),0 3px 8px rgba(42,28,19,.3)}
+.wk-aw2.shame .aw-coin{background:radial-gradient(circle at 35% 30%,#F5C7BF,#C0473B 55%,#6E1C14)}
+.wk-aw2.fame .aw-coin{background:radial-gradient(circle at 35% 30%,#CFE9C9,#4E9A5B 55%,#1F5530)}
+.aw-txt{display:grid;align-content:center;gap:1px;padding:12px 54px 12px 14px;min-width:0}
+.aw-txt small{font:700 13px var(--cond);text-transform:uppercase;letter-spacing:.06em;color:var(--accent);filter:brightness(.75)}
+.aw-big{font:700 40px/1.05 var(--cond);font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aw-txt b{font:400 21px/1.1 var(--display);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aw-txt i{margin-top:2px;font:500 14px/1.2 var(--cond);font-style:normal;color:var(--ink-3);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.aw-stamp{position:absolute;right:8px;bottom:10px;transform:rotate(-9deg);color:var(--accent);pointer-events:none;opacity:.85}
+.aw-stamp span{display:block;padding:3px 8px 2px;border:2.5px solid currentColor;border-radius:5px;font:700 13px/1 var(--cond);text-transform:uppercase;letter-spacing:2px}
+.wk-col .wk-aw2{grid-template-columns:110px minmax(0,1fr);min-height:132px}
+.wk-col .aw-big{font-size:34px}
+@media (max-width:1100px){.wk-awards2{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){
+  .wk-awards2{grid-template-columns:1fr;gap:10px}
+  .wk-aw2,.wk-col .wk-aw2{grid-template-columns:100px minmax(0,1fr);min-height:124px}
+  .aw-big,.wk-col .aw-big{font-size:30px}.aw-txt b{font-size:19px}
+  .aw-coin{width:34px;height:34px;font-size:18px}
+}

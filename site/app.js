@@ -1410,7 +1410,17 @@ async function viewWeekly(soft, which = "last") {
   const clip = (a, i) => `<div class="clip ${a.shame ? "shame" : ""}" style="--r:${[-1.4, .9, -.6, 1.3, -1, .5][i % 6]}deg">${cluster(a.who)}<div><small>${esc(tx(a.title))}</small><b>${esc(tx(a.name || (a.who || []).join(" & ")))}</b><span class="big">${L(esc(a.big ?? ""))}</span><span class="detail">${esc(tx(a.detail))}</span></div></div>`;
   const gossip = a => `<div class="gos ${a.shame ? "shame" : "fame"}">${cluster(a.who)}<div class="gos-t"><small>${esc(tx(a.title))}</small><span class="gbig">${L(esc(a.big ?? ""))}</span><span class="gwho"><b>${esc(tx(a.name))}</b> · ${esc(tx(a.detail))}</span></div><span class="gstamp" aria-hidden="true"><span>${esc(t(a.shame ? "Shame" : "Fame"))}</span></span></div>`;
   const tiles = [["Games", n(s.games), delta("games")], ["Record", L(`<span class="w">${n(s.wins)}</span>–<span class="l">${n(s.losses)}</span>`), ""], ["Win rate", wr == null ? "—" : L(wr + "%"), ""], ["Hours", (s.secs / 3600).toFixed(1), ""], ["Kills", n(s.kills), delta("kills")], ["New medals", n(s.badges), delta("badges")]];
-  const award = (a, i) => `<article class="wk-aw ${a.shame ? "shame" : ""}" style="--i:${i}" ${a.detail ? tip(esc(tx(a.detail))) : ""}>${cluster(a.who)}<div><small>${esc(tx(a.title))}</small><span class="wk-big">${L(esc(a.big ?? ""))}</span><b>${esc(tx(a.name || (a.who || []).join(" & ")))}</b></div></article>`;
+  // award cards: the hero's bust when the award is about one game (Gloat for glory, Critical for shame), else the player's picture
+  const ref = await api("type=wave_ref", 21600000).catch(() => ({ heroes: [] }));
+  const heroIn = detail => { const d0 = ` ${String(detail || "").toLowerCase().replace(/[^a-z0-9&' ]+/g, " ")} `;
+    return (ref.heroes || []).filter(h => d0.includes(` ${h.name.toLowerCase()} `)).sort((x, y) => y.name.length - x.name.length)[0] || null; };
+  const award = (a, i, side) => { const h = heroIn(a.detail), who = (a.who || []).slice(0, 2), bad = a.shame || side === "shame";
+    const pic = h ? img(thumb((bad ? h.critical : h.gloat) || h.card, 300), h.name) : who.map(nm => img(thumb(photoOf(nm), 300, 360), nm)).join("");
+    return `<article class="wk-aw2 ${bad ? "shame" : side === "fame" ? "fame" : ""} ${h ? "hero" : `n${who.length || 1}`}" style="--i:${i}">
+      <span class="aw-pic">${pic}${h && who[0] ? `<span class="aw-who">${img(thumb(photoOf(who[0]), 80, 80), who[0])}</span>` : ""}</span>
+      ${a.emoji ? `<span class="aw-coin" aria-hidden="true">${esc(a.emoji)}</span>` : ""}
+      <div class="aw-txt"><small>${esc(tx(a.title))}</small><span class="aw-big">${L(esc(a.big ?? ""))}</span><b>${esc(tx(a.name || who.join(" & ")))}</b>${a.detail ? `<i>${esc(tx(a.detail))}</i>` : ""}</div>
+      ${side ? `<span class="aw-stamp" aria-hidden="true"><span>${esc(t(bad ? "Shame" : "Fame"))}</span></span>` : ""}</article>`; };
   const awards = r.awards.filter(a => a !== potw);
   view.innerHTML = `<article class="wk">${mast}
     <section class="wk-top">
@@ -1419,8 +1429,8 @@ async function viewWeekly(soft, which = "last") {
         <div class="wk-wl" aria-label="${esc(t("{w} wins, {l} losses", { w: s.wins, l: s.losses }))}"><i style="flex:${s.wins || 0}"></i><i style="flex:${s.losses || 0}"></i></div>
         <div class="wk-tiles">${tiles.map(([l, v, d]) => `<div class="wk-tile"><small>${esc(t(l))}</small><b>${v}</b>${d}</div>`).join("")}</div></div>
     </section>
-    ${awards.length ? `<h2 class="wk-sec">${esc(t("Awards"))}</h2><div class="wk-awards">${awards.map(award).join("")}</div>` : ""}
-    ${r.funny_awards.length ? `<h2 class="wk-sec">${esc(t("Hall of Fame & Shame"))}</h2><div class="wk-fs">${["fame", "shame"].map(k => { const xs = r.funny_awards.filter(a => (a.shame ? "shame" : "fame") === k); return xs.length ? `<div class="wk-col ${k}"><h3>${esc(t(k === "fame" ? "Fame" : "Shame"))}</h3>${xs.map((a, i) => award(a, i)).join("")}</div>` : ""; }).join("")}</div>` : ""}
+    ${awards.length ? `<h2 class="wk-sec">${esc(t("Awards"))}</h2><div class="wk-awards2">${awards.map((a, i) => award(a, i)).join("")}</div>` : ""}
+    ${r.funny_awards.length ? `<h2 class="wk-sec">${esc(t("Hall of Fame & Shame"))}</h2><div class="wk-fs">${["fame", "shame"].map(k => { const xs = r.funny_awards.filter(a => (a.shame ? "shame" : "fame") === k); return xs.length ? `<div class="wk-col ${k}"><h3>${esc(t(k === "fame" ? "Fame" : "Shame"))}</h3>${xs.map((a, i) => award(a, i, k)).join("")}</div>` : ""; }).join("")}</div>` : ""}
     ${table.length ? `<h2 class="wk-sec">${esc(t("Box score"))}</h2><div class="scroll-x"><table class="sqtable box wk-box"><thead><tr><th>${esc(t("Player"))}</th><th>${esc(t("Games"))}</th><th>${esc(t("Record"))}</th><th>${esc(t("Avg rating"))}</th><th>${esc(t("Rank pts"))}</th><th class="hide-s">${esc(t("Heroes"))}</th></tr></thead><tbody>
       ${table.map(x => `<tr><td><a href="/p/${slug(x.name)}/week/${which}">${img(thumb(photoOf(x.name), 68, 68), x.name)}${esc(x.name)}</a></td><td>${x.games}</td><td><span class="wk-rec"><i style="flex:${x.wins}"></i><i style="flex:${x.games - x.wins}"></i></span>${L(`${x.wins}–${x.games - x.wins}`)}</td><td>${pct(x.avg_rating)}</td>
         <td style="color:${x.rank_points > 0 ? "var(--win)" : x.rank_points < 0 ? "var(--loss)" : "inherit"};font-weight:700">${L(signed(x.rank_points))}</td><td class="hide-s"><span class="minis">${x.top_heroes.map(h => img(thumb(h.hero_image, 52, 52), `${h.hero}`)).join("")}</span></td></tr>`).join("")}
