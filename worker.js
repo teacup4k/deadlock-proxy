@@ -6737,7 +6737,7 @@ async function handleGapFillStatus(env, ctx, headers) {
     next_up: todo.slice(0, 10).map(c => ({ match_id: c.match_id, start: c.start, players: c.players.map(id => SQUAD_MAP[id] || id) })),
     added_so_far: state.added.length, added: state.added.slice(-30),
     gave_up: Object.entries(state.dead).filter(([, v]) => v === -1 || v >= GAP_FILL_MAX_TRIES).map(([k]) => k),
-    retrying: Object.entries(state.dead).filter(([, v]) => v > 0 && v < GAP_FILL_MAX_TRIES).map(([k, v]) => ({ match_id: k, tries: v, next_try: state.next?.[k] || null })),
+    retrying: Object.entries(state.dead).filter(([k, v]) => v > 0 && v < GAP_FILL_MAX_TRIES && !state.added.includes(num(k))).map(([k, v]) => ({ match_id: k, tries: v, next_try: state.next?.[k] || null })),
     runs: state.runs, last_run: state.last_run || null,
     note: `Checks the last ${GAP_FILL_DAYS} days. Every cron run (10 min) adds up to ${GAP_FILL_PER_RUN} missing games, newest first.`
   }), { headers: { ...headers, "Cache-Control": "no-store" } });
@@ -9703,7 +9703,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "65";
+const SITE_BUILD = "66";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
