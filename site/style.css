@@ -2368,9 +2368,10 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 @media (max-width:1000px){.bb-slot.empty~.bb-slot.empty{display:none}}
 
 /* slips: the art fills each panel (Gloat for a win, Critical for a loss), face in view */
-.panel img{inset:-4% -22%;top:-4%;left:-22%;width:144%;height:108%;max-width:none;object-fit:cover;object-position:50% 16%;transform:skewX(11deg) translateX(calc(var(--mx,0) * -5px))}
+.panel img{top:0;left:-12%;width:124%;height:100%;max-width:none;object-fit:cover;object-position:50% 8%;transform:skewX(11deg) translateX(calc(var(--mx,0) * -5px))}
 .panel:first-child{inset-inline-start:-26px;width:calc(var(--pw) + 22px)}
-.panel:first-child img{left:-14%}
+.panel:first-child img{left:-4%;width:116%}
+.slip:not(.compact){--pw:122px;--step:86px}
 .slip.loss .panel img{filter:saturate(.85) contrast(1.04)}
 /* ---- medals page: player collections ---- */
 .col-bar{display:flex;gap:3px;height:10px;margin-top:12px}
@@ -2524,3 +2525,4 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 @media (max-width:900px){.wk-top{grid-template-columns:1fr}.wk-potw{min-height:300px}.wk-fs{grid-template-columns:1fr}}
 @media (max-width:600px){.wk-tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.wk-tile{padding:8px 9px}.wk-tile b{font-size:24px}.wk-awards{grid-template-columns:1fr}}
 @media (pointer:coarse){.bb-ctl button{min-width:34px;min-height:34px}.bb-del{min-width:34px;min-height:34px}}
+@media (max-width:700px){.slip:not(.compact){grid-template-rows:124px auto}.slip:not(.compact) .panel img{object-position:50% 4%}}
