@@ -6461,7 +6461,11 @@ async function updateBadgeIndex(env, ctx, wantMatchId = 0) {
 const GAP_FILL_KEY = "gap_fill:v1";
 const GAP_FILL_DAYS = 60;
 const GAP_FILL_PER_RUN = 2;   // single-match downloads per cron run, newest first
-const GAP_FILL_MAX_TRIES = 4; // API errors before a game is given up on
+const GAP_FILL_MAX_TRIES = 8; // tries before a game is given up on (spread out: see gapRetryAt)
+// A game that fails is tried again later, each wait twice as long: 20 min, 40 min, 80 min ... about 42 h.
+// Fresh games often fail for the first hour (deadlock-api hasn't parsed them yet), so a few quick
+// failures must never write a game off - that is how a whole game went missing from the ledger.
+const gapRetryAt = tries => Math.floor(Date.now() / 1000) + 600 * 2 ** Math.min(tries, 8);
 
 function gapCandidates(histories, rmap, idx, weekLog, state) {
   const cutoff = Date.now() / 1000 - GAP_FILL_DAYS * 86400;
@@ -6476,7 +6480,9 @@ function gapCandidates(histories, rmap, idx, weekLog, state) {
       if (m.match_mode != null && ![1, 4, 8].includes(m.match_mode)) continue; // private lobby, bots, etc. never count
       if (num(m.match_duration_s) && num(m.match_duration_s) < 480) continue;  // under 8 minutes never counts
       if (mine[mid] != null || weekLog?.games?.[mid]) continue;      // already counted
-      if (state.dead[mid] === -1 || num(state.dead[mid]) >= GAP_FILL_MAX_TRIES) continue;
+      const dead = state.dead[mid];                                  // -1: can't be rated (final only for games over 2 days old)
+      if (dead === -1 ? Date.now() / 1000 - st > 2 * 86400 : num(dead) >= GAP_FILL_MAX_TRIES) continue;
+      if (num(state.next?.[mid]) > Date.now() / 1000) continue;     // failed recently: wait for its next try
       const c = out.get(mid) || { match_id: mid, start: st, players: [] };
       c.players.push(id);
       out.set(mid, c);
@@ -6491,6 +6497,7 @@ async function fillSkippedGames(env, ctx) {
   let state = null;
   try { state = JSON.parse((await kv.get(GAP_FILL_KEY)) || "null"); } catch (e) {}
   if (!state || state.v !== 1) state = { v: 1, dead: {}, added: [], runs: 0 };
+  state.next ||= {};
   let idx = await updateBadgeIndex(env, ctx, -1);
   const [rmap, weekLog, histories] = await Promise.all([
     getRatingMap(env, idx),
@@ -6507,18 +6514,23 @@ async function fillSkippedGames(env, ctx) {
   for (const c of todo.slice(0, GAP_FILL_PER_RUN)) {
     report.checked.push(c.match_id);
     const res = await getEndpointData(`matchdetails:${c.match_id}`, `${API_BASE}/matches/${c.match_id}/metadata`, CONFIG.TTL.HISTORY, env, ctx, false);
-    if (res.error || !res.data) {
-      state.dead[c.match_id] = num(state.dead[c.match_id]) + 1; stateChanged = true;
-      report.failed.push({ match_id: c.match_id, error: String(res.error || "no data") });
-      continue;
-    }
+    const tryAgain = error => {
+      const n = Math.max(0, num(state.dead[c.match_id])) + 1;
+      state.dead[c.match_id] = n; state.next[c.match_id] = gapRetryAt(n); stateChanged = true;
+      report.failed.push({ match_id: c.match_id, error, tries: n });
+    };
+    if (res.error || !res.data) { tryAgain(String(res.error || "no data")); continue; }
     const raw = unwrapPayload(res.data);
     const mi = pickField(raw, ["match_info"]) || raw;
     let rows = [];
     try { rows = labRowsForMatch(rawMatchToBulk(mi), itemMap || {}); } catch (e) { rows = []; }
     // only rows not counted yet (a game can be missing for one player and not another)
     rows = rows.filter(r => rmap?.m?.[r.id]?.[c.match_id] == null);
-    if (!rows.length) { state.dead[c.match_id] = -1; stateChanged = true; report.failed.push({ match_id: c.match_id, error: "can't be rated (missing player stats)" }); continue; }
+    if (!rows.length) {
+      // a game under two days old may just not be fully parsed yet: try again later instead of giving up
+      if (Date.now() / 1000 - c.start < 2 * 86400) { tryAgain("player stats not in yet"); continue; }
+      state.dead[c.match_id] = -1; stateChanged = true; report.failed.push({ match_id: c.match_id, error: "can't be rated (missing player stats)" }); continue;
+    }
     const s = unixTime(mi.start_time) || c.start;
     found.push({ id: c.match_id, s, d: num(mi.duration_s), mm: mi.match_mode ?? null, r: rows.map(r => [r.id, r.row]) });
   }
@@ -6537,6 +6549,7 @@ async function fillSkippedGames(env, ctx) {
       idx.recent = [...(idx.recent || []).filter(x => x.match_id !== g.id), entry].sort((a, b) => a.match_id - b.match_id).slice(-25);
       report.added.push({ match_id: g.id, players: g.r.map(([id]) => SQUAD_MAP[id] || id) });
       state.added = [...state.added, g.id].slice(-200);
+      delete state.dead[g.id]; delete state.next[g.id];
     }
     idx.gap_filled = num(idx.gap_filled) + found.length; // the weekly report memo watches this
     await kv.put(BADGE_INDEX_KEY, JSON.stringify(idx));
@@ -6724,6 +6737,7 @@ async function handleGapFillStatus(env, ctx, headers) {
     next_up: todo.slice(0, 10).map(c => ({ match_id: c.match_id, start: c.start, players: c.players.map(id => SQUAD_MAP[id] || id) })),
     added_so_far: state.added.length, added: state.added.slice(-30),
     gave_up: Object.entries(state.dead).filter(([, v]) => v === -1 || v >= GAP_FILL_MAX_TRIES).map(([k]) => k),
+    retrying: Object.entries(state.dead).filter(([, v]) => v > 0 && v < GAP_FILL_MAX_TRIES).map(([k, v]) => ({ match_id: k, tries: v, next_try: state.next?.[k] || null })),
     runs: state.runs, last_run: state.last_run || null,
     note: `Checks the last ${GAP_FILL_DAYS} days. Every cron run (10 min) adds up to ${GAP_FILL_PER_RUN} missing games, newest first.`
   }), { headers: { ...headers, "Cache-Control": "no-store" } });
@@ -7691,8 +7705,9 @@ async function buildPosterSvg(board, env, ctx, opts = {}) {
   if (board === "rank") {
     for (const r of rankLb) want[`r:${r.account_id}`] = { url: r.rank_image, w: 128 };
     sub = "Current rank · this season";
+    const mv = await rankWeekDeltas(env, ctx);
     rows = rankLb.map(r => ({ account_id: r.account_id, name: r.nickname, label: "Current rank", value: r.rank_name || "Unranked", valueFont: SERIF_FONT, valueSize: 52,
-      badge: `r:${r.account_id}`, chips: [["Rank points", fmtNum(r.rank_points)], ["Win streak", r.win_streak ?? 0], ["To next", r.points_to_next_subrank != null ? fmtNum(r.points_to_next_subrank) : "—"], ["Peak", cutStr(r.season_peak?.rank_name || "—", 13)]],
+      badge: `r:${r.account_id}`, chips: rankChips(r, mv).map(([k, v]) => [k, k === "Peak" ? cutStr(v, 13) : v]),
       foot: r.calibration_status && r.calibration_status !== "ranked" ? r.calibration_status : null }));
   } else if (board === "peak") {
     const d = (await getCachedLeaderboard("peak", env, ctx)) || [];
@@ -8506,7 +8521,8 @@ async function buildHistoryPage(accountId, page, env, ctx, origin = PUBLIC_ORIGI
 
 // ---- Player page data for the website ----
 // Every game a player has on record, compact, so the page can sort and filter all of them.
-// games: [match_id, start, hero_id, won, k, d, a, souls, duration_s, mode (1 ranked, 0 normal, 2 other, 3 street brawl), rating|null, rank_change|null, mvp (1 MVP, 2 key player)]
+// games: [match_id, start, hero_id, won, k, d, a, souls, duration_s, mode (1 ranked, 0 normal, 2 other, 3 street brawl), rating|null, rank_change|null, mvp (1 MVP, 2 key player),
+//         rank badge shown in that ranked game (rank*10+subrank, e.g. 71 = Emissary 1)|null]
 async function buildHistoryAll(accountId, env, ctx) {
   const [idx, histRes] = await Promise.all([updateBadgeIndex(env, ctx, -1), freshHistory(accountId, env, ctx).catch(() => ({}))]);
   const rmap = await getRatingMap(env, idx);
@@ -8518,7 +8534,8 @@ async function buildHistoryAll(accountId, env, ctx) {
     const mode = brawl ? 3 : m.from_badge_scan ? 0 : isRankedMatch(m) ? 1 : (m.match_mode === 1 || m.match_mode == null) ? 0 : 2;
     return [String(m.match_id), m.start_time ? unixTime(m.start_time) : 0, hid, matchWon(m) ? 1 : 0, num(m.player_kills), num(m.player_deaths), num(m.player_assists),
       m.net_worth != null ? num(m.net_worth) : null, num(m.match_duration_s), mode, rt ? Math.round(rt.rating * 10) / 10 : null,
-      Number.isFinite(m.ranked_delta) ? m.ranked_delta : null, rt?.mvp ? 1 : rt?.key ? 2 : 0];
+      Number.isFinite(m.ranked_delta) ? m.ranked_delta : null, rt?.mvp ? 1 : rt?.key ? 2 : 0,
+      mode === 1 && num(m.ranked_display_badge) > 0 ? num(m.ranked_display_badge) : null];
   });
   return { player: SQUAD_MAP[accountId], account_id: accountId, heroes, games };
 }
@@ -9132,6 +9149,18 @@ async function handleBestGameRequest(url, env, headers) {
 // ============================================================
 // PRE-COMPILED LEADERBOARD BUILDERS
 // ============================================================
+// The chips under each rank on the Rank standings board (site and poster). There used to be a "To next"
+// chip worked out from a 1000-points-a-division rule; Valve's ranks don't follow it any more, so it said
+// 1,000 for everyone. These are all real: the points, the last 7 days' change, the ranked streak, the peak.
+async function rankWeekDeltas(env, ctx) {
+  const mv = await getCachedLeaderboard("movement", env, ctx).catch(() => null);
+  return Object.fromEntries((Array.isArray(mv) ? mv : []).map(r => [String(r.account_id), r]));
+}
+function rankChips(r, mv) {
+  const m = mv?.[String(r.account_id)], placed = num(r.ranked_rank) > 0;
+  const wk = !placed ? "—" : m?.ranked_games ? `${m.points_delta > 0 ? "+" : ""}${fmtNum(m.points_delta)}` : "no games";
+  return [["Rank points", placed ? fmtNum(r.rank_points) : "—"], ["Last 7 days", wk], ["Ranked streak", placed ? `${r.win_streak ?? 0}W` : "—"], ["Peak", r.season_peak?.rank_name || "—"]];
+}
 async function buildRankLeaderboard(env, ctx) {
   // One batched /players/rank call for the whole squad (was 5x /rank + 5x
   // the removed /card). Season peaks are tiny cron-maintained KV records.
@@ -9674,7 +9703,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "63";
+const SITE_BUILD = "64";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10002,9 +10031,9 @@ async function buildSiteBoard(board, env, ctx) {
     return out;
   }
   if (board === "rank") {
-    const d = (await getCachedLeaderboard("rank", env, ctx)) || [];
+    const [d, mv] = await Promise.all([getCachedLeaderboard("rank", env, ctx).then(x => x || []), rankWeekDeltas(env, ctx)]);
     out.rows = d.map(r => pr(r.account_id, { label: "Current rank", value: r.rank_name || "Unranked", text: true, badge: r.rank_image || r.rank_image_wiki || null,
-      chips: [["Rank points", fmtNum(r.rank_points)], ["Win streak", r.win_streak ?? 0], ["To next", r.points_to_next_subrank != null ? fmtNum(r.points_to_next_subrank) : "—"], ["Peak", r.season_peak?.rank_name || "—"]] }));
+      chips: rankChips(r, mv) }));
   } else if (board === "peak") {
     const d = (await getCachedLeaderboard("peak", env, ctx)) || [];
     out.rows = d.map(r => pr(r.account_id, { label: "Season peak", value: r.has_peak === false ? "No data yet" : r.rank_name, text: true, badge: r.rank_image || null,
@@ -11422,7 +11451,7 @@ async function hxRowsFor(id, env, ctx) {
   const key = `hxrows:${id}`, hit = memoryCache.get(key);
   if (hit && Date.now() - hit.t < 60000) return hit.v;
   const h = await buildHistoryAll(id, env, ctx);
-  const v = { heroes: h.heroes || {}, rows: (h.games || []).map(g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12] })) };
+  const v = { heroes: h.heroes || {}, rows: (h.games || []).map(g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null })) };
   memoryCache.set(key, { t: Date.now(), v });
   return v;
 }
@@ -11510,7 +11539,7 @@ async function dcPulseData(env, ctx) {
   const weekAgo = Date.now() / 1000 - 7 * 86400;
   const P = squadIds.map((id, i) => {
     const h = hs[i]; if (!h) return null;
-    const asc = h.rows.slice().sort((a, b) => a.start - b.start), desc = asc.filter(r => r.mode !== 3).reverse();
+    const asc = h.rows.slice().sort((a, b) => a.start - b.start), desc = asc.filter(r => r.mode === 0 || r.mode === 1).reverse(); // real games: no brawl, no custom lobby
     let streak = 0; for (const r of desc) { if (r.won !== desc[0].won) break; streak++; }
     const ahead = [], hits = [];
     for (const [key, unit, step] of DC_MILESTONES) {
@@ -11737,8 +11766,12 @@ async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
   const P = x => { const id = x ? resolveSquadIdentifier(String(x)) : null; return id && SQUAD_MAP[id] ? { id, name: SQUAD_MAP[id], q: encodeURIComponent(SQUAD_MAP[id]) } : null; };
   const out = (o) => ({ kind: "share", color: 0xD4A62A, image_2: "", answer: "", content: "", ...o });
   if (card === "match") {
-    const mid = String(q.get("match") || "").replace(/\D/g, ""); if (!mid) return { error: "Pass match=<id>." };
-    const who = P(q.get("player")), e = (idx?.recent || []).find(x => String(x.match_id) === mid);
+    // no match id (a slash command with just a name): that player's newest squad game, or the squad's newest
+    const who = P(q.get("player")), recent = (idx?.recent || []).slice().sort((a, b) => num(b.start) - num(a.start));
+    let mid = String(q.get("match") || "").replace(/\D/g, "");
+    if (!mid) mid = String((who ? recent.find(x => (x.rows || []).some(r => String(r.id) === who.id)) : recent[0])?.match_id || "");
+    if (!mid) return { error: "Pass match=<id> or player=<name>." };
+    const e = (idx?.recent || []).find(x => String(x.match_id) === mid);
     const g = e ? siteGameEntry(e) : null, focus = who || (g ? P(g.rows[0]?.name) : null), urls = gameImageUrls(mid, focus?.id, origin);
     const lines = g ? g.rows.map(r => `**${r.name}** · ${r.hero} · ${r.k}/${r.d}/${r.a} · **${Number(r.rating).toFixed(1)}** ${r.grade}`) : [];
     return out({ title: g ? `${g.result === "win" ? "🏆 Win" : g.result === "loss" ? "💀 Loss" : "⚔️ Squad vs squad"} · ${g.together} · ${g.duration}` : `Match ${mid}`,
