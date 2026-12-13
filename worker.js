@@ -9931,7 +9931,7 @@ async function squadLiveMatches(env) {
 }
 
 const SITE_HOSTS = new Set(["fairfaxstats.com", "www.fairfaxstats.com"]);
-const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|play|test|p|match|vs|site)(\/|$)/;
+const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|play|test|p|match|vs|almanac|site)(\/|$)/;
 
 // One match, trimmed down for the website's scoreboard (the full scoreboard JSON is over 1 MB).
 const SITE_LANES = { 1: "Yellow", 4: "Blue", 6: "Green" };
@@ -10128,6 +10128,11 @@ async function sitePreview(url, env, ctx) {
   if (top === "imposter" && parts[1]) return { ...base, title: "Imposter · Fairfax party games", desc: "Join the table: everyone gets the same secret hero except one. Give clues, vote out the faker." };
   if (top === "wavelength" && parts[1]) return { ...base, title: "Wavelength · Fairfax party games", desc: "Join the table: one of you gives a hint, everyone turns their needle to match." };
   if (top === "play") return { ...base, title: "Party games · Fairfax", desc: "Wavelength and Imposter for the squad, right in the browser." };
+  if (top === "almanac") {
+    const year = almanacYear(), nm = Object.values(SQUAD_MAP).find(v => v.toLowerCase() === String(parts[1] || "").toLowerCase());
+    return { ...base, title: nm ? `${nm}'s ${year} · The Fairfax Almanac` : `The Fairfax Almanac · ${year}`, desc: nm ? `Every game ${nm} played this year: heroes, best game, streaks, teammates and the year month by month.` : "The squad's year in review: every game, the superlatives, the duos and the year month by month.",
+      image: `${PUBLIC_ORIGIN}/?type=almanac_image${nm ? `&player=${encodeURIComponent(nm)}` : ""}` };
+  }
   if (top === "vs") { const nm = x => Object.values(SQUAD_MAP).find(v => v.toLowerCase() === String(x || "").toLowerCase()); const a = nm(parts[1]), b = nm(parts[2]);
     return { ...base, title: a && b ? `${a} vs ${b} · Head to head` : "Head to head · Fairfax", desc: "Tale of the tape, record together, rating duels and the heroes they both play." }; }
   if (top !== "p" && top !== "match") return null;
@@ -10501,7 +10506,8 @@ export default {
       return await handleGamePosts(url, env, ctx, RESPONSE_HEADERS);
     }
     // Discord: new pictures, ready-made bot messages, and posting from the site
-    if (/^(vs|pulse|whose|milestone)_(image|svg)$/.test(mode)) return await handleDiscordImages(mode, url, env, ctx, RESPONSE_HEADERS);
+    if (/^(vs|pulse|whose|milestone|almanac)_(image|svg)$/.test(mode)) return await handleDiscordImages(mode, url, env, ctx, RESPONSE_HEADERS);
+    if (mode === "almanac") return new Response(JSON.stringify(await buildAlmanac(almanacYear(url.searchParams.get("year")), env, ctx)), { headers: { ...RESPONSE_HEADERS, "Cache-Control": "public, max-age=300" } });
     if (mode === "discord_card") return await handleDiscordCard(url, env, ctx, RESPONSE_HEADERS);
     if (mode === "discord_post") return await handleDiscordPost(request, env, ctx, RESPONSE_HEADERS);
     if (mode === "badge_image" || mode === "badge_svg" || mode === "week_image" || mode === "week_svg") {
@@ -11439,11 +11445,14 @@ async function buildItemLibrary(env, ctx) {
 //   ?type=vs_image&a=teacup&b=zes                    head to head: tale of the tape, together, rating duel
 //   ?type=pulse_image                                squad pulse: hot and cold, milestones, medals within reach
 //   ?type=whose_image[&player=zes&match=123][&reveal=1]   Whose game? quiz card (a random game if none given)
+//   ?type=almanac_image[&player=zes][&year=2026]     the year in review: the squad's, or one player's
 //   (each has a _svg twin that returns the raw SVG)
 // Ready-made messages for BotGhost slash commands (one API request, then use the fields in the reply):
 //   ?type=discord_card&card=<card>&...  -> { title, description, image, image_2, url, color, color_hex, footer, answer, content }
 //   cards: match (match=, player=), player (player=), week (player=, week=current), medals (player=), history (player=),
-//          board (board=), weekly (week=current), vs (a=, b=), pulse, whose (player= and match= optional)
+//          board (board=), weekly (week=current), vs (a=, b=), pulse, whose (player= and match= optional),
+//          almanac (player= optional: the squad's year, or one player's; year= optional)
+//   match without match= uses that player's newest squad game (or the squad's newest)
 // From the site: POST ?type=discord_post {card, ...}  - signed-in squad members only; the bot posts it to the channel.
 const SITE_ORIGIN = "https://fairfaxstats.com";
 const DC_GOLD = "#C9A227", DC_BLUE = "#2B6FA8";
@@ -11677,6 +11686,13 @@ async function handleDiscordImages(mode, url, env, ctx, headers) {
       return mode === "vs_image" ? redirect(`type=vs_svg&a=${encodeURIComponent(SQUAD_MAP[a])}&b=${encodeURIComponent(SQUAD_MAP[b])}`) : new Response(await buildVsSvg(a, b, env, ctx), { headers: svgH });
     }
     if (mode.startsWith("pulse_")) return mode === "pulse_image" ? redirect("type=pulse_svg") : new Response(await buildPulseSvg(env, ctx), { headers: svgH });
+    if (mode.startsWith("almanac_")) {
+      const year = almanacYear(q.get("year")), id = q.get("player") ? resolveSquadIdentifier(q.get("player")) : null;
+      if (q.get("player") && !SQUAD_MAP[id]) return new Response(JSON.stringify({ error: `Pass player= (${Object.values(SQUAD_MAP).join(", ")}) or leave it out for the squad.` }), { status: 400, headers });
+      const path = `type=almanac_svg&year=${year}${id ? `&player=${encodeURIComponent(SQUAD_MAP[id])}` : ""}`;
+      return mode === "almanac_image" ? new Response(null, { status: 302, headers: { ...CORS_HEADERS, Location: posterImageUrl(url.origin, path, stamp, { bucketMs: 3600000 }), "Cache-Control": "no-store" } })
+        : new Response(await buildAlmanacSvg(year, id, env, ctx), { headers: svgH });
+    }
     if (mode.startsWith("milestone_")) {
       const id = resolveSquadIdentifier(q.get("player") || ""), key = q.get("key"), at = num(q.get("at")), m = String(q.get("match") || "").replace(/\D/g, "");
       if (!SQUAD_MAP[id] || !MS_UNIT[key] || !at) return new Response(JSON.stringify({ error: "Pass player=, key= (games, wins, k, a, hours, mvp, souls), at= and match=." }), { status: 400, headers });
@@ -11760,6 +11776,245 @@ async function runMilestonePosts(env, ctx) {
   return { posted };
 }
 // One message for any part of the site: the same fields whether the site posts it or a BotGhost command asks for it.
+// ============================================================
+// THE ALMANAC: the squad's year in review
+// ============================================================
+// Site: /almanac (the squad) and /almanac/<name> (one player). Bot: ?type=almanac_image[&player=],
+// ?type=discord_card&card=almanac[&player=]. Data: ?type=almanac[&year=2026].
+// Built from every player's full match list (the same rows as the History tab), so the site and the
+// bot always agree. Years run on the squad's clock (UTC+3). Nothing is written to KV: the answer is
+// kept in memory for 10 minutes and in the edge cache for an hour.
+const ALMANAC_COLORS = { "1226015871": "#C9A227", "1002625397": "#2B6FA8", "1530178825": "#A3262A", "771748301": "#3D8B4F", "1117534927": "#8A4FB5" };
+const almanacYear = q => {
+  const now = new Date(Date.now() + LOCAL_TZ_OFFSET_S * 1000).getUTCFullYear(), y = num(q);
+  return y >= 2024 && y <= now ? y : now;
+};
+const almanacBounds = y => [Date.UTC(y, 0, 1) / 1000 - LOCAL_TZ_OFFSET_S, Date.UTC(y + 1, 0, 1) / 1000 - LOCAL_TZ_OFFSET_S];
+const almanacLocal = s => { const d = new Date((s + LOCAL_TZ_OFFSET_S) * 1000); return { m: d.getUTCMonth(), h: d.getUTCHours(), day: d.toISOString().slice(0, 10), dow: d.getUTCDay() }; };
+const ALMANAC_TTL = 600000;
+
+function almanacPlayer(id, h, y0, y1, mc) {
+  const name = SQUAD_MAP[id];
+  const all = h.rows.filter(r => r.start >= y0 && r.start < y1).sort((a, b) => a.start - b.start);
+  const real = all.filter(r => r.mode === 0 || r.mode === 1); // brawls and custom lobbies are counted on their own
+  const sum = k => real.reduce((s, r) => s + (r[k] || 0), 0);
+  const wins = real.filter(r => r.won).length, rated = real.filter(r => r.rating != null);
+  const art = hid => { const x = h.heroes[hid] || []; return { hero: x[0] || heroName(hid), card: x[1] || null, gloat: x[2] || x[1] || null, crit: x[3] || x[1] || null }; };
+  const game = r => r ? { id: r.id, start: r.start, hero_id: r.hero, ...art(r.hero), k: r.k, d: r.d, a: r.a, rating: r.rating, won: !!r.won, mode: r.mode, souls: r.souls } : null;
+  // heroes
+  const byHero = new Map();
+  for (const r of real) { const x = byHero.get(r.hero) || { id: r.hero, games: 0, wins: 0, rs: 0, rn: 0, k: 0, d: 0, a: 0 }; x.games++; x.wins += r.won ? 1 : 0; if (r.rating != null) { x.rs += r.rating; x.rn++; } x.k += r.k; x.d += r.d; x.a += r.a; byHero.set(r.hero, x); }
+  const heroes = [...byHero.values()].sort((a, b) => b.games - a.games || b.wins - a.wins)
+    .map(x => ({ id: x.id, ...art(x.id), games: x.games, wins: x.wins, wr: x.games ? x.wins / x.games : 0, rating: x.rn ? Math.round(x.rs / x.rn * 10) / 10 : null, kda: Math.round((x.k + x.a) / Math.max(1, x.d) * 100) / 100 }));
+  // streaks
+  const streak = want => { let run = [], best = []; for (const r of real) { if (!!r.won === want) { run.push(r); if (run.length > best.length) best = run.slice(); } else run = []; } return best.length ? { n: best.length, from: best[0].start, to: best.at(-1).start } : { n: 0 }; };
+  // days, months, hours of the day
+  const days = new Map(), months = Array.from({ length: 12 }, () => [0, 0, 0]), clock = Array(24).fill(0), week = Array(7).fill(0);
+  for (const r of real) { const L = almanacLocal(r.start); const d = days.get(L.day) || { day: L.day, games: 0, wins: 0 }; d.games++; d.wins += r.won ? 1 : 0; days.set(L.day, d); months[L.m][0]++; months[L.m][1] += r.won ? 1 : 0; clock[L.h]++; week[L.dow]++; }
+  for (const r of all) months[almanacLocal(r.start).m][2] += r.dur / 3600;
+  const busiest = [...days.values()].sort((a, b) => b.games - a.games || b.wins - a.wins)[0] || null;
+  const bestMonth = months.map((m, i) => ({ m: i, g: m[0], w: m[1] })).filter(x => x.g >= 10).sort((a, b) => b.w / b.g - a.w / a.g)[0] || null;
+  const night = real.length ? real.filter(r => almanacLocal(r.start).h < 5).length / real.length : 0;
+  const favHour = clock.indexOf(Math.max(...clock));
+  const best = rated.slice().sort((a, b) => b.rating - a.rating)[0], worst = rated.filter(r => r.dur >= 900).sort((a, b) => a.rating - b.rating)[0];
+  const maxBy = k => real.slice().sort((a, b) => (b[k] || 0) - (a[k] || 0) || (b.rating || 0) - (a.rating || 0))[0];
+  const ranked = real.filter(r => r.mode === 1);
+  const medals = mc ? mc.badges.filter(b => { const x = b.players[name]; return x?.times && num(x.first_time) >= y0 && num(x.first_time) < y1; }).map(b => ({ id: b.id, name: b.name, tier: b.tier, at: b.players[name].first_time })) : [];
+  return {
+    id, name, photo: SQUAD_PHOTOS[id] || DEFAULT_PHOTO_URL, color: ALMANAC_COLORS[id] || "#9C8763",
+    games: real.length, wins, losses: real.length - wins, wr: real.length ? wins / real.length : 0, brawls: all.filter(r => r.mode === 3).length, customs: all.filter(r => r.mode === 2).length,
+    hours: Math.round(all.reduce((s, r) => s + r.dur, 0) / 360) / 10, k: sum("k"), d: sum("d"), a: sum("a"), souls: sum("souls"),
+    kda: Math.round((sum("k") + sum("a")) / Math.max(1, sum("d")) * 100) / 100, mvps: real.filter(r => r.mvp === 1).length, keys: real.filter(r => r.mvp === 2).length,
+    rating: rated.length ? Math.round(rated.reduce((s, r) => s + r.rating, 0) / rated.length * 10) / 10 : null,
+    heroes_played: heroes.length, heroes: heroes.slice(0, 12), one_trick: heroes[0] && real.length ? heroes[0].games / real.length : 0,
+    best_game: game(best), worst_game: game(worst), most_kills: game(maxBy("k")), most_assists: game(maxBy("a")),
+    win_streak: streak(true), loss_streak: streak(false), busiest_day: busiest, best_month: bestMonth,
+    months: months.map(([g, w, hrs]) => [g, w, Math.round(hrs * 10) / 10]), clock, week, night: Math.round(night * 1000) / 1000, fav_hour: real.length ? favHour : null,
+    ranked: { games: ranked.length, wins: ranked.filter(r => r.won).length, points: ranked.reduce((s, r) => s + (r.rp || 0), 0) },
+    medals, first: real[0]?.start || null, last: real.at(-1)?.start || null,
+    _ids: new Map(real.map(r => [r.id, r]))
+  };
+}
+
+async function buildAlmanac(year, env, ctx) {
+  const key = `almanac:v1:${year}`, hit = memoryCache.get(key);
+  if (hit && Date.now() - hit.t < ALMANAC_TTL) return hit.v;
+  // a finished year never changes; this year's is kept for 10 minutes
+  const edge = await edgeGet(key), maxAge = year < almanacYear() ? 86400 : ALMANAC_TTL / 1000;
+  if (edge?.generated_at && Date.now() / 1000 - edge.generated_at < maxAge) { memoryCache.set(key, { t: Date.now(), v: edge }); return edge; }
+  const [y0, y1] = almanacBounds(year);
+  const [hs, idx, peaks] = await Promise.all([
+    Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx).catch(() => null))),
+    updateBadgeIndex(env, ctx, -1).catch(() => null),
+    getCachedLeaderboard("peak", env, ctx).catch(() => [])
+  ]);
+  const mc = idx ? buildMedalCase(idx) : null;
+  const P = squadIds.map((id, i) => hs[i] ? almanacPlayer(id, hs[i], y0, y1, mc) : null).filter(Boolean);
+  for (const p of P) { const pk = (Array.isArray(peaks) ? peaks : []).find(r => String(r.account_id) === p.id); p.peak = pk?.has_peak === false ? null : pk?.rank_name || null; }
+  // teammates: games where both played on the same side (same result), and the times they met as opponents
+  const pairs = [];
+  for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+    let g = 0, w = 0, opp = 0, oppA = 0;
+    for (const [mid, r] of P[i]._ids) { const o = P[j]._ids.get(mid); if (!o) continue; if (!!r.won === !!o.won) { g++; w += r.won ? 1 : 0; } else { opp++; oppA += r.won ? 1 : 0; } }
+    pairs.push({ a: P[i].name, b: P[j].name, games: g, wins: w, wr: g ? w / g : 0, opp, opp_a: oppA });
+  }
+  for (const p of P) {
+    const mine = pairs.filter(x => x.a === p.name || x.b === p.name).map(x => ({ name: x.a === p.name ? x.b : x.a, games: x.games, wins: x.wins, wr: x.wr }));
+    p.most_with = mine.slice().sort((a, b) => b.games - a.games)[0] || null;
+    p.best_mate = mine.filter(x => x.games >= 20).sort((a, b) => b.wr - a.wr || b.games - a.games)[0] || null;
+  }
+  // the squad as one: every distinct game any of the five played
+  const games = new Map();
+  for (const p of P) for (const [mid, r] of p._ids) { const g = games.get(mid) || { start: r.start, dur: r.dur, who: [], res: new Set() }; g.who.push(p.name); g.res.add(r.won ? 1 : 0); games.set(mid, g); }
+  const distinct = [...games.values()], together = distinct.filter(g => g.who.length >= 2 && g.res.size === 1);
+  const stacks = [1, 2, 3, 4, 5].map(nn => { const x = distinct.filter(g => g.who.length === nn && g.res.size === 1); return { size: nn, games: x.length, wins: x.filter(g => g.res.has(1)).length }; });
+  const lineups = new Map();
+  for (const g of together) { if (g.who.length < 3) continue; const k = g.who.slice().sort((a, b) => a.localeCompare(b)).join("|"); const x = lineups.get(k) || { who: k.split("|"), games: 0, wins: 0 }; x.games++; x.wins += g.res.has(1) ? 1 : 0; lineups.set(k, x); }
+  const months = Array.from({ length: 12 }, (_, m) => ({ m, total: distinct.filter(g => almanacLocal(g.start).m === m).length, by: Object.fromEntries(P.map(p => [p.name, p.months[m][0]])) }));
+  const sq = {
+    games: distinct.length, wins: distinct.filter(g => g.res.size === 1 && g.res.has(1)).length, civil: distinct.filter(g => g.res.size > 1).length,
+    hours: Math.round(P.reduce((s, p) => s + p.hours, 0)), k: P.reduce((s, p) => s + p.k, 0), a: P.reduce((s, p) => s + p.a, 0), souls: P.reduce((s, p) => s + p.souls, 0),
+    mvps: P.reduce((s, p) => s + p.mvps, 0), medals: P.reduce((s, p) => s + p.medals.length, 0), together: together.length, together_wins: together.filter(g => g.res.has(1)).length,
+    stacks, months, pairs: pairs.sort((a, b) => b.games - a.games),
+    lineup_most: [...lineups.values()].sort((a, b) => b.games - a.games)[0] || null,
+    lineup_best: [...lineups.values()].filter(x => x.games >= 15).sort((a, b) => b.wins / b.games - a.wins / a.games)[0] || null,
+    best_duo: pairs.filter(x => x.games >= 30).sort((a, b) => b.wr - a.wr)[0] || null
+  };
+  sq.losses = sq.games - sq.wins - sq.civil;
+  // the year's superlatives: ties name everyone level
+  const top = (val, ok = () => true, low = false) => {
+    const xs = P.filter(ok).map(p => ({ p, v: val(p) })).filter(x => x.v != null && Number.isFinite(x.v));
+    if (!xs.length) return null;
+    const bestV = low ? Math.min(...xs.map(x => x.v)) : Math.max(...xs.map(x => x.v));
+    return { who: xs.filter(x => Math.abs(x.v - bestV) < 1e-9).map(x => x.p), v: bestV };
+  };
+  const fmtH = h => `${Math.round(h)} h`, pctS = v => `${Math.round(v * 100)}%`;
+  const awards = [];
+  // an award everyone shares (or nobody earned) says nothing, so it's left out
+  const add = (key, title, t0, big, detail, artOf, shame = false) => { if (!t0 || !t0.who.length || t0.who.length > 2 || !t0.v) return; awards.push({ key, title, who: t0.who.map(p => p.name), big: big(t0.v, t0.who[0]), detail: detail(t0.v, t0.who[0]), art: artOf ? artOf(t0.who[0]) : t0.who[0].photo, shame }); };
+  const bestG = top(p => p.best_game?.rating ?? null);
+  add("goty", "Game of the year", bestG, v => `${v.toFixed(1)}%`, (v, p) => `${p.best_game.hero} · ${p.best_game.k}/${p.best_game.d}/${p.best_game.a}`, p => p.best_game.won ? p.best_game.gloat : p.best_game.crit);
+  if (bestG) awards[awards.length - 1].match_id = bestG.who[0].best_game.id;
+  add("grinder", "The grinder", top(p => p.games), v => `${fmtNum(v)}`, () => "games played", null);
+  add("nolife", "No life", top(p => p.hours), v => fmtH(v), () => "in game this year", null);
+  add("closer", "The closer", top(p => p.wr, p => p.games >= 100), v => pctS(v), (v, p) => `win rate · ${p.wins}–${p.losses}`, null);
+  add("mvp", "MVP machine", top(p => p.mvps), v => `${v} MVP`, () => "end-of-game MVPs", null);
+  add("killer", "Kill collector", top(p => p.k), v => fmtNum(v), () => "kills", null);
+  add("angel", "Guardian angel", top(p => p.a), v => fmtNum(v), () => "assists", null);
+  add("streak", "Unstoppable", top(p => p.win_streak.n), v => `${v} W`, () => "wins in a row", null);
+  add("hoarder", "Hero hoarder", top(p => p.heroes_played), v => `${v}`, () => "different heroes", null);
+  add("onetrick", "One-trick", top(p => p.one_trick, p => p.games >= 50), v => pctS(v), (v, p) => `of games on ${p.heroes[0]?.hero}`, p => p.heroes[0]?.gloat);
+  add("owl", "Night owl", top(p => p.night, p => p.games >= 50), v => pctS(v), () => "of games after midnight", null);
+  add("medals", "Medal hunter", top(p => p.medals.length), v => `${v}`, () => "medals unlocked", null);
+  add("tilt", "Heartbreak hotel", top(p => p.loss_streak.n), v => `${v} L`, () => "losses in a row", null, true);
+  add("deaths", "Respawn enthusiast", top(p => p.d / Math.max(1, p.games)), v => v.toFixed(1), () => "deaths a game", null, true);
+  const out = { year, generated_at: Math.floor(Date.now() / 1000), from: y0, to: y1, squad: sq, awards, players: P.map(({ _ids, ...p }) => p) };
+  memoryCache.set(key, { t: Date.now(), v: out });
+  if (ctx?.waitUntil) ctx.waitUntil(edgePut(key, out)); else await edgePut(key, out);
+  return out;
+}
+
+// ---- the Almanac as bot pictures (2400 x 1200, same look as every other poster) ----
+const MONTHS3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+function almanacTiles(kit, x, y, w, h, tiles) {
+  const { K, T, SERIF, MONO } = kit, gap = 20, tw = (w - gap * (tiles.length - 1)) / tiles.length;
+  let s = "";
+  tiles.forEach(([label, big, sub, col], i) => {
+    const tx = x + i * (tw + gap);
+    s += `<rect x="${tx + 4}" y="${y + 5}" width="${tw}" height="${h}" rx="12" fill="#3B2A1A" opacity="0.2"/><rect x="${tx}" y="${y}" width="${tw}" height="${h}" rx="12" fill="${K.card}" stroke="${K.brass}" stroke-width="2.5"/>`
+      + `<rect x="${tx}" y="${y}" width="${tw}" height="7" rx="3.5" fill="${col || K.brass}"/>`
+      + T(tx + tw / 2, y + 38, label, { anchor: "middle", size: 21, fill: K.muted, ls: 3 })
+      + T(tx + tw / 2, y + 98, big, { anchor: "middle", font: MONO, size: big.length > 8 ? 46 : big.length > 6 ? 52 : 58, fill: col && col !== K.brass ? col : K.ink })
+      + (sub ? T(tx + tw / 2, y + h - 16, sub, { anchor: "middle", size: 21, weight: "normal", fill: K.faint }) : "");
+  });
+  return s;
+}
+async function buildAlmanacSvg(year, playerId, env, ctx) {
+  const A = await buildAlmanac(year, env, ctx), kit = posterKit(), { K, T, cut, sunburst, photo, bust, bar, avatar, SERIF, MONO } = kit;
+  const pct = v => `${Math.round(v * 100)}%`;
+  if (!playerId) {
+    const sq = A.squad, P = A.players;
+    const want = {};
+    P.forEach(p => { want[`p:${p.id}`] = { url: p.photo, w: 520 }; if (p.heroes[0]?.card) want[`h:${p.id}`] = { url: p.heroes[0].card, w: 160 }; });
+    A.awards.slice(0, 8).forEach((a, i) => { if (a.art) want[`a:${i}`] = { url: a.art, w: 360 }; });
+    const imgs = await posterImages(env, want);
+    let s = kit.header("THE FAIRFAX ALMANAC", `${year} · every game the five of us played`, [posterDate(), `${fmtNum(sq.games)} games`]);
+    s += almanacTiles(kit, PM, 186, PW - 2 * PM, 150, [["GAMES", fmtNum(sq.games), `${sq.together} together`], ["RECORD", `${fmtNum(sq.wins)}–${fmtNum(sq.losses)}`, sq.games ? `${pct(sq.wins / Math.max(1, sq.wins + sq.losses))} wins` : ""], ["HOURS", fmtNum(sq.hours), "between us"],
+      ["KILLS", fmtNum(sq.k), `${fmtNum(sq.a)} assists`], ["MVPS", fmtNum(sq.mvps), "end-of-game"], ["MEDALS", fmtNum(sq.medals), "unlocked this year"]]);
+    // five player cards
+    const top = 356, ch = 404, gap = 24, cw = (PW - 2 * PM - gap * 4) / 5;
+    P.forEach((p, i) => {
+      const x = PM + i * (cw + gap), ph = 262;
+      // the whole bust (never a cropped face), standing on the player's own colour
+      s += `<rect x="${x + 5}" y="${top + 6}" width="${cw}" height="${ch}" rx="12" fill="#3B2A1A" opacity="0.24"/><rect x="${x}" y="${top}" width="${cw}" height="${ch}" rx="12" fill="${K.card}" stroke="${p.color}" stroke-width="4"/>`
+        + sunburst(x + 12, top + 12, cw - 24, ph, p.color, 8) + bust(imgs[`p:${p.id}`], x + 12, top + 18, cw - 24, ph - 6, 8)
+        + T(x + cw / 2, top + ph + 56, cut(p.name, 12), { anchor: "middle", font: SERIF, size: 42 })
+        + T(x + cw / 2, top + ph + 88, `${fmtNum(p.games)} games · ${fmtNum(Math.round(p.hours))} h`, { anchor: "middle", size: 24, fill: K.muted })
+        + bar(x + 28, top + ph + 102, cw - 56, 12, p.wr, p.color) + T(x + cw / 2, top + ph + 134, `${pct(p.wr)} wins · ${p.mvps} MVP`, { anchor: "middle", size: 22, weight: "normal", fill: K.faint });
+      if (p.heroes[0]) s += avatar(imgs[`h:${p.id}`], p.heroes[0].hero, x + 46, top + 46, 28, p.color);
+    });
+    // the year's superlatives
+    const ay = top + ch + 24, ah = PH - 64 - ay, cols = 4, agap = 20, aw = (PW - 2 * PM - agap * (cols - 1)) / cols, rowH = (ah - agap) / 2;
+    A.awards.slice(0, 8).forEach((a, i) => {
+      const x = PM + (i % cols) * (aw + agap), y = ay + Math.floor(i / cols) * (rowH + agap), pw = Math.round(rowH * 0.95);
+      s += `<rect x="${x}" y="${y}" width="${aw}" height="${rowH}" rx="10" fill="${K.card}" stroke="${a.shame ? K.loss : K.brass}" stroke-width="2.5"/>`
+        + sunburst(x + 8, y + 8, pw, rowH - 16, a.shame ? "#B8382B" : "#C8A24A", 6) + bust(imgs[`a:${i}`], x + 8, y + 12, pw, rowH - 20, 6)
+        + T(x + pw + 24, y + 34, a.title.toUpperCase(), { size: 19, ls: 2.5, fill: a.shame ? K.loss : K.brass })
+        + T(x + pw + 24, y + 86, cut(a.big, 10), { font: MONO, size: 44, fill: a.shame ? K.loss : K.ink })
+        + T(x + pw + 24, y + 122, cut(a.who.join(" & "), 18), { font: SERIF, size: 28 })
+        + T(x + pw + 24, y + rowH - 14, cut(a.detail, 28), { font: SERIF, italic: true, weight: "normal", size: 19, fill: K.muted });
+    });
+    return kit.finish(s);
+  }
+  const p = A.players.find(x => x.id === playerId);
+  if (!p) return errorCardSvg("No games this year", "");
+  const want = { p: { url: p.photo, w: 640 } };
+  p.heroes.slice(0, 3).forEach((h, i) => { if (h.gloat) want[`h${i}`] = { url: h.gloat, w: 520 }; });
+  const imgs = await posterImages(env, want);
+  let s = kit.header("THE FAIRFAX ALMANAC", `${p.name}'s ${year} · every game on record`, [posterDate(), `${fmtNum(p.games)} games`]);
+  const y = 190, hgt = PH - 70 - y;
+  s += `<rect x="${PM}" y="${y}" width="540" height="${hgt}" rx="14" fill="${K.leather}"/>` + sunburst(PM + 14, y + 14, 512, hgt - 150, p.color, 10) + bust(imgs.p, PM + 14, y + 14, 512, hgt - 150, 10)
+    + `<rect x="${PM}" y="${y}" width="540" height="${hgt}" rx="14" fill="none" stroke="${p.color}" stroke-width="6"/>`
+    + T(PM + 270, y + hgt - 76, cut(p.name, 12), { anchor: "middle", font: SERIF, size: 72, fill: K.white })
+    + T(PM + 270, y + hgt - 30, cut(p.peak ? `Season peak ${p.peak}` : `${p.heroes_played} heroes played`, 30), { anchor: "middle", size: 26, fill: K.brassLt });
+  const rx = PM + 540 + 32, rw = PW - PM - rx;
+  s += almanacTiles(kit, rx, y, rw, 150, [["GAMES", fmtNum(p.games), `${fmtNum(Math.round(p.hours))} hours`], ["WIN RATE", pct(p.wr), `${p.wins}–${p.losses}`], ["K / D / A", `${fmtNum(p.k)}`, `${fmtNum(p.d)} d · ${fmtNum(p.a)} a`],
+    ["AVG RATING", p.rating != null ? `${p.rating.toFixed(1)}%` : "—", `KDA ${p.kda.toFixed(2)}`], ["MVPS", fmtNum(p.mvps), `${p.keys} key player`], ["MEDALS", fmtNum(p.medals.length), "unlocked"]]);
+  // top three heroes, whole bust
+  const hy = y + 172, hh = 370, hg = 24, hw = (rw - hg * 2) / 3;
+  p.heroes.slice(0, 3).forEach((h, i) => {
+    const x = rx + i * (hw + hg);
+    s += `<rect x="${x}" y="${hy}" width="${hw}" height="${hh}" rx="12" fill="${K.leather}"/>` + sunburst(x + 10, hy + 10, hw - 20, hh - 20, i === 0 ? "#D4A62A" : "#8A6A3E", 8) + bust(imgs[`h${i}`], x + 10, hy + 14, hw - 20, hh - 122, 8)
+      + `<rect x="${x}" y="${hy + hh - 108}" width="${hw}" height="108" fill="#1C140D" opacity="0.82"/><rect x="${x}" y="${hy}" width="${hw}" height="${hh}" rx="12" fill="none" stroke="${i === 0 ? K.gold : K.brass}" stroke-width="${i === 0 ? 5 : 3}"/>`
+      + T(x + 24, hy + 48, `#${i + 1}`, { font: SERIF, size: 40, fill: K.brassLt })
+      + T(x + 24, hy + hh - 66, cut(h.hero, 16), { font: SERIF, size: 40, fill: K.white })
+      + T(x + 24, hy + hh - 24, `${h.games} games · ${pct(h.wr)} wins${h.rating != null ? ` · ${h.rating.toFixed(0)}%` : ""}`, { size: 24, weight: "normal", fill: "#E6D8BD" });
+  });
+  // months
+  const my = hy + hh + 24, mh = PH - 64 - my, mw = Math.round(rw * 0.6);
+  s += `<rect x="${rx}" y="${my}" width="${mw}" height="${mh}" rx="12" fill="${K.card}" stroke="${K.rule}" stroke-width="2"/>` + T(rx + 24, my + 40, "THE YEAR, MONTH BY MONTH", { size: 22, ls: 3, fill: K.muted });
+  const maxG = Math.max(1, ...p.months.map(m => m[0])), bw = (mw - 48) / 12, bh = mh - 110;
+  p.months.forEach(([g, w], i) => {
+    const bx = rx + 24 + i * bw, h0 = g ? Math.max(6, bh * g / maxG) : 0, wr = g ? w / g : 0;
+    s += `<rect x="${(bx + 6).toFixed(1)}" y="${(my + 64 + bh - h0).toFixed(1)}" width="${(bw - 12).toFixed(1)}" height="${h0.toFixed(1)}" rx="4" fill="${wr >= 0.5 ? K.win : K.loss}" opacity="${(0.45 + Math.abs(wr - 0.5)).toFixed(2)}"/>`
+      + (g ? T(bx + bw / 2, my + 58 + bh - h0, String(g), { anchor: "middle", size: 18, fill: K.muted }) : "")
+      + T(bx + bw / 2, my + mh - 18, MONTHS3[i], { anchor: "middle", size: 18, weight: "normal", fill: K.faint });
+  });
+  // highlights
+  const lx = rx + mw + 24, lw = rw - mw - 24;
+  s += `<rect x="${lx}" y="${my}" width="${lw}" height="${mh}" rx="12" fill="${K.card}" stroke="${K.rule}" stroke-width="2"/>`;
+  const dayTxt = s0 => new Date((s0 + LOCAL_TZ_OFFSET_S) * 1000).toUTCString().slice(5, 11).replace(/^0/, "");
+  const lines = [
+    ["BEST GAME", p.best_game ? `${p.best_game.rating.toFixed(1)}% · ${p.best_game.hero}` : "—"],
+    ["LONGEST RUN", p.win_streak.n ? `${p.win_streak.n} wins in a row` : "—"],
+    ["BUSIEST DAY", p.busiest_day ? `${p.busiest_day.games} games · ${dayTxt(Date.parse(p.busiest_day.day) / 1000 - LOCAL_TZ_OFFSET_S + 43200)}` : "—"],
+    ["BEST TEAMMATE", p.best_mate ? `${p.best_mate.name} · ${pct(p.best_mate.wr)} in ${p.best_mate.games}` : p.most_with ? `${p.most_with.name} · ${p.most_with.games} games` : "—"]
+  ];
+  const lh = (mh - 30) / lines.length;
+  lines.forEach(([k, v], i) => { const ly = my + 22 + i * lh; s += T(lx + 24, ly + 30, k, { size: 20, ls: 3, fill: K.brass }) + T(lx + 24, ly + 70, cut(v, Math.floor((lw - 40) / 17)), { size: 32 }); });
+  return kit.finish(s);
+}
+
 async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
   const idx = await updateBadgeIndex(env, ctx, -1).catch(() => null), stamp = num(idx?.cursor);
   const img = path => posterImageUrl(origin, path, stamp);
@@ -11811,6 +12066,23 @@ async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
       ...d.near.slice(0, 2).map(e => `🎖️ **${e.nm}** is ${e.x.best} of ${e.x.goal} from ${e.b.name}`)].filter(Boolean);
     return out({ title: "💓 Squad pulse", description: lines.join("\n"), image: posterImageUrl(origin, "type=pulse_svg", stamp, { bucketMs: 1800000 }), url: `${SITE_ORIGIN}/`, footer: "Fairfax squad ledger" });
   }
+  if (card === "almanac") {
+    const year = almanacYear(q.get("year")), p = q.get("player") ? P(q.get("player")) : null;
+    if (q.get("player") && !p) return { error: `Pass player=<${Object.values(SQUAD_MAP).join("|")}> or leave it out for the squad.` };
+    const A = await buildAlmanac(year, env, ctx), pct = v => `${Math.round(v * 100)}%`;
+    const path = `type=almanac_svg&year=${year}${p ? `&player=${p.q}` : ""}`, img2 = posterImageUrl(origin, path, stamp, { bucketMs: 3600000 });
+    if (!p) {
+      const sq = A.squad;
+      return out({ title: `📰 The Fairfax Almanac · ${year}`, description: [`**${fmtNum(sq.games)}** games · **${fmtNum(sq.wins)}–${fmtNum(sq.losses)}** · **${fmtNum(sq.hours)}** hours between us`,
+        ...A.awards.slice(0, 6).map(a => `${a.shame ? "🍅" : "🏅"} **${a.title}** · ${a.who.join(" & ")} · ${a.big}`)].join("\n"), image: img2, url: `${SITE_ORIGIN}/almanac`, footer: `The Fairfax Almanac · ${year}` });
+    }
+    const x = A.players.find(r => r.id === p.id);
+    if (!x) return { error: `${p.name} has no games in ${year}.` };
+    return out({ title: `📰 ${p.name}'s ${year}`, description: [`**${fmtNum(x.games)}** games · **${pct(x.wr)}** wins · **${fmtNum(Math.round(x.hours))}** hours`,
+      x.heroes[0] ? `🦸 Most played: **${x.heroes[0].hero}** (${x.heroes[0].games} games, ${pct(x.heroes[0].wr)})` : "", x.best_game ? `⭐ Best game: **${x.best_game.rating.toFixed(1)}%** on ${x.best_game.hero}` : "",
+      x.win_streak.n ? `🔥 Longest run: **${x.win_streak.n}** wins in a row` : "", x.best_mate ? `🤝 Best teammate: **${x.best_mate.name}** (${pct(x.best_mate.wr)} in ${x.best_mate.games})` : ""].filter(Boolean).join("\n"),
+      image: img2, url: `${SITE_ORIGIN}/almanac/${p.name.toLowerCase()}`, color: parseInt((x.color || "#D4A62A").slice(1), 16), footer: `The Fairfax Almanac · ${year}` });
+  }
   if (card === "whose") {
     const p = await dcWhosePick(env, ctx, q.get("player"), String(q.get("match") || "").replace(/\D/g, ""));
     if (!p) return { error: "No games to pick from." };
@@ -11819,7 +12091,7 @@ async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
       image: posterImageUrl(origin, path, 0, { bucketMs: 864e5 * 365 }), answer: name, answer_spoiler: `||${name}||`, reveal_image: posterImageUrl(origin, `${path}&reveal=1`, 0, { bucketMs: 864e5 * 365 }),
       url: `${SITE_ORIGIN}/play/whose`, color: 0x7A3F98, footer: "Whose game? · play it on fairfaxstats.com" });
   }
-  return { error: `Unknown card "${card}". Cards: match, player, week, medals, history, board, weekly, vs, pulse, whose.` };
+  return { error: `Unknown card "${card}". Cards: match, player, week, medals, history, board, weekly, vs, pulse, whose, almanac.` };
 }
 const dcFields = c => ({ ...c, color: String(c.color ?? ""), color_int: c.color ?? null, color_hex: c.color != null ? "#" + Number(c.color).toString(16).padStart(6, "0").toUpperCase() : "" });
 async function handleDiscordCard(url, env, ctx, headers) {

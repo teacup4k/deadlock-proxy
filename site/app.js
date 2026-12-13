@@ -1004,7 +1004,7 @@ function rankChart(games, h, p, width = 1000) {
   let lo = Math.floor((Math.min(...vals) - step * .3) / step) * step, hi = Math.ceil((Math.max(...vals) + step * .3) / step) * step; lo = Math.max(0, lo);
   const x = i => L + (W - L - R) * (games.length < 2 ? .5 : i / (games.length - 1));
   // flags where the badge changed; with many games only tier changes get one, so they never pile up
-  const many = games.length > 60, flags = [];
+  const many = games.length > (small ? 25 : 60), flags = [];
   games.forEach((g, i) => {
     if (!g.bBefore || !g.bAfter || g.bBefore === g.bAfter) return;
     if (many && Math.floor(g.bBefore / 10) === Math.floor(g.bAfter / 10)) return;
@@ -1016,7 +1016,8 @@ function rankChart(games, h, p, width = 1000) {
     f.w = badgeLabel(f.b).length * (small ? 7 : 8) + 26;
     f.tx = Math.min(W - R - f.w, Math.max(2, x(f.i) - f.w / 2));
     let row = ends.findIndex(e => f.tx > e + 4);
-    if (row < 0) row = ends.length < 3 ? ends.length : ends.indexOf(Math.min(...ends));
+    if (row < 0 && ends.length < 3) row = ends.length;
+    if (row < 0) { f.skip = true; continue; }   // no room: leave it out rather than pile flags on top of each other
     ends[row] = f.tx + f.w; f.row = row;
   }
   const T = (small ? 14 : 16) + Math.max(1, ends.length) * rowH + 4;
@@ -1036,6 +1037,7 @@ function rankChart(games, h, p, width = 1000) {
   }
   let flagSvg = "";
   for (const f of flags) {
+    if (f.skip) continue;
     const fx = x(f.i), fy = 6 + f.row * rowH, col = f.up ? RANK_COLOR[Math.floor(f.b / 10)] : "#A3262A";
     flagSvg += `<line x1="${fx}" x2="${fx}" y1="${fy + 16}" y2="${y(games[f.i].after)}" class="rk-fl" style="stroke:${col}"/>`
       + `<g class="rk-flag ${f.up ? "up" : "down"}"><rect x="${f.tx.toFixed(1)}" y="${fy}" width="${f.w}" height="${small ? 16 : 18}" rx="9" style="fill:color-mix(in srgb,${col} ${f.up ? 32 : 88}%,#FBF6EA);stroke:${col}"/>`
