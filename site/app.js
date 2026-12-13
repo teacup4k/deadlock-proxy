@@ -3120,7 +3120,16 @@ async function viewVs(soft, a, b) {
     </section>`;
   body.style.opacity = "";
   body.innerHTML = `<section class="vs-card vs-tape-card" style="--ca:${VS_COLOR[0]};--cb:${VS_COLOR[1]}"><h2>${esc(t("Tale of the tape"))}</h2><p class="vs-lead">${esc(lead)}</p><div class="vs-rows">${tape.html}</div></section>
-    <div class="vs-grid">${together}${duel}</div>${opp}${heroes}`;
+    <div class="vs-grid">${together}${duel}</div>${opp}${heroes}<section class="vs-card vs-matrix" id="vs-matrix"></section>`;
+  wireTips();
+  // every pair at once: the record on the same side, coloured by how often they win together
+  const all = await Promise.all(d.players.map(p => p === A ? ha : p === B ? hb : hxAll(p.name).catch(() => null)));
+  const mx = $("#vs-matrix"); if (!mx) return;
+  const cell = (i, j) => { if (!all[i] || !all[j]) return `<td></td>`; const J2 = vsJoin(all[i], all[j]), nn = J2.same.length, wr = nn ? J2.wins / nn : 0, P = d.players[i], Q = d.players[j], cur = (P === A && Q === B) || (P === B && Q === A);
+    return `<td><a href="/vs/${slug(P.name)}/${slug(Q.name)}" class="${cur ? "cur" : ""}" style="--wr:${nn ? Math.round(wr * 100) : 50}" ${tip(`<b>${esc(P.name)} & ${esc(Q.name)}</b><br>${esc(t("{w}–{l} together, {p}%", { w: J2.wins, l: nn - J2.wins, p: Math.round(wr * 100) }))}<br>${esc(t("Rating duel {a}–{b}", { a: J2.duelA, b: J2.duelB }))}`)}><b>${nn ? Math.round(wr * 100) + "%" : "—"}</b><small>${nn ? `${J2.wins}–${nn - J2.wins}` : ""}</small></a></td>`; };
+  mx.innerHTML = `<h2>${esc(t("Every pair"))}</h2><p class="muted">${esc(t("Win rate when the two of them are on the same side. Pick a square to put them face to face."))}</p>
+    <table class="vs-mx"><thead><tr><th></th>${d.players.map(p => `<th>${img(thumb(p.photo, 72, 72), p.name)}<span>${esc(p.name)}</span></th>`).join("")}</tr></thead>
+    <tbody>${d.players.map((p, i) => `<tr><th>${img(thumb(p.photo, 72, 72), p.name)}<span>${esc(p.name)}</span></th>${d.players.map((q, j) => i === j ? `<td class="self"><span>${img(thumb(p.photo, 96, 96), p.name)}</span></td>` : cell(i, j)).join("")}</tr>`).join("")}</tbody></table>`;
   wireTips();
 }
 // Profile tab: this player against each of the other four

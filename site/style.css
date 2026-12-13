@@ -2996,3 +2996,26 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
 .sh-bar em{font:700 12.5px var(--cond);font-style:normal;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);white-space:nowrap}
 @media (max-width:900px){.sh-teams{grid-template-columns:1fr}}
 @media (max-width:600px){.sh-row{grid-template-columns:1fr;gap:3px}.sh-bar{height:28px}.sh-bar em{font-size:11.5px}.sh-team{padding:12px}}
+/* every pair: a 5x5 board of win rates together */
+.vs-mx{width:100%;border-collapse:separate;border-spacing:6px;table-layout:fixed}
+.vs-mx th{font:600 13px var(--cond);color:var(--ink-2);text-align:center;vertical-align:middle}
+.vs-mx th img{display:block;width:38px;height:38px;margin:0 auto 3px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 2px var(--brass)}
+.vs-mx tbody th{width:74px}
+.vs-mx thead th:first-child{width:74px}
+.vs-mx td{padding:0}
+.vs-mx td a{display:grid;place-items:center;align-content:center;gap:1px;height:66px;border-radius:12px;text-decoration:none;color:#fff;
+  background:#7A5A2A;background:color-mix(in srgb,#2E7A47 clamp(0%,calc((var(--wr) - 35) * 3.3%),100%),#A3262A);box-shadow:inset 0 -3px 0 rgba(0,0,0,.18);transition:transform .15s,box-shadow .15s}
+.vs-mx td a:hover{transform:scale(1.05);box-shadow:inset 0 -3px 0 rgba(0,0,0,.18),0 8px 18px rgba(42,28,19,.25)}
+.vs-mx td a.cur{outline:3px solid var(--gold);outline-offset:2px}
+.vs-mx td a b{font:700 22px/1 var(--cond);text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.vs-mx td a small{font:600 12px var(--cond);opacity:.9}
+.vs-mx td.self span{display:grid;place-items:center;height:66px;border-radius:12px;background:repeating-linear-gradient(45deg,rgba(156,135,99,.16) 0 6px,transparent 6px 12px)}
+.vs-mx td.self img{width:44px;height:44px;border-radius:50%;object-fit:cover;opacity:.75}
+@media (max-width:600px){
+  .vs-mx{border-spacing:3px}
+  .vs-mx th span{display:none}.vs-mx th img{width:26px;height:26px}
+  .vs-mx tbody th,.vs-mx thead th:first-child{width:32px}
+  .vs-mx td a,.vs-mx td.self span{height:50px;border-radius:9px}
+  .vs-mx td a b{font-size:15px}.vs-mx td a small{font-size:10px}
+  .vs-mx td.self img{width:28px;height:28px}
+}
