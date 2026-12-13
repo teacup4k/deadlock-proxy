@@ -998,11 +998,30 @@ async function tabRank(box, p) {
 // the badge changed (a promotion in the rank's colour, a drop in red).
 function rankChart(games, h, p, width = 1000) {
   // drawn at the real width so the labels stay readable on a phone
-  const W = Math.max(300, Math.round(width)), small = W < 600, H = small ? 270 : 360, L = small ? 46 : 58, R = 14, T = small ? 44 : 50, B = 30;
+  const W = Math.max(300, Math.round(width)), small = W < 600, H = small ? 270 : 360, L = small ? 46 : 58, R = 14, B = 30;
   const vals = games.flatMap(g => [g.before, g.after]);
   const span0 = Math.max(400, Math.max(...vals) - Math.min(...vals)), step = [250, 500, 1000, 2000, 5000, 10000].find(s => span0 / s <= 6) || 10000;
   let lo = Math.floor((Math.min(...vals) - step * .3) / step) * step, hi = Math.ceil((Math.max(...vals) + step * .3) / step) * step; lo = Math.max(0, lo);
-  const x = i => L + (W - L - R) * (games.length < 2 ? .5 : i / (games.length - 1)), y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const x = i => L + (W - L - R) * (games.length < 2 ? .5 : i / (games.length - 1));
+  // flags where the badge changed; with many games only tier changes get one, so they never pile up
+  const many = games.length > (small ? 25 : 60), flags = [];
+  games.forEach((g, i) => {
+    if (!g.bBefore || !g.bAfter || g.bBefore === g.bAfter) return;
+    if (many && Math.floor(g.bBefore / 10) === Math.floor(g.bAfter / 10)) return;
+    flags.push({ i, up: g.bAfter > g.bBefore, b: g.bAfter });
+  });
+  // each flag takes the first row where it doesn't touch the one before it (up to three rows)
+  const rowH = small ? 19 : 22, ends = [];
+  for (const f of flags) {
+    f.w = badgeLabel(f.b).length * (small ? 7 : 8) + 26;
+    f.tx = Math.min(W - R - f.w, Math.max(2, x(f.i) - f.w / 2));
+    let row = ends.findIndex(e => f.tx > e + 4);
+    if (row < 0 && ends.length < 3) row = ends.length;
+    if (row < 0) { f.skip = true; continue; }   // no room: leave it out rather than pile flags on top of each other
+    ends[row] = f.tx + f.w; f.row = row;
+  }
+  const T = (small ? 14 : 16) + Math.max(1, ends.length) * rowH + 4;
+  const y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
   const half = games.length > 1 ? (x(1) - x(0)) / 2 : 20, kfmt = v => v >= 1000 ? `${(v / 1000).toFixed(v % 1000 ? 1 : 0)}k` : String(v);
   let grid = "";
   for (let v = lo; v <= hi; v += step) grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="rk-gl"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" class="rk-yv">${kfmt(v)}</text>`;
@@ -1016,21 +1035,13 @@ function rankChart(games, h, p, width = 1000) {
       + (x1 - x0 > 70 ? `<text x="${((x0 + x1) / 2).toFixed(1)}" y="${H - B - 8}" text-anchor="middle" class="rk-band" style="fill:color-mix(in srgb,${RANK_COLOR[tier]} 55%,#2A1C13)">${esc(RANK_TIERS[tier])}</text>` : "");
     from = i;
   }
-  // flags where the badge changed; with many games only tier changes get one, so they never pile up
-  const many = games.length > 60, flags = [];
-  games.forEach((g, i) => {
-    if (!g.bBefore || !g.bAfter || g.bBefore === g.bAfter) return;
-    if (many && Math.floor(g.bBefore / 10) === Math.floor(g.bAfter / 10)) return;
-    flags.push({ i, up: g.bAfter > g.bBefore, b: g.bAfter });
-  });
-  let lastX = -1e9, row = 0, flagSvg = "";
+  let flagSvg = "";
   for (const f of flags) {
-    const fx = x(f.i), label = badgeLabel(f.b), wpx = label.length * (small ? 7 : 8) + 26;
-    row = fx - lastX < wpx + 6 ? (row + 1) % 2 : 0; lastX = fx;
-    const fy = 6 + row * (small ? 18 : 21), col = f.up ? RANK_COLOR[Math.floor(f.b / 10)] : "#A3262A", tx = Math.min(W - R - wpx, Math.max(2, fx - wpx / 2));
+    if (f.skip) continue;
+    const fx = x(f.i), fy = 6 + f.row * rowH, col = f.up ? RANK_COLOR[Math.floor(f.b / 10)] : "#A3262A";
     flagSvg += `<line x1="${fx}" x2="${fx}" y1="${fy + 16}" y2="${y(games[f.i].after)}" class="rk-fl" style="stroke:${col}"/>`
-      + `<g class="rk-flag ${f.up ? "up" : "down"}"><rect x="${tx.toFixed(1)}" y="${fy}" width="${wpx}" height="${small ? 16 : 18}" rx="9" style="fill:color-mix(in srgb,${col} ${f.up ? 32 : 88}%,#FBF6EA);stroke:${col}"/>`
-      + `<text x="${(tx + wpx / 2).toFixed(1)}" y="${fy + (small ? 12 : 13.5)}" text-anchor="middle">${f.up ? "▲" : "▼"} ${esc(label)}</text></g>`;
+      + `<g class="rk-flag ${f.up ? "up" : "down"}"><rect x="${f.tx.toFixed(1)}" y="${fy}" width="${f.w}" height="${small ? 16 : 18}" rx="9" style="fill:color-mix(in srgb,${col} ${f.up ? 32 : 88}%,#FBF6EA);stroke:${col}"/>`
+      + `<text x="${(f.tx + f.w / 2).toFixed(1)}" y="${fy + (small ? 12 : 13.5)}" text-anchor="middle">${f.up ? "▲" : "▼"} ${esc(badgeLabel(f.b))}</text></g>`;
   }
   const pts = games.map((g, i) => [x(i), y(g.after)]);
   const line = [`M${x(0) - (games.length > 1 ? half : 0)},${y(games[0].before)}`, ...pts.map(([a, b]) => `L${a},${b}`)].join(" ");

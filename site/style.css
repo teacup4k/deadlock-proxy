@@ -3065,3 +3065,4 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
 .tk-faces.n2 img+img{margin-inline-start:-9px}
 .pl-who img+img{margin-inline-start:-10px}
 @media (prefers-reduced-motion:reduce){.mem:hover .mem-faces,.mem:focus-within .mem-faces{transform:rotate(calc(var(--tilt,0deg) * -1))}}
+@media (max-width:600px){.rk-chart-head .seg button{padding:6px 9px;font-size:14px;white-space:nowrap}.rk-chart-head .seg{width:100%;display:flex}.rk-chart-head .seg button{flex:1}}
