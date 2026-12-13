@@ -3019,3 +3019,20 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
   .vs-mx td a b{font-size:15px}.vs-mx td a small{font-size:10px}
   .vs-mx td.self img{width:28px;height:28px}
 }
+/* ===================== v61: Post to Discord ===================== */
+.btn.dc-btn{background:#5865F2;border-color:#4752C4;color:#fff;gap:7px}
+.btn.dc-btn:hover{background:#4752C4;color:#fff}
+.btn.dc-btn .dc-ico{width:20px;height:20px;flex:none}
+.btn.dc-btn.busy{opacity:.75;cursor:progress}
+.btn.dc-btn.done{background:var(--win);border-color:var(--win)}
+.btn.dc-btn.sm{padding:3px 9px;font-size:13.5px;gap:5px}.btn.dc-btn.sm .dc-ico{width:16px;height:16px}
+.dc-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mx-topbar{flex-wrap:wrap;gap:8px}
+.pf-dc{margin-top:12px}
+.vs-dc{justify-content:center;margin:-8px 0 20px}
+.wk-dc{margin:-6px 0 14px}
+.pl-head .pl-dc{margin-inline-start:auto}
+.wg-acts{display:flex;align-items:center;gap:10px;flex-wrap:wrap;align-self:center;justify-content:flex-end}
+.shot figcaption{display:flex;align-items:center;gap:8px}
+.shot figcaption>span{flex:1;min-width:0}
+@media (max-width:600px){.pf-dc .dc-btn{flex:1;justify-content:center;font-size:14.5px;padding-inline:8px}.pl-head .pl-dc{margin-inline-start:0}.wg-acts{justify-content:flex-start}}

@@ -632,7 +632,7 @@ async function viewMatch(soft, id, who) {
   const squad = m.players.filter(p => p.squad).sort((a, b) => (b === fp) - (a === fp) || (a.place ?? 99) - (b.place ?? 99));
   const order = fp ? [fp.team, 1 - fp.team] : [0, 1];
   view.innerHTML = `${mxIcons()}<div class="mx-topbar"><a class="back" href="${fp ? `/p/${slug(fp.name)}` : "/games"}">${esc(fp ? t("Back to {name}'s history", { name: fp.name }) : t("Back to squad games"))}</a>
-      ${m.image ? `<button class="btn" type="button" data-pic="${esc((fp && m.images?.[fp.id]) || m.image)}" data-cap="${esc(t("Match {id} for Discord", { id: m.match_id }))}">${esc(t("Discord picture"))}</button>` : ""}</div>
+      <span class="dc-row">${m.image ? `<button class="btn" type="button" data-pic="${esc((fp && m.images?.[fp.id]) || m.image)}" data-cap="${esc(t("Match {id} for Discord", { id: m.match_id }))}">${esc(t("Discord picture"))}</button>` : ""}${dcBtn("match", { match: m.match_id, player: fp?.name })}</span></div>
     ${mxBanner(m, fp)}
     <div id="mx-mem"></div>
     <h2 class="mx-h2">${esc(t("Scoreboard"))}</h2>
@@ -729,6 +729,7 @@ async function viewPlayer(soft, name, tab = "history", arg) {
           <div class="fact"><small>${esc(t("Week avg rating"))}</small><b>${wk?.games ? pct(wk.avg_rating) : "—"}</b></div>
           ${p.last_game ? `<div class="fact"><small>${esc(t("Last squad game"))}</small><b><a class="btn" style="padding:3px 10px;font-size:16px" href="${matchHref(p.last_game.match_id, p.name)}">${esc(t(p.last_game.won ? "Win" : "Loss"))} · ${esc(p.last_game.hero)} · ${esc(ago(p.last_game.start))}</a></b></div>` : ""}
         </div>
+        <div class="dc-row pf-dc">${dcBtn("player", { player: p.name }, "Post {name}'s card".replace("{name}", p.name))}${dcBtn("week", { player: p.name, week: "current" }, "Post their week")}</div>
         <div class="pf-form" id="pf-form" aria-label="${esc(t("Recent games"))}"></div>
       </div>
     </div>
@@ -1354,19 +1355,19 @@ async function tabWeek(box, p, which, auto = false, fellBack = false) {
   box.querySelectorAll("[data-w]").forEach(b => b.addEventListener("click", () => navigate(`/p/${slug(p.name)}/week/${b.dataset.w}`)));
 }
 
-function shot(src, cap, full) {
+function shot(src, cap, full, share) {
   return `<figure class="shot"><button type="button" data-pic="${esc(src)}" data-cap="${esc(cap)}" data-full="${esc(full || src)}" aria-label="${esc(t("Open {x}", { x: cap }))}">${img(src, cap)}<div class="drawing">${esc(t("Drawing…"))}</div></button>
-    <figcaption><span>${esc(cap)}</span><a href="${esc(full || src)}" target="_blank" rel="noopener">${esc(t("Link"))}</a></figcaption></figure>`;
+    <figcaption><span>${esc(cap)}</span>${share ? dcBtn(share[0], share[1], "Post", "sm") : ""}<a href="${esc(full || src)}" target="_blank" rel="noopener">${esc(t("Link"))}</a></figcaption></figure>`;
 }
 function tabPictures(box, p) {
   const q = encodeURIComponent(p.name), A = "https://api.fairfaxstats.com";
   box.innerHTML = `<p class="lede" style="margin:0 0 16px">${esc(t("The pictures the Discord bot posts. Use “Link” to copy one into a message."))}</p>
     <div class="shots">
-      ${shot(`/?type=player_card&player=${q}`, t("{name}'s card", { name: p.name }), `${A}/?type=player_card&player=${q}`)}
-      ${shot(`/?type=badge_image&player=${q}&page=1`, t("Medal case: Legendary and Rare"), `${A}/?type=badge_image&player=${q}&page=1`)}
+      ${shot(`/?type=player_card&player=${q}`, t("{name}'s card", { name: p.name }), `${A}/?type=player_card&player=${q}`, ["player", { player: p.name }])}
+      ${shot(`/?type=badge_image&player=${q}&page=1`, t("Medal case: Legendary and Rare"), `${A}/?type=badge_image&player=${q}&page=1`, ["medals", { player: p.name }])}
       ${shot(`/?type=badge_image&player=${q}&page=2`, t("Medal case: Uncommon and Common"), `${A}/?type=badge_image&player=${q}&page=2`)}
-      ${shot(`/?type=week_image&player=${q}&week=current`, t("This week"), `${A}/?type=week_image&player=${q}&week=current`)}
-      ${shot(`/?type=history_image&player=${q}&page=1`, t("Match history, page 1"), `${A}/?type=history_image&player=${q}&page=1`)}
+      ${shot(`/?type=week_image&player=${q}&week=current`, t("This week"), `${A}/?type=week_image&player=${q}&week=current`, ["week", { player: p.name, week: "current" }])}
+      ${shot(`/?type=history_image&player=${q}&page=1`, t("Match history, page 1"), `${A}/?type=history_image&player=${q}&page=1`, ["history", { player: p.name }])}
     </div>`;
 }
 
@@ -1451,7 +1452,7 @@ async function viewWeekly(soft, which = "last") {
       ${table.map(x => `<tr><td><a href="/p/${slug(x.name)}/week/${which}">${img(thumb(photoOf(x.name), 68, 68), x.name)}${esc(x.name)}</a></td><td>${x.games}</td><td><span class="wk-rec"><i style="flex:${x.wins}"></i><i style="flex:${x.games - x.wins}"></i></span>${L(`${x.wins}–${x.games - x.wins}`)}</td><td>${pct(x.avg_rating)}</td>
         <td style="color:${x.rank_points > 0 ? "var(--win)" : x.rank_points < 0 ? "var(--loss)" : "inherit"};font-weight:700">${L(signed(x.rank_points))}</td><td class="hide-s"><span class="minis">${x.top_heroes.map(h => img(thumb(h.hero_image, 52, 52), `${h.hero}`)).join("")}</span></td></tr>`).join("")}
       </tbody></table></div>` : ""}
-    <h2 class="wk-sec">${esc(t("Pictures for Discord"))}</h2>
+    <h2 class="wk-sec">${esc(t("Pictures for Discord"))}</h2><div class="dc-row wk-dc">${dcBtn("weekly", { week: which === "current" ? "current" : "" }, which === "current" ? "Post the week so far to Discord" : "Post the Weekly to Discord")}</div>
     <div class="shots">${shot(r.report_image_url, t("The weekly report"), r.report_image_url)}${shot(r.funny_image_url, t("Hall of Fame & Shame"), r.funny_image_url)}</div>
   </article>`;
   wireTips();
@@ -1782,7 +1783,7 @@ async function viewBoards(soft, key) {
   if (b.together) TG.view = tgStart;
   const body = b.together?.games?.length ? `<div id="tg-box">${togetherView(b.together, tgStart)}</div>` : boardRows(b) || `<div class="note">${esc(t("No numbers for this board yet. They fill in as games are played."))}</div>`;
   const content = `<div id="board-panel"><div class="head" style="margin-bottom:16px"><div><h2 style="margin:0">${esc(title)}</h2><p class="lede" style="margin-top:4px">${esc(sub)}</p></div>
-      <button class="btn" type="button" data-pic="${esc(b.picture)}" data-cap="${esc(title)}" data-full="${esc(b.picture)}">${esc(t("Picture for Discord"))}</button></div>${body}</div>`;
+      <span class="dc-row"><button class="btn" type="button" data-pic="${esc(b.picture)}" data-cap="${esc(title)}" data-full="${esc(b.picture)}">${esc(t("Picture for Discord"))}</button>${dcBtn("board", { board: b.key })}</span></div>${body}</div>`;
   if (soft && $("#board-panel") && $(".board-list")) {
     $(".board-list").outerHTML = list;
     $("#board-panel").outerHTML = content;
@@ -1817,6 +1818,25 @@ async function signOut() { try { await fetch("/auth/logout", { method: "POST" })
   if (msg) setTimeout(() => toast(t(msg)), 300);
 })();
 function toast(text) { const el = document.createElement("div"); el.className = "toast"; el.textContent = text; document.body.appendChild(el); setTimeout(() => el.classList.add("out"), 3200); setTimeout(() => el.remove(), 3800); }
+// ---------- Post to Discord: the bot posts this page's picture in the squad's channel ----------
+// Signed-in squad members only (checked by the worker). One tap, no copying links.
+const DC_ICON = `<svg class="dc-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.3 4.4A19.7 19.7 0 0 0 15.4 3l-.6 1.3a18.3 18.3 0 0 0-5.5 0L8.7 3a19.6 19.6 0 0 0-4.9 1.5C.7 9.1-.2 13.6.3 18a19.8 19.8 0 0 0 6 3l1.3-2a12.8 12.8 0 0 1-2-1l.5-.4a14.1 14.1 0 0 0 12 0l.5.4c-.6.4-1.3.7-2 1l1.3 2a19.7 19.7 0 0 0 6-3c.5-5.1-.8-9.6-3.6-13.6ZM8.1 15.3c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Zm7.8 0c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Z"/></svg>`;
+const dcBtn = (card, params = {}, label = "Post to Discord", cls = "") => `<button type="button" class="btn dc-btn ${cls}" data-share="${esc(JSON.stringify({ card, ...Object.fromEntries(Object.entries(params).filter(([, v]) => v != null && v !== "")) }))}">${DC_ICON}<span>${esc(t(label))}</span></button>`;
+async function dcShare(btn) {
+  if (btn.disabled) return;
+  await authReady;
+  if (!AUTH.user) { toast(t("Sign in with Discord first, then the bot can post it for you.")); setTimeout(() => { location.href = signInHref(); }, 1500); return; }
+  const label = btn.querySelector("span"), old = label.textContent;
+  btn.disabled = true; btn.classList.add("busy"); label.textContent = t("Posting…");
+  try {
+    const r = await fetch("/?type=discord_post", { method: "POST", headers: { "Content-Type": "application/json" }, body: btn.dataset.share });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
+    btn.classList.add("done"); label.textContent = t("Posted"); toast(t("The bot posted it: {x}", { x: j.title || "" }));
+  } catch (e) { label.textContent = old; btn.classList.remove("busy"); btn.disabled = false; toast(e.message); return; }
+  setTimeout(() => { btn.classList.remove("busy", "done"); label.textContent = old; btn.disabled = false; }, 15000);
+}
+document.addEventListener("click", e => { const b = e.target.closest("[data-share]"); if (b) { e.preventDefault(); dcShare(b); } });
 const me = () => store.get(ME_KEY);
 function meChip() {
   const el = $("#me-chip"); if (!el) return;
@@ -2917,7 +2937,7 @@ function wgDraw(d) {
 async function viewWhose() {
   wvClose();
   view.innerHTML = `<div id="wg-page"><a class="back" href="/play">${esc(t("Party games"))}</a><div class="head"><div><h1>${esc(t("Whose game?"))}</h1><p class="lede">${esc(t("A real game from the ledger. Guess which of the five played it. Ten rounds."))}</p></div>
-      <div class="seg wg-mode" role="group"><button type="button" data-wg="normal" aria-pressed="${!WG.hard}">${esc(t("Normal"))}</button><button type="button" data-wg="hard" aria-pressed="${WG.hard}">${esc(t("Hard: no hero"))}</button></div></div>
+      <div class="wg-acts"><div class="seg wg-mode" role="group"><button type="button" data-wg="normal" aria-pressed="${!WG.hard}">${esc(t("Normal"))}</button><button type="button" data-wg="hard" aria-pressed="${WG.hard}">${esc(t("Hard: no hero"))}</button></div>${dcBtn("whose", {}, "Quiz the squad in Discord")}</div></div>
     <div id="wg">${skeleton(2, 220)}</div></div>`;
   const d = await siteData(), pool = await wgPool(d);
   if (!$("#wg")) return;
@@ -2968,7 +2988,7 @@ async function homePulse(box, d) {
   for (const b of mc?.badges || []) for (const [nm, x] of Object.entries(b.players || {})) if (!x.times && x.goal && (x.ratio ?? x.pct / 100) > 0) reach.push({ b, nm, x, r: x.ratio ?? x.pct / 100 });
   const seen = new Set(), near = reach.sort((a, b) => b.r - a.r).filter(e => !seen.has(e.b.id) && seen.add(e.b.id)).slice(0, 4);
   const face = p => img(thumb(p.photo, 80, 80), p.name);
-  box.innerHTML = `<div class="head pl-head"><h2>${esc(t("Squad pulse"))}</h2><span class="muted">${esc(t("Streaks, milestones and medals one good game away"))}</span></div>
+  box.innerHTML = `<div class="head pl-head"><h2>${esc(t("Squad pulse"))}</h2><span class="muted">${esc(t("Streaks, milestones and medals one good game away"))}</span><span class="dc-row pl-dc"><button class="btn" type="button" data-pic="/?type=pulse_image" data-cap="${esc(t("Squad pulse for Discord"))}">${esc(t("Discord picture"))}</button>${dcBtn("pulse")}</span></div>
     ${hits.length ? `<div class="pl-hits">${hits.map(x => `<a class="pl-hit" href="${matchHref(x.r.id, x.p.name)}">${img(thumb(x.hero[2] || x.hero[1], 160), x.hero[0] || "")}
       <span><small>${esc(t("Milestone"))} · ${esc(ago(x.r.start))}</small><b>${esc(t("{name} hit {n} {unit}", { name: x.p.name, n: msFmt(x.key, x.at), unit: t(x.unit) }))}</b><i>${esc(t("in a {res} as {hero}", { res: t(x.r.won ? "win" : "loss"), hero: x.hero[0] || "" }))}</i></span></a>`).join("")}</div>` : ""}
     <div class="pl-grid">
@@ -3049,9 +3069,10 @@ async function viewVs(soft, a, b) {
   }
   const pickRow = (cur, other, side) => `<div class="vs-pick s${side}" role="group" aria-label="${esc(t(side ? "Right corner" : "Left corner"))}">${d.players.map(p => `<a href="/vs/${slug(side ? other.name : p.name)}/${slug(side ? p.name : other.name)}" class="${p === cur ? "on" : ""} ${p === other ? "off" : ""}" ${p === other ? 'aria-disabled="true" tabindex="-1"' : ""} title="${esc(p.name)}">${img(thumb(p.photo, 64, 64), p.name)}</a>`).join("")}</div>`;
   const top = `<div class="vs-stage" style="--ca:${VS_COLOR[0]};--cb:${VS_COLOR[1]}">${vsFace(A, 0)}<div class="vs-badge"><span class="vs-word">VS</span><span class="vs-tape" id="vs-score"></span><a class="vs-swap" href="/vs/${slug(B.name)}/${slug(A.name)}" title="${esc(t("Swap corners"))}" aria-label="${esc(t("Swap corners"))}">⇄</a></div>${vsFace(B, 1)}</div>
-    <div class="vs-picks">${pickRow(A, B, 0)}${pickRow(B, A, 1)}</div>`;
+    <div class="vs-picks">${pickRow(A, B, 0)}${pickRow(B, A, 1)}</div>
+    <div class="dc-row vs-dc"><button class="btn" type="button" data-pic="/?type=vs_image&a=${slug(A.name)}&b=${slug(B.name)}" data-cap="${esc(t("{a} vs {b} for Discord", { a: A.name, b: B.name }))}">${esc(t("Discord picture"))}</button>${dcBtn("vs", { a: A.name, b: B.name })}</div>`;
   if (!soft || !$("#vs-body")) view.innerHTML = `<div class="head vs-head"><div><h1>${esc(t("Head to head"))}</h1><p class="lede">${esc(t("Pick any two of the five. Every game on record, side by side."))}</p></div></div>${top}<div id="vs-body">${skeleton(5, 64)}</div>`;
-  else { $(".vs-stage").outerHTML = top.split('<div class="vs-picks">')[0]; $(".vs-picks").outerHTML = `<div class="vs-picks">${pickRow(A, B, 0)}${pickRow(B, A, 1)}</div>`; $("#vs-body").style.opacity = ".55"; }
+  else { const parts = top.split('<div class="vs-picks">'); $(".vs-stage").outerHTML = parts[0]; $(".vs-picks").outerHTML = '<div class="vs-picks">' + parts[1].split('<div class="dc-row vs-dc">')[0]; $(".vs-dc").outerHTML = '<div class="dc-row vs-dc">' + parts[1].split('<div class="dc-row vs-dc">')[1]; $("#vs-body").style.opacity = ".55"; }
   const [ha, hb] = await Promise.all([hxAll(A.name), hxAll(B.name)]);
   const body = $("#vs-body"); if (!body) return;
   const sa = vsSummary(ha.rows), sb = vsSummary(hb.rows), J = vsJoin(ha, hb), tape = vsTape(A, B, sa, sb);
