@@ -3236,3 +3236,4 @@ a.wk-aw2{text-decoration:none;color:inherit}
   .alm-mrow{grid-template-columns:1fr}
   .alm-legend .alm-busy{margin-inline-start:0;width:100%}
 }
+.alm-bar i.w{background:var(--win)}.alm-bar i.l{background:var(--loss)}.alm-bar i.e{background:var(--brass)}

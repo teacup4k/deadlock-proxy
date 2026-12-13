@@ -3054,6 +3054,7 @@ async function homePulse(box, d) {
 const almSeason = () => { const d = new Date(Date.now() + 10800000), m = d.getUTCMonth(); return m === 11 ? d.getUTCFullYear() : m === 0 ? d.getUTCFullYear() - 1 : 0; };
 const ALM_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const almPct = v => `${Math.round((v || 0) * 100)}%`;
+const almK = v => v >= 1000 ? `${(v / 1000).toFixed(1)}k` : n(v);
 const almDay = s => new Date((s + 10800) * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const almIsoDay = iso => new Date(iso + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 const almHour = h => `${h % 12 || 12} ${h < 12 ? "am" : "pm"}`;
@@ -3079,7 +3080,8 @@ function almMonths(cols, { stacked = false, P = [] } = {}) {
   const best = cols.reduce((b, c, i) => c.total > (cols[b]?.total ?? -1) ? i : b, 0);
   return `<div class="alm-months ${stacked ? "stacked" : ""}">${cols.map((c, i) => {
     const h = c.total ? Math.max(4, 100 * c.total / max) : 0;
-    const segs = stacked ? P.map(p => c.by[p.name] ? `<i style="flex:${c.by[p.name]};background:${esc(p.color)}"></i>` : "").join("") : `<i style="flex:1;background:${c.total ? `color-mix(in oklch,var(--win) ${Math.round(Math.max(0, Math.min(1, (c.wr - .4) * 5)) * 100)}%,var(--loss))` : "transparent"}"></i>`;
+    const tone = c.wr >= .52 ? "w" : c.wr <= .48 ? "l" : "e";
+    const segs = stacked ? P.map(p => c.by[p.name] ? `<i style="flex:${c.by[p.name]};background:${esc(p.color)}"></i>` : "").join("") : c.total ? `<i class="${tone}" style="flex:1"></i>` : "";
     const tipTxt = stacked ? `<b>${esc(ALM_MON[i])}</b> · ${c.total} ${esc(t("games"))}<br>${P.filter(p => c.by[p.name]).map(p => `${esc(p.name)} ${c.by[p.name]}`).join(" · ")}` : `<b>${esc(ALM_MON[i])}</b> · ${c.total} ${esc(t("games"))}${c.total ? ` · ${almPct(c.wr)} ${esc(t("wins"))} · ${c.hours} h` : ""}`;
     return `<div class="alm-mcol ${i === best && c.total ? "best" : ""}" ${tip(tipTxt)}><span class="alm-mwrap"><em>${c.total || ""}</em><span class="alm-bar" style="height:${(h * .86).toFixed(1)}%">${segs}</span></span><small>${esc(ALM_MON[i])}</small></div>`;
   }).join("")}</div>`;
@@ -3137,8 +3139,10 @@ function almPlayer(A, p, d) {
   const months = p.months.map(([g, w, h]) => ({ total: g, wr: g ? w / g : 0, hours: h }));
   const maxClock = Math.max(1, ...p.clock), maxWeek = Math.max(1, ...p.week);
   const top3 = p.heroes.slice(0, 3), pool = p.heroes.slice(3);
-  const gameCard = (g, label, kind) => g ? `<a class="alm-game ${kind}" href="${matchHref(g.id, p.name)}"><span class="alm-gart">${img(thumb(g.won ? g.gloat : g.crit, 320), g.hero)}</span>
-    <span class="alm-gtxt"><small>${esc(t(label))}</small><b>${g.rating != null ? `${g.rating.toFixed(1)}%` : `${g.k}/${g.d}/${g.a}`}</b><span>${esc(g.hero)} · ${L(`${g.k}/${g.d}/${g.a}`)} · ${esc(t(g.won ? "Win" : "Loss"))}</span><i>${esc(almDay(g.start))}</i></span></a>` : "";
+  // the big number is what the card is about: the rating, the kills or the assists
+  const gameCard = (g, label, kind, big) => g ? `<a class="alm-game ${kind}" href="${matchHref(g.id, p.name)}"><span class="alm-gart">${img(thumb(g.won ? g.gloat : g.crit, 320), g.hero)}</span>
+    <span class="alm-gtxt"><small>${esc(t(label))}</small><b>${big(g)}</b><span>${esc(g.hero)} · ${L(`${g.k}/${g.d}/${g.a}`)} · ${esc(t(g.won ? "Win" : "Loss"))}${kind !== "best" && kind !== "worst" && g.rating != null ? ` · ${g.rating.toFixed(1)}%` : ""}</span><i>${esc(almDay(g.start))}</i></span></a>` : "";
+  const rate = g => g.rating != null ? `${g.rating.toFixed(1)}%` : `${g.k}/${g.d}/${g.a}`;
   const ws = p.win_streak, ls = p.loss_streak, bd = p.busiest_day, bm = p.best_month;
   const headline = p.games ? t("{name} played {g} games, won {w} and spent {h} hours in the Cursed Apple.", { name: p.name, g: n(p.games), w: almPct(p.wr), h: n(Math.round(p.hours)) }) : t("No games yet this year.");
   view.innerHTML = `<article class="alm alm-p" style="--c:${esc(p.color)}">
@@ -3146,7 +3150,7 @@ function almPlayer(A, p, d) {
     <section class="alm-hero">
       <div class="alm-frame"><span class="alm-bust big">${img(thumb(p.photo, 520), p.name)}</span><span class="alm-plaque"><b>${esc(p.name)}</b><small>${esc(p.peak ? t("Season peak {r}", { r: p.peak }) : t("{n} heroes played", { n: p.heroes_played }))}</small></span></div>
       <div class="alm-herot">
-        ${almTiles([["Games", n(p.games), esc(t("{h} hours", { h: n(Math.round(p.hours)) }))], ["Win rate", almPct(p.wr), L(`<span class="w">${p.wins}</span>–<span class="l">${p.losses}</span>`)], ["K / D / A", L(`${k(p.k)}<span class="muted"> / </span>${k(p.d)}<span class="muted"> / </span>${k(p.a)}`), esc(t("KDA {x}", { x: p.kda.toFixed(2) }))],
+        ${almTiles([["Games", n(p.games), esc(t("{h} hours", { h: n(Math.round(p.hours)) }))], ["Win rate", almPct(p.wr), L(`<span class="w">${p.wins}</span>–<span class="l">${p.losses}</span>`)], ["K / D / A", L(`${almK(p.k)}<span class="muted"> / </span>${almK(p.d)}<span class="muted"> / </span>${almK(p.a)}`), esc(t("KDA {x}", { x: p.kda.toFixed(2) }))],
           ["Avg rating", p.rating != null ? `${p.rating.toFixed(1)}%` : "—", ""], ["MVPs", n(p.mvps), esc(t("{n} key player", { n: p.keys }))], ["Medals", n(p.medals.length), esc(t("unlocked"))]])}
         <div class="alm-facts">
           ${ws.n ? `<div><small>${esc(t("Longest win streak"))}</small><b class="up">${ws.n}W</b><span>${esc(almDay(ws.from))} – ${esc(almDay(ws.to))}</span></div>` : ""}
@@ -3154,7 +3158,7 @@ function almPlayer(A, p, d) {
           ${bd ? `<div><small>${esc(t("Busiest day"))}</small><b>${bd.games}</b><span>${esc(t("games on {d} ({w}–{l})", { d: almIsoDay(bd.day), w: bd.wins, l: bd.games - bd.wins }))}</span></div>` : ""}
           ${bm ? `<div><small>${esc(t("Best month"))}</small><b>${esc(ALM_MON[bm.m])}</b><span>${esc(t("{p} wins in {n} games", { p: almPct(bm.w / bm.g), n: bm.g }))}</span></div>` : ""}
           ${p.ranked.games ? `<div><small>${esc(t("Ranked"))}</small><b class="${p.ranked.points >= 0 ? "up" : "down"}">${L(`${p.ranked.points > 0 ? "+" : ""}${n(p.ranked.points)}`)}</b><span>${esc(t("points · {w}–{l} in ranked", { w: p.ranked.wins, l: p.ranked.games - p.ranked.wins }))}</span></div>` : ""}
-          ${p.brawls || p.customs ? `<div><small>${esc(t("On the side"))}</small><b>${p.brawls}</b><span>${esc(t("Street Brawls · {c} custom games", { c: p.customs }))}</span></div>` : ""}
+          ${p.brawls || p.customs ? `<div><small>${esc(t("On the side"))}</small><b>${p.brawls}</b><span>${esc(t(p.customs === 1 ? "Street Brawls · {c} custom game" : "Street Brawls · {c} custom games", { c: p.customs }))}</span></div>` : ""}
         </div>
       </div>
     </section>
@@ -3162,7 +3166,7 @@ function almPlayer(A, p, d) {
       <span class="alm-htxt"><b>${esc(h.hero)}</b><span>${h.games} ${esc(t("games"))} · ${almPct(h.wr)} ${esc(t("wins"))}</span><span>${h.rating != null ? `${h.rating.toFixed(1)}% ${esc(t("avg rating"))} · ` : ""}KDA ${h.kda.toFixed(2)}</span><span class="alm-wrbar"><i style="width:${(h.wr * 100).toFixed(1)}%"></i></span></span></div>`).join("")}</div>
       ${pool.length ? `<div class="alm-pool">${pool.map(h => `<span ${tip(`<b>${esc(h.hero)}</b> · ${h.games} ${esc(t("games"))} · ${almPct(h.wr)} ${esc(t("wins"))}`)}>${img(thumb(h.card, 96, 96), h.hero)}<em>${h.games}</em></span>`).join("")}${p.heroes_played > p.heroes.length ? `<span class="alm-more">+${p.heroes_played - p.heroes.length}</span>` : ""}</div>` : ""}` : ""}
     <h2 class="wk-sec">${esc(t("The year, month by month"))}</h2>
-    <section class="alm-card alm-chart">${almMonths(months)}<div class="alm-legend"><span><i style="background:var(--win)"></i>${esc(t("winning month"))}</span><span><i style="background:var(--loss)"></i>${esc(t("losing month"))}</span></div></section>
+    <section class="alm-card alm-chart">${almMonths(months)}<div class="alm-legend"><span><i style="background:var(--win)"></i>${esc(t("winning month"))}</span><span><i style="background:var(--brass)"></i>${esc(t("about even"))}</span><span><i style="background:var(--loss)"></i>${esc(t("losing month"))}</span></div></section>
     <div class="alm-two">
       <section class="alm-card"><h3>${esc(t("When they play"))}</h3>
         <div class="alm-clock">${p.clock.map((c, h) => `<span class="${h === p.fav_hour ? "fav" : h < 5 ? "night" : ""}" ${tip(`<b>${esc(almHour(h))}</b> · ${c} ${esc(t("games"))}`)}><i style="height:${(100 * c / maxClock).toFixed(1)}%"></i></span>`).join("")}</div>
@@ -3173,7 +3177,7 @@ function almPlayer(A, p, d) {
         ${p.best_mate ? `<p class="alm-note">${esc(t("Best teammate: {name}, {p} in {n} games.", { name: p.best_mate.name, p: almPct(p.best_mate.wr), n: p.best_mate.games }))}</p>` : ""}</section>
     </div>
     <h2 class="wk-sec">${esc(t("The games of the year"))}</h2>
-    <div class="alm-games">${gameCard(p.best_game, "Best game", "best")}${gameCard(p.most_kills, "Most kills", "kills")}${gameCard(p.most_assists, "Most assists", "assists")}${gameCard(p.worst_game, "The one we don't talk about", "worst")}</div>
+    <div class="alm-games">${gameCard(p.best_game, "Best game", "best", rate)}${gameCard(p.most_kills, "Most kills", "kills", g => esc(t("{n} kills", { n: g.k })))}${gameCard(p.most_assists, "Most assists", "assists", g => esc(t("{n} assists", { n: g.a })))}${gameCard(p.worst_game, "The one we don't talk about", "worst", rate)}</div>
     ${p.medals.length ? `<h2 class="wk-sec">${esc(t("Medals unlocked this year"))}</h2><div class="alm-medals">${["legendary", "rare", "uncommon", "common"].map(tier => { const xs = p.medals.filter(m => m.tier === tier); return xs.length ? `<div class="alm-mrow" style="--tc:${TIER_COLOR[tier]}"><b>${esc(t(TIER_NAME[tier]))}</b><span>${xs.map(m => `<a href="/medals/${tier}" class="alm-medal">${esc(medalName(m.id, m.name))}</a>`).join("")}</span></div>` : ""; }).join("")}</div>` : ""}
     <h2 class="wk-sec">${esc(t("Pictures for Discord"))}</h2>
     <div class="dc-row wk-dc">${dcBtn("almanac", { player: p.name }, "Post {name}'s year".replace("{name}", p.name))}<a class="btn" href="/p/${slug(p.name)}">${esc(t("Open their file"))}</a></div>
