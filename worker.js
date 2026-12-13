@@ -4113,7 +4113,7 @@ async function buildBentoMatchSvg(result, viewer, env, ctx, maxFetchBudget = 28,
   svg += column(theirs, PAD + COL_W + GAP, enemyTeam, isViewer ? `ENEMY · ${teamLabel(enemyTeam).toUpperCase()}` : teamLabel(enemyTeam).toUpperCase());
 
   const H = SY + 48 + 6 * RH + 5 * RG + 30;
-  svg += T(W / 2, H - 12, "MVP / KEY PLAYER = Valve's pick  ·  GRADE & RATING (0-100) = performance vs this lobby  ·  rows in lane order: yellow, blue, green  ·  dots = item tier", { anchor: "middle", fill: "#EFE6D3", size: 11, weight: "normal" });
+  svg += T(W / 2, H - 12, "MVP / KEY PLAYER = the game's own pick  ·  GRADE & RATING (0-100) = performance vs this lobby  ·  rows in lane order: yellow, blue, green  ·  dots = item tier", { anchor: "middle", fill: "#EFE6D3", size: 11, weight: "normal" });
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W * 2}" height="${H * 2}" shape-rendering="geometricPrecision" text-rendering="geometricPrecision" image-rendering="optimizeQuality">
   <defs>${defs}
@@ -4835,7 +4835,7 @@ function buildLedgerSvg(o) {
   const H = WIDE ? wideH : SY + 74 + 6 * RH + 100;
   if (!WIDE) svg += `<line x1="${M}" y1="${H - 76}" x2="${WW - M}" y2="${H - 76}" stroke="${K.brass}" stroke-width="1"/>`
     + T(WW / 2, H - 38, "Spikes (crosshair weapon, plus vitality, wisp spirit): souls spent per item type; the badge fills along that hero's breakpoints and catches fire past 4.8k.", { anchor: "middle", font: SERIF, italic: true, weight: "normal", size: 12, fill: K.muted })
-    + T(WW / 2, H - 56, WIDE ? "MVP and key players are Valve's picks. Grade compares each player to this lobby. Rows follow lane order: yellow, blue, green. Gold bar = souls, red bar = hero damage. Dots show item tier." : "MVP and key players are Valve's picks. Grade compares each player to this lobby. Rows follow lane order: yellow, blue, green. Dots show item tier.", { anchor: "middle", font: SERIF, italic: true, weight: "normal", size: 12, fill: K.muted });
+    + T(WW / 2, H - 56, WIDE ? "MVP and key players are the game's own picks. Grade compares each player to this lobby. Rows follow lane order: yellow, blue, green. Gold bar = souls, red bar = hero damage. Dots show item tier." : "MVP and key players are the game's own picks. Grade compares each player to this lobby. Rows follow lane order: yellow, blue, green. Dots show item tier.", { anchor: "middle", font: SERIF, italic: true, weight: "normal", size: 12, fill: K.muted });
 
   // binding: leather, paper, brass rules, deco corner fans
   const fan = (cx, cy, rot) => {
@@ -5681,8 +5681,8 @@ async function buildMatchScoreboard(matchId, env, ctx, skipAccolades = false) {
   // the two don't always agree, so both get their own ready-to-use fields.
   const officialMvpEntry = scored.find(p => p.is_official_mvp) || null;
   const officialMvpText = officialMvpEntry
-  ? `🏆 ${officialMvpEntry.hero_emoji} ${officialMvpEntry.label} was Valve's official match MVP`
-  : "No official Valve MVP rank was found on this match's payload.";
+  ? `🏆 ${officialMvpEntry.hero_emoji} ${officialMvpEntry.label} was the match MVP`
+  : "No MVP was found on this match's payload.";
 
   // NEW: squad-only nemesis summary, same "only your squad's members"
   // pattern as squad_scoreboard_text above - who killed each squad member
@@ -6461,7 +6461,11 @@ async function updateBadgeIndex(env, ctx, wantMatchId = 0) {
 const GAP_FILL_KEY = "gap_fill:v1";
 const GAP_FILL_DAYS = 60;
 const GAP_FILL_PER_RUN = 2;   // single-match downloads per cron run, newest first
-const GAP_FILL_MAX_TRIES = 4; // API errors before a game is given up on
+const GAP_FILL_MAX_TRIES = 8; // tries before a game is given up on (spread out: see gapRetryAt)
+// A game that fails is tried again later, each wait twice as long: 20 min, 40 min, 80 min ... about 42 h.
+// Fresh games often fail for the first hour (deadlock-api hasn't parsed them yet), so a few quick
+// failures must never write a game off - that is how a whole game went missing from the ledger.
+const gapRetryAt = tries => Math.floor(Date.now() / 1000) + 600 * 2 ** Math.min(tries, 8);
 
 function gapCandidates(histories, rmap, idx, weekLog, state) {
   const cutoff = Date.now() / 1000 - GAP_FILL_DAYS * 86400;
@@ -6476,7 +6480,9 @@ function gapCandidates(histories, rmap, idx, weekLog, state) {
       if (m.match_mode != null && ![1, 4, 8].includes(m.match_mode)) continue; // private lobby, bots, etc. never count
       if (num(m.match_duration_s) && num(m.match_duration_s) < 480) continue;  // under 8 minutes never counts
       if (mine[mid] != null || weekLog?.games?.[mid]) continue;      // already counted
-      if (state.dead[mid] === -1 || num(state.dead[mid]) >= GAP_FILL_MAX_TRIES) continue;
+      const dead = state.dead[mid];                                  // -1: can't be rated (final only for games over 2 days old)
+      if (dead === -1 ? Date.now() / 1000 - st > 2 * 86400 : num(dead) >= GAP_FILL_MAX_TRIES) continue;
+      if (num(state.next?.[mid]) > Date.now() / 1000) continue;     // failed recently: wait for its next try
       const c = out.get(mid) || { match_id: mid, start: st, players: [] };
       c.players.push(id);
       out.set(mid, c);
@@ -6491,6 +6497,7 @@ async function fillSkippedGames(env, ctx) {
   let state = null;
   try { state = JSON.parse((await kv.get(GAP_FILL_KEY)) || "null"); } catch (e) {}
   if (!state || state.v !== 1) state = { v: 1, dead: {}, added: [], runs: 0 };
+  state.next ||= {};
   let idx = await updateBadgeIndex(env, ctx, -1);
   const [rmap, weekLog, histories] = await Promise.all([
     getRatingMap(env, idx),
@@ -6507,18 +6514,23 @@ async function fillSkippedGames(env, ctx) {
   for (const c of todo.slice(0, GAP_FILL_PER_RUN)) {
     report.checked.push(c.match_id);
     const res = await getEndpointData(`matchdetails:${c.match_id}`, `${API_BASE}/matches/${c.match_id}/metadata`, CONFIG.TTL.HISTORY, env, ctx, false);
-    if (res.error || !res.data) {
-      state.dead[c.match_id] = num(state.dead[c.match_id]) + 1; stateChanged = true;
-      report.failed.push({ match_id: c.match_id, error: String(res.error || "no data") });
-      continue;
-    }
+    const tryAgain = error => {
+      const n = Math.max(0, num(state.dead[c.match_id])) + 1;
+      state.dead[c.match_id] = n; state.next[c.match_id] = gapRetryAt(n); stateChanged = true;
+      report.failed.push({ match_id: c.match_id, error, tries: n });
+    };
+    if (res.error || !res.data) { tryAgain(String(res.error || "no data")); continue; }
     const raw = unwrapPayload(res.data);
     const mi = pickField(raw, ["match_info"]) || raw;
     let rows = [];
     try { rows = labRowsForMatch(rawMatchToBulk(mi), itemMap || {}); } catch (e) { rows = []; }
     // only rows not counted yet (a game can be missing for one player and not another)
     rows = rows.filter(r => rmap?.m?.[r.id]?.[c.match_id] == null);
-    if (!rows.length) { state.dead[c.match_id] = -1; stateChanged = true; report.failed.push({ match_id: c.match_id, error: "can't be rated (missing player stats)" }); continue; }
+    if (!rows.length) {
+      // a game under two days old may just not be fully parsed yet: try again later instead of giving up
+      if (Date.now() / 1000 - c.start < 2 * 86400) { tryAgain("player stats not in yet"); continue; }
+      state.dead[c.match_id] = -1; stateChanged = true; report.failed.push({ match_id: c.match_id, error: "can't be rated (missing player stats)" }); continue;
+    }
     const s = unixTime(mi.start_time) || c.start;
     found.push({ id: c.match_id, s, d: num(mi.duration_s), mm: mi.match_mode ?? null, r: rows.map(r => [r.id, r.row]) });
   }
@@ -6537,6 +6549,7 @@ async function fillSkippedGames(env, ctx) {
       idx.recent = [...(idx.recent || []).filter(x => x.match_id !== g.id), entry].sort((a, b) => a.match_id - b.match_id).slice(-25);
       report.added.push({ match_id: g.id, players: g.r.map(([id]) => SQUAD_MAP[id] || id) });
       state.added = [...state.added, g.id].slice(-200);
+      delete state.dead[g.id]; delete state.next[g.id];
     }
     idx.gap_filled = num(idx.gap_filled) + found.length; // the weekly report memo watches this
     await kv.put(BADGE_INDEX_KEY, JSON.stringify(idx));
@@ -6724,6 +6737,7 @@ async function handleGapFillStatus(env, ctx, headers) {
     next_up: todo.slice(0, 10).map(c => ({ match_id: c.match_id, start: c.start, players: c.players.map(id => SQUAD_MAP[id] || id) })),
     added_so_far: state.added.length, added: state.added.slice(-30),
     gave_up: Object.entries(state.dead).filter(([, v]) => v === -1 || v >= GAP_FILL_MAX_TRIES).map(([k]) => k),
+    retrying: Object.entries(state.dead).filter(([, v]) => v > 0 && v < GAP_FILL_MAX_TRIES).map(([k, v]) => ({ match_id: k, tries: v, next_try: state.next?.[k] || null })),
     runs: state.runs, last_run: state.last_run || null,
     note: `Checks the last ${GAP_FILL_DAYS} days. Every cron run (10 min) adds up to ${GAP_FILL_PER_RUN} missing games, newest first.`
   }), { headers: { ...headers, "Cache-Control": "no-store" } });
@@ -7404,7 +7418,9 @@ function posterKit() {
       + fan(29, 29, 0) + fan(PW - 29, 29, 90) + fan(PW - 29, PH - 29, 180) + fan(29, PH - 29, 270);
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${PW} ${PH}" width="${PW}" height="${PH}" shape-rendering="geometricPrecision" text-rendering="geometricPrecision" image-rendering="optimizeQuality"><defs>${defs}</defs>${frame}${body}</svg>`;
   };
-  return { K, SERIF, SANS, MONO, T, cut, clipRect, pic, photo, sunburst, avatar, seal, rays, bar, badgeTag, header, finish, uid, addDefs: d => { defs += d; } };
+  // the whole bust, bottom-aligned and never cropped, over whatever backdrop is behind it
+  const bust = (uri, x, y, w, h, r = 6) => { if (!uri) return ""; const id = clipRect(x, y, w, h, r); return placeImage(uri, x, y, w, h, "xMidYMax meet", id); };
+  return { K, SERIF, SANS, MONO, T, cut, clipRect, pic, photo, bust, sunburst, avatar, seal, rays, bar, badgeTag, header, finish, uid, addDefs: d => { defs += d; } };
 }
 
 const fmtNum = v => v == null ? "—" : Math.abs(v) >= 100000 ? `${(v / 1000).toFixed(0)}k` : Math.abs(v) >= 10000 ? `${(v / 1000).toFixed(1)}k` : Math.round(v).toLocaleString("en-US");
@@ -7628,7 +7644,7 @@ function posterAwardWall(kit, imgs, cells, box = null) {
 const POSTER_BOARDS = {
   squad: "The squad",
   rank: "Rank standings", peak: "Season peak", movement: "Rank movement",
-  stats: "Kill record", commends: "Valve MVP awards", kill_record: "Most kills · one game",
+  stats: "Kill record", commends: "MVP awards", kill_record: "Most kills · one game",
   assist_record: "Most assists · one game", weekly_stats: "Last 7 days", weekly_recap: "Weekly recap",
   squad_carry: "Squad carry", badges: "Badge reputation", best_game: "Best game ever",
   lineup: "Best lineups", synergy: "Best hero pairs", weekly_moments: "Weekly moments",
@@ -7689,8 +7705,9 @@ async function buildPosterSvg(board, env, ctx, opts = {}) {
   if (board === "rank") {
     for (const r of rankLb) want[`r:${r.account_id}`] = { url: r.rank_image, w: 128 };
     sub = "Current rank · this season";
+    const mv = await rankWeekDeltas(env, ctx);
     rows = rankLb.map(r => ({ account_id: r.account_id, name: r.nickname, label: "Current rank", value: r.rank_name || "Unranked", valueFont: SERIF_FONT, valueSize: 52,
-      badge: `r:${r.account_id}`, chips: [["Rank points", fmtNum(r.rank_points)], ["Win streak", r.win_streak ?? 0], ["To next", r.points_to_next_subrank != null ? fmtNum(r.points_to_next_subrank) : "—"], ["Peak", cutStr(r.season_peak?.rank_name || "—", 13)]],
+      badge: `r:${r.account_id}`, chips: rankChips(r, mv).map(([k, v]) => [k, k === "Peak" ? cutStr(v, 13) : v]),
       foot: r.calibration_status && r.calibration_status !== "ranked" ? r.calibration_status : null }));
   } else if (board === "peak") {
     const d = (await getCachedLeaderboard("peak", env, ctx)) || [];
@@ -7702,14 +7719,14 @@ async function buildPosterSvg(board, env, ctx, opts = {}) {
     const d = (await getCachedLeaderboard("movement", env, ctx)) || [];
     const max = Math.max(...d.map(r => Math.abs(r.points_delta || 0)), 1);
     sub = "Rank points gained or lost · last 7 days";
-    rows = d.map(r => ({ account_id: r.account_id, name: r.nickname, label: "Rank points", value: r.points_delta == null ? "—" : `${r.points_delta > 0 ? "+" : ""}${fmtNum(r.points_delta)}`,
+    rows = d.map(r => ({ account_id: r.account_id, name: r.nickname, label: r.ranked_games == null ? "Rank points" : r.ranked_games ? `${r.ranked_games} ranked · ${r.ranked_wins ?? 0}–${r.ranked_games - (r.ranked_wins ?? 0)}` : "No ranked games", value: r.points_delta == null ? "—" : `${r.points_delta > 0 ? "+" : ""}${fmtNum(r.points_delta)}`,
       valueColor: r.points_delta > 0 ? K.win : r.points_delta < 0 ? K.loss : null, pct: Math.abs(r.points_delta || 0) / max,
       chips: [[r.placed_this_week ? "Placed at" : "From", cutStr(r.baseline_rank_name || "—", 13)], ["Now", cutStr(r.current_rank_name || "—", 13)]] }));
   } else if (board === "stats" || board === "commends") {
     const d = (await getCachedLeaderboard(board, env, ctx)) || [];
     const val = r => board === "stats" ? r.metrics?.records?.most_kills ?? 0 : r.metrics?.mvp_count ?? 0;
     const max = Math.max(...d.map(val), 1);
-    sub = board === "stats" ? "Lifetime numbers · ranked by most kills in one game" : "Valve's end-of-game MVP awards · all time";
+    sub = board === "stats" ? "Lifetime numbers · ranked by most kills in one game" : "End-of-game MVP awards · all time";
     rows = d.map(r => { const m = r.metrics || {}; return { account_id: r.account_id, name: r.nickname, label: board === "stats" ? "Most kills, one game" : "MVP awards", value: fmtNum(val(r)), pct: val(r) / max,
       chips: board === "stats" ? [["Win rate", wr(m)], ["KDA", m.deaths ? ((m.kills + m.assists) / m.deaths).toFixed(2) : "—"], ["Games", fmtNum(m.matches_played)], ["Kills", fmtNum(m.kills)]]
         : [["Top 3", fmtNum(m.top3_count)], ["Games", fmtNum(m.matches_played)], ["MVP rate", m.matches_played ? `${Math.round(100 * (m.mvp_count || 0) / m.matches_played)}%` : "—"], ["Win rate", wr(m)]],
@@ -8209,7 +8226,7 @@ async function computeWeeklyReport(env, ctx, which = "last") {
   const pairList = Object.values(pairs).filter(x => x.games >= 3).sort((a, b) => b.wins / b.games - a.wins / a.games || b.games - a.games);
   if (pairList[0]) { const d = pairList[0]; serious.push(A("duo", "🤝", "Dream Team", d.ids, `${d.wins}–${d.games - d.wins}`, `together · ${Math.round(100 * d.wins / d.games)}% wins`, `**${wkNames(d.ids)}** · **${d.wins}–${d.games - d.wins}** together (${Math.round(100 * d.wins / d.games)}%)`)); }
   const mvp = top(active, p => p.mvp, 0);
-  if (mvp) serious.push(A("mvp", "🏅", "Valve's Favourite", [mvp.id], `${mvp.mvp} MVP`, `official MVPs · ${mvp.games} games`, `**${wkName(mvp.id)}** · **${mvp.mvp}** official MVPs`));
+  if (mvp) serious.push(A("mvp", "🏅", "Most MVPs", [mvp.id], `${mvp.mvp} MVP`, `MVPs · ${mvp.games} games`, `**${wkName(mvp.id)}** · **${mvp.mvp}** MVPs`));
   const hunter = top(active, p => p.badges.length, 0);
   if (hunter) serious.push(A("badges", "🎖️", "Badge Hunter", [hunter.id], `${hunter.badges.length}`, "new badges unlocked", `**${wkName(hunter.id)}** · **${hunter.badges.length}** new badges (${hunter.badges.slice().sort((a, b) => b.order - a.order).slice(0, 3).map(b => `${b.emoji} ${b.name}`).join(", ")})`));
   const medic = top(active, p => p.heal, 0);
@@ -8504,7 +8521,8 @@ async function buildHistoryPage(accountId, page, env, ctx, origin = PUBLIC_ORIGI
 
 // ---- Player page data for the website ----
 // Every game a player has on record, compact, so the page can sort and filter all of them.
-// games: [match_id, start, hero_id, won, k, d, a, souls, duration_s, mode (1 ranked, 0 normal, 2 other, 3 street brawl), rating|null, rank_change|null, mvp (1 MVP, 2 key player)]
+// games: [match_id, start, hero_id, won, k, d, a, souls, duration_s, mode (1 ranked, 0 normal, 2 other, 3 street brawl), rating|null, rank_change|null, mvp (1 MVP, 2 key player),
+//         rank badge shown in that ranked game (rank*10+subrank, e.g. 71 = Emissary 1)|null]
 async function buildHistoryAll(accountId, env, ctx) {
   const [idx, histRes] = await Promise.all([updateBadgeIndex(env, ctx, -1), freshHistory(accountId, env, ctx).catch(() => ({}))]);
   const rmap = await getRatingMap(env, idx);
@@ -8516,7 +8534,8 @@ async function buildHistoryAll(accountId, env, ctx) {
     const mode = brawl ? 3 : m.from_badge_scan ? 0 : isRankedMatch(m) ? 1 : (m.match_mode === 1 || m.match_mode == null) ? 0 : 2;
     return [String(m.match_id), m.start_time ? unixTime(m.start_time) : 0, hid, matchWon(m) ? 1 : 0, num(m.player_kills), num(m.player_deaths), num(m.player_assists),
       m.net_worth != null ? num(m.net_worth) : null, num(m.match_duration_s), mode, rt ? Math.round(rt.rating * 10) / 10 : null,
-      Number.isFinite(m.ranked_delta) ? m.ranked_delta : null, rt?.mvp ? 1 : rt?.key ? 2 : 0];
+      Number.isFinite(m.ranked_delta) ? m.ranked_delta : null, rt?.mvp ? 1 : rt?.key ? 2 : 0,
+      mode === 1 && num(m.ranked_display_badge) > 0 ? num(m.ranked_display_badge) : null];
   });
   return { player: SQUAD_MAP[accountId], account_id: accountId, heroes, games };
 }
@@ -9130,6 +9149,18 @@ async function handleBestGameRequest(url, env, headers) {
 // ============================================================
 // PRE-COMPILED LEADERBOARD BUILDERS
 // ============================================================
+// The chips under each rank on the Rank standings board (site and poster). There used to be a "To next"
+// chip worked out from a 1000-points-a-division rule; Valve's ranks don't follow it any more, so it said
+// 1,000 for everyone. These are all real: the points, the last 7 days' change, the ranked streak, the peak.
+async function rankWeekDeltas(env, ctx) {
+  const mv = await getCachedLeaderboard("movement", env, ctx).catch(() => null);
+  return Object.fromEntries((Array.isArray(mv) ? mv : []).map(r => [String(r.account_id), r]));
+}
+function rankChips(r, mv) {
+  const m = mv?.[String(r.account_id)], placed = num(r.ranked_rank) > 0;
+  const wk = !placed ? "—" : m?.ranked_games ? `${m.points_delta > 0 ? "+" : ""}${fmtNum(m.points_delta)}` : "no games";
+  return [["Rank points", placed ? fmtNum(r.rank_points) : "—"], ["Last 7 days", wk], ["Ranked streak", placed ? `${r.win_streak ?? 0}W` : "—"], ["Peak", r.season_peak?.rank_name || "—"]];
+}
 async function buildRankLeaderboard(env, ctx) {
   // One batched /players/rank call for the whole squad (was 5x /rank + 5x
   // the removed /card). Season peaks are tiny cron-maintained KV records.
@@ -9224,67 +9255,45 @@ async function buildSeasonPeakLeaderboard(env, ctx) {
 const WEEKLY_MOVEMENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 async function buildWeeklyMovementLeaderboard(env, ctx) {
+  // Rank points gained or lost in the last 7 days = the sum of every ranked game's own ranked_delta in
+  // that window (the same source the weekly report uses). The old version diffed rank snapshots, which
+  // picked up deadlock-api refreshing a rank late (e.g. +1,400 for someone with no ranked games that week).
+  // From = the badge shown in the first ranked game of the window; Now = the current rank.
   const kvBinding = env.DEADLOCK_KV || env.KV;
-  const histories = await Promise.all(squadIds.map(async id => {
-    if (!kvBinding) return [];
-    try {
-      const raw = await kvBinding.get(`rank_history:${id}`);
-      const history = raw ? JSON.parse(raw) : [];
-      return Array.isArray(history) ? history : [];
-    } catch (e) { return []; }
-  }));
-
-  const cutoff = Date.now() - WEEKLY_MOVEMENT_WINDOW_MS;
-
+  const startS = Math.floor((Date.now() - WEEKLY_MOVEMENT_WINDOW_MS) / 1000);
+  const [histories, rankHistories, rankLb] = await Promise.all([
+    Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, historyUrl(id), CONFIG.TTL.HISTORY, env, ctx, false).catch(() => ({})))),
+    Promise.all(squadIds.map(async id => {
+      if (!kvBinding) return [];
+      try { const raw = await kvBinding.get(`rank_history:${id}`); const h = raw ? JSON.parse(raw) : []; return Array.isArray(h) ? h : []; } catch (e) { return []; }
+    })),
+    getCachedLeaderboard("rank", env, ctx).catch(() => [])
+  ]);
   const board = squadIds.map((id, index) => {
-    const history = histories[index];
-    if (history.length === 0) {
-      return {
-        account_id: id, nickname: SQUAD_MAP[id], photo_url: SQUAD_PHOTOS[id] || DEFAULT_PHOTO_URL,
-        has_data: false, current_rank_name: null, points_delta: null, direction: null
-      };
+    const base = { account_id: id, nickname: SQUAD_MAP[id], photo_url: SQUAD_PHOTOS[id] || DEFAULT_PHOTO_URL };
+    const rk = (Array.isArray(rankLb) ? rankLb : []).find(r => String(r.account_id) === String(id)) || null;
+    const rh = rankHistories[index] || [];
+    const currentName = rk?.rank_name || rh[rh.length - 1]?.rank_name || null;
+    const ranked = extractMatchList(histories[index]?.data).filter(m => num(m.start_time) >= startS && isRankedMatch(m)).sort((a, b) => num(a.start_time) - num(b.start_time));
+    if (!ranked.length) {
+      return { ...base, has_data: !!currentName, current_rank_name: currentName || "Unranked", baseline_rank_name: currentName, placed_this_week: false,
+        points_delta: currentName && num(rk?.ranked_rank ?? 1) > 0 ? 0 : null, direction: "same", ranked_games: 0, ranked_wins: 0 };
     }
-
-    // Baseline = oldest snapshot still within the trailing 7-day window. If
-    // every snapshot we have is younger than 7 days (e.g. this feature just
-    // launched), fall back to the very first snapshot we have and note that
-    // it's a shorter window than a full week.
-    // Obscurus (rank 0) just means "not placed yet", so it is never the starting point:
-    // someone who placed this week is measured from the rank they placed at.
-    const ranked = history.filter(h => num(h.rank) > 0);
-    const current = history[history.length - 1];
-    if (!ranked.length || !(num(current.rank) > 0)) {
-      return { account_id: id, nickname: SQUAD_MAP[id], photo_url: SQUAD_PHOTOS[id] || DEFAULT_PHOTO_URL,
-        has_data: false, current_rank_name: current.rank_name || "Unranked", baseline_rank_name: null, points_delta: null, direction: null };
-    }
-    const inWindow = ranked.filter(h => h.ts >= cutoff);
-    const baseline = inWindow.length > 0 ? inWindow[0] : ranked[0];
-    const placed = history.some(h => h.ts < baseline.ts && !(num(h.rank) > 0));
-
-    // NEW: uses the shared computeRankSortScore() helper (see its comment
-    // near computeRankTrend) instead of hand-rolling this same fallback
-    // inline - same formula this function already had, just centralized.
-    const baselineScore = computeRankSortScore(baseline.rank, baseline.subrank, baseline.rank_points);
-    const currentScore = computeRankSortScore(current.rank, current.subrank, current.rank_points);
-    const delta = currentScore - baselineScore;
-
+    let delta = 0;
+    for (const m of ranked) if (Number.isFinite(m.ranked_delta)) delta += m.ranked_delta;
+    const calib = ranked.filter(m => m.ranked_calibration_match);
+    const firstReal = ranked.find(m => !m.ranked_calibration_match && m.ranked_display_badge);
+    const placed = calib.length > 0;
+    const baselineName = placed ? (badgeName(firstReal?.ranked_display_badge) || currentName)
+      : (badgeName(ranked[0].ranked_display_badge) || rankNameAt(rh, startS * 1000)?.rank_name || currentName);
     return {
-      account_id: id,
-      nickname: SQUAD_MAP[id],
-      photo_url: SQUAD_PHOTOS[id] || DEFAULT_PHOTO_URL,
-      has_data: true,
-      current_rank_name: current.rank_name,
-      baseline_rank_name: baseline.rank_name,
-      placed_this_week: placed && baseline.ts >= cutoff,
-      points_delta: delta,
-      direction: delta > 0 ? "up" : delta < 0 ? "down" : "same",
-      window_is_full_week: inWindow.length > 0 && baseline.ts <= cutoff + (24 * 60 * 60 * 1000), // rough sanity check
-                             baseline_ts: baseline.ts,
-                             current_ts: current.ts
+      ...base, has_data: true, current_rank_name: currentName || badgeName(ranked[ranked.length - 1].ranked_display_badge), baseline_rank_name: baselineName,
+      placed_this_week: placed, points_delta: delta, direction: delta > 0 ? "up" : delta < 0 ? "down" : "same",
+      ranked_games: ranked.length, ranked_wins: ranked.filter(m => matchWon(m)).length,
+      window_is_full_week: true, baseline_ts: startS * 1000, current_ts: Date.now()
     };
   });
-
-  board.sort((a, b) => (b.points_delta ?? -Infinity) - (a.points_delta ?? -Infinity));
+  board.sort((a, b) => (b.points_delta ?? -Infinity) - (a.points_delta ?? -Infinity) || (b.ranked_games || 0) - (a.ranked_games || 0));
   board.forEach((member, idx) => member.position = idx + 1);
   return board;
 }
@@ -9694,7 +9703,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "58";
+const SITE_BUILD = "64";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9922,7 +9931,7 @@ async function squadLiveMatches(env) {
 }
 
 const SITE_HOSTS = new Set(["fairfaxstats.com", "www.fairfaxstats.com"]);
-const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|play|about|test|p|match|vs|site)(\/|$)/;
+const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|play|test|p|match|vs|site)(\/|$)/;
 
 // One match, trimmed down for the website's scoreboard (the full scoreboard JSON is over 1 MB).
 const SITE_LANES = { 1: "Yellow", 4: "Blue", 6: "Green" };
@@ -9983,7 +9992,7 @@ const SITE_BOARDS = [
 const SITE_BOARD_SUB = {
   squad: "Rank, average rating, medals and best game this week", rank: "Current rank this season", peak: "Highest rank reached this season",
   movement: "Rank points gained or lost in the last 7 days", best_game: "Highest-rated game on record", kill_record: "Most kills in a single game",
-  assist_record: "Most assists in a single game", stats: "Lifetime numbers, ranked by most kills in one game", commends: "Valve's end-of-game MVP awards, all time",
+  assist_record: "Most assists in a single game", stats: "Lifetime numbers, ranked by most kills in one game", commends: "End-of-game MVP awards, all time",
   weekly_stats: "Rolling last 7 days", weekly_recap: "Last Friday to Friday", squad_carry: "Best player in squad wins this week",
   weekly_moments: "The games worth remembering since Friday", lineup: "Who plays best together: every lineup, duo and hero pair, filtered by who, mode and time",
   synergy: "Two of you, one hero each: which picks win together", badges: "Medal points: Legendary 50, Rare 15, Uncommon 5, Common 1"
@@ -10022,9 +10031,9 @@ async function buildSiteBoard(board, env, ctx) {
     return out;
   }
   if (board === "rank") {
-    const d = (await getCachedLeaderboard("rank", env, ctx)) || [];
+    const [d, mv] = await Promise.all([getCachedLeaderboard("rank", env, ctx).then(x => x || []), rankWeekDeltas(env, ctx)]);
     out.rows = d.map(r => pr(r.account_id, { label: "Current rank", value: r.rank_name || "Unranked", text: true, badge: r.rank_image || r.rank_image_wiki || null,
-      chips: [["Rank points", fmtNum(r.rank_points)], ["Win streak", r.win_streak ?? 0], ["To next", r.points_to_next_subrank != null ? fmtNum(r.points_to_next_subrank) : "—"], ["Peak", r.season_peak?.rank_name || "—"]] }));
+      chips: rankChips(r, mv) }));
   } else if (board === "peak") {
     const d = (await getCachedLeaderboard("peak", env, ctx)) || [];
     out.rows = d.map(r => pr(r.account_id, { label: "Season peak", value: r.has_peak === false ? "No data yet" : r.rank_name, text: true, badge: r.rank_image || null,
@@ -10032,7 +10041,8 @@ async function buildSiteBoard(board, env, ctx) {
   } else if (board === "movement") {
     const d = (await getCachedLeaderboard("movement", env, ctx)) || [];
     const max = Math.max(...d.map(r => Math.abs(r.points_delta || 0)), 1);
-    out.rows = d.map(r => pr(r.account_id, { label: "Rank points", value: sign(r.points_delta), tone: r.points_delta > 0 ? "win" : r.points_delta < 0 ? "loss" : null, pct: Math.abs(r.points_delta || 0) / max,
+    const gl = r => r.ranked_games == null ? "Rank points" : r.ranked_games ? `${r.ranked_games} ranked game${r.ranked_games === 1 ? "" : "s"} · ${r.ranked_wins ?? 0}–${r.ranked_games - (r.ranked_wins ?? 0)}` : "No ranked games";
+    out.rows = d.map(r => pr(r.account_id, { label: gl(r), value: sign(r.points_delta), tone: r.points_delta > 0 ? "win" : r.points_delta < 0 ? "loss" : null, pct: Math.abs(r.points_delta || 0) / max,
       chips: [[r.placed_this_week ? "Placed at" : "From", r.baseline_rank_name || "—"], ["Now", r.current_rank_name || "—"]] }));
   } else if (board === "stats" || board === "commends") {
     const d = (await getCachedLeaderboard(board, env, ctx)) || [];
@@ -10239,7 +10249,7 @@ export default {
     await ensureOfficialHeroArt(env, ctx);
     // new squad games -> badge index -> automatic Discord posts (S-tier / Rare / Legendary)
     let cronIdx = null;
-    try { const idx = await updateBadgeIndex(env, ctx, 0); cronIdx = idx; await runGamePosts(env, ctx, idx); await runWeeklyPost(env, ctx, idx); await warmHistoryForNewGames(env, ctx, idx); await prefillImageSlots(env); } catch (e) { log("GAME POST ERR", e.message); }
+    try { const idx = await updateBadgeIndex(env, ctx, 0); cronIdx = idx; await runGamePosts(env, ctx, idx); await runWeeklyPost(env, ctx, idx); try { await runMilestonePosts(env, ctx); } catch (e) { log("MILESTONE ERR", e.message); } await warmHistoryForNewGames(env, ctx, idx); await prefillImageSlots(env); } catch (e) { log("GAME POST ERR", e.message); }
     log("CRON", "Initiating master background cache refresh...");
 
     let tasksOk = 0, tasksFailed = 0, cronError = null;
@@ -10490,6 +10500,10 @@ export default {
     if (mode === "game_posts") {
       return await handleGamePosts(url, env, ctx, RESPONSE_HEADERS);
     }
+    // Discord: new pictures, ready-made bot messages, and posting from the site
+    if (/^(vs|pulse|whose|milestone)_(image|svg)$/.test(mode)) return await handleDiscordImages(mode, url, env, ctx, RESPONSE_HEADERS);
+    if (mode === "discord_card") return await handleDiscordCard(url, env, ctx, RESPONSE_HEADERS);
+    if (mode === "discord_post") return await handleDiscordPost(request, env, ctx, RESPONSE_HEADERS);
     if (mode === "badge_image" || mode === "badge_svg" || mode === "week_image" || mode === "week_svg") {
       return await handlePlayerImages(mode, url, env, ctx);
     }
@@ -11416,6 +11430,426 @@ async function buildItemLibrary(env, ctx) {
   const art = await ensureOfficialHeroArt(env, ctx) || {};
   const heroes = Object.entries(art).filter(([, h]) => h.live && h.name).map(([id, h]) => ({ id: num(id), name: h.name, image: h.small || h.card, card: h.card, spikes: h.spikes || {} })).sort((a, b) => a.name.localeCompare(b.name));
   return { items: res.data || [], heroes };
+}
+
+// ============================================================
+// DISCORD: every part of the site as a bot picture, ready-made bot messages, and "Post to Discord"
+// ============================================================
+// New pictures (2400 x 1200 posters, same look and size as every other bot image):
+//   ?type=vs_image&a=teacup&b=zes                    head to head: tale of the tape, together, rating duel
+//   ?type=pulse_image                                squad pulse: hot and cold, milestones, medals within reach
+//   ?type=whose_image[&player=zes&match=123][&reveal=1]   Whose game? quiz card (a random game if none given)
+//   (each has a _svg twin that returns the raw SVG)
+// Ready-made messages for BotGhost slash commands (one API request, then use the fields in the reply):
+//   ?type=discord_card&card=<card>&...  -> { title, description, image, image_2, url, color, color_hex, footer, answer, content }
+//   cards: match (match=, player=), player (player=), week (player=, week=current), medals (player=), history (player=),
+//          board (board=), weekly (week=current), vs (a=, b=), pulse, whose (player= and match= optional)
+// From the site: POST ?type=discord_post {card, ...}  - signed-in squad members only; the bot posts it to the channel.
+const SITE_ORIGIN = "https://fairfaxstats.com";
+const DC_GOLD = "#C9A227", DC_BLUE = "#2B6FA8";
+async function hxRowsFor(id, env, ctx) {
+  const key = `hxrows:${id}`, hit = memoryCache.get(key);
+  if (hit && Date.now() - hit.t < 60000) return hit.v;
+  const h = await buildHistoryAll(id, env, ctx);
+  const v = { heroes: h.heroes || {}, rows: (h.games || []).map(g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null })) };
+  memoryCache.set(key, { t: Date.now(), v });
+  return v;
+}
+function dcSummary(rows) {
+  const g = rows.filter(r => r.mode !== 3), w = g.filter(r => r.won).length, rated = g.filter(r => r.rating != null), sum = key => g.reduce((s, r) => s + (r[key] || 0), 0);
+  let run = 0, best = 0; [...g].sort((a, b) => a.start - b.start).forEach(r => { run = r.won ? run + 1 : 0; best = Math.max(best, run); });
+  const n0 = Math.max(1, g.length), sl = g.filter(r => r.souls != null);
+  return { games: g.length, wins: w, wr: g.length ? w / g.length : 0, rating: rated.length ? rated.reduce((s, r) => s + r.rating, 0) / rated.length : 0,
+    best: rated.length ? Math.max(...rated.map(r => r.rating)) : 0, kda: (sum("k") + sum("a")) / Math.max(1, sum("d")), k: sum("k") / n0, d: sum("d") / n0, a: sum("a") / n0,
+    souls: sl.reduce((s, r) => s + r.souls, 0) / Math.max(1, sl.length), hours: rows.reduce((s, r) => s + r.dur, 0) / 3600, mvp: g.filter(r => r.mvp === 1).length, streak: best,
+    maxk: g.reduce((m, r) => Math.max(m, r.k), 0) };
+}
+function dcJoin(ra, rb) {
+  const byId = new Map(rb.filter(r => r.mode !== 3).map(r => [r.id, r]));
+  const pairs = ra.filter(r => r.mode !== 3 && byId.has(r.id)).map(r => ({ a: r, b: byId.get(r.id) })).sort((x, y) => y.a.start - x.a.start);
+  const same = pairs.filter(x => x.a.won === x.b.won), opp = pairs.filter(x => x.a.won !== x.b.won), duel = same.filter(x => x.a.rating != null && x.b.rating != null);
+  return { same, opp, wins: same.filter(x => x.a.won).length, duelA: duel.filter(x => x.a.rating > x.b.rating).length, duelB: duel.filter(x => x.b.rating > x.a.rating).length, duelN: duel.length, oppA: opp.filter(x => x.a.won).length };
+}
+async function dcVsData(aId, bId, env, ctx) {
+  const [ha, hb, rankLb, idx] = await Promise.all([hxRowsFor(aId, env, ctx), hxRowsFor(bId, env, ctx), getCachedLeaderboard("rank", env, ctx).catch(() => []), updateBadgeIndex(env, ctx, -1).catch(() => null)]);
+  const sa = dcSummary(ha.rows), sb = dcSummary(hb.rows), J = dcJoin(ha.rows, hb.rows);
+  const rk = id => (Array.isArray(rankLb) ? rankLb : []).find(r => String(r.account_id) === String(id)) || {};
+  const medals = id => BADGES_V2.filter(b => idx?.firsts?.[id]?.[b.id]).length;
+  const rows = [
+    ["Rank points", rk(aId).rank_points ?? 0, rk(bId).rank_points ?? 0, v => fmtNum(Math.round(v))],
+    ["Win rate", sa.wr, sb.wr, v => `${Math.round(v * 100)}%`], ["Avg rating", sa.rating, sb.rating, v => `${v.toFixed(1)}%`],
+    ["KDA", sa.kda, sb.kda, v => v.toFixed(2)], ["Kills a game", sa.k, sb.k, v => v.toFixed(1)], ["Deaths a game", sa.d, sb.d, v => v.toFixed(1), true],
+    ["Assists a game", sa.a, sb.a, v => v.toFixed(1)], ["Souls a game", sa.souls, sb.souls, v => fmtNum(v)], ["Best rating ever", sa.best, sb.best, v => `${v.toFixed(1)}%`],
+    ["Longest win streak", sa.streak, sb.streak, v => fmtNum(v)], ["MVPs", sa.mvp, sb.mvp, v => fmtNum(v)], ["Medals", medals(aId), medals(bId), v => fmtNum(v)]
+  ].filter(r => r[1] || r[2]);
+  let wa = 0, wb = 0;
+  for (const [, va, vb, fmt, low] of rows) { if (fmt(va) === fmt(vb)) continue; if (low ? va < vb : va > vb) wa++; else wb++; }
+  return { A: SQUAD_MAP[aId], B: SQUAD_MAP[bId], ra: rk(aId), rb: rk(bId), sa, sb, J, rows, wa, wb };
+}
+async function buildVsSvg(aId, bId, env, ctx) {
+  const kit = posterKit(), { K, T, cut, sunburst, photo, SERIF, MONO } = kit;
+  const v = await dcVsData(aId, bId, env, ctx);
+  const imgs = await posterImages(env, { a: { url: SQUAD_PHOTOS[aId], w: 640 }, b: { url: SQUAD_PHOTOS[bId], w: 640 } });
+  let s = kit.header("HEAD TO HEAD", `${v.A} vs ${v.B} · every game on record`, [posterDate(), `Tape ${v.wa}–${v.wb}`]);
+  const side = (x, img, name, r, col, medals) => {
+    const y = 206, w = 560, h = PH - 70 - y;
+    return `<rect x="${x + 6}" y="${y + 8}" width="${w}" height="${h}" rx="14" fill="#3B2A1A" opacity="0.3"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="${K.leather}"/>`
+      + sunburst(x + 16, y + 16, w - 32, h - 230, col, 10) + photo(img, name, x + 16, y + 16, w - 32, h - 230, 10)
+      + `<rect x="${x + 16}" y="${y + h - 214}" width="${w - 32}" height="4" fill="${col}"/>`
+      + `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="none" stroke="${col}" stroke-width="6"/>`
+      + T(x + w / 2, y + h - 132, cut(name, 12), { anchor: "middle", font: SERIF, size: 76, fill: K.white })
+      + T(x + w / 2, y + h - 78, cut(`${r.rank_name || "Unranked"}${r.rank_points ? ` · ${fmtNum(r.rank_points)} pts` : ""}`, 30), { anchor: "middle", size: 32, fill: K.brassLt })
+      + T(x + w / 2, y + h - 34, `${medals} medals`, { anchor: "middle", size: 26, weight: "normal", fill: "#CDBB98" });
+  };
+  const mA = v.rows.find(r => r[0] === "Medals")?.[1] ?? 0, mB = v.rows.find(r => r[0] === "Medals")?.[2] ?? 0;
+  s += side(PM, imgs.a, v.A, v.ra, DC_GOLD, mA) + side(PW - PM - 560, imgs.b, v.B, v.rb, DC_BLUE, mB);
+  // the tape: value, label, tug-of-war bar, value
+  const cx0 = PM + 560 + 46, cx1 = PW - PM - 560 - 46, cw = cx1 - cx0, mid = cx0 + cw / 2, rh = Math.min(58, (PH - 70 - 250 - 300) / Math.max(1, v.rows.length));
+  let y = 236;
+  s += T(mid, y, "TALE OF THE TAPE", { anchor: "middle", font: SERIF, size: 34, ls: 6 });
+  y += 26;
+  for (const [label, va, vb, fmt, low] of v.rows) {
+    y += rh;
+    const tot = va + vb, share = tot ? (low ? vb : va) / tot : 0.5, win = fmt(va) === fmt(vb) ? -1 : (low ? va < vb : va > vb) ? 0 : 1;
+    const bx = cx0 + 150, bw = cw - 300, hiA = win !== 1, hiB = win !== 0;
+    s += T(cx0 + 136, y + 4, fmt(va), { anchor: "end", size: hiA ? 40 : 34, fill: hiA ? "#8A6510" : K.faint })
+      + T(cx1 - 136, y + 4, fmt(vb), { anchor: "start", size: hiB ? 40 : 34, fill: hiB ? "#1F5585" : K.faint })
+      + T(mid, y - 14, label, { anchor: "middle", size: 22, fill: K.muted })
+      + `<rect x="${bx}" y="${y - 4}" width="${bw}" height="14" rx="7" fill="${DC_BLUE}"/><rect x="${bx}" y="${y - 4}" width="${(bw * share).toFixed(1)}" height="14" rx="7" fill="${DC_GOLD}"/>`
+      + `<rect x="${(bx + bw * share - 1.5).toFixed(1)}" y="${y - 6}" width="3" height="18" fill="${K.paper}"/>`;
+  }
+  // three boxes: together, rating duel, opposite sides
+  const J = v.J, n2 = J.same.length, by = PH - 70 - 250, bwid = (cw - 40) / 3;
+  const box = (i, title, big, sub, col) => { const x = cx0 + i * (bwid + 20);
+    return `<rect x="${x}" y="${by}" width="${bwid}" height="250" rx="16" fill="${K.card}" stroke="${K.rule}" stroke-width="2"/><rect x="${x}" y="${by}" width="${bwid}" height="8" rx="4" fill="${col}"/>`
+      + T(x + bwid / 2, by + 56, title, { anchor: "middle", size: 24, fill: K.muted, ls: 3 }) + T(x + bwid / 2, by + 150, big, { anchor: "middle", size: big.length > 7 ? 64 : 76, font: MONO })
+      + T(x + bwid / 2, by + 206, sub, { anchor: "middle", size: 24, weight: "normal", fill: K.faint }); };
+  s += box(0, "TOGETHER", n2 ? `${J.wins}–${n2 - J.wins}` : "—", n2 ? `${Math.round(100 * J.wins / n2)}% · ${n2} games` : "no games yet", K.win)
+    + box(1, "RATING DUEL", J.duelN ? `${J.duelA}–${J.duelB}` : "—", "same game, higher rating", K.brass)
+    + box(2, "OPPOSITE SIDES", J.opp.length ? `${J.oppA}–${J.opp.length - J.oppA}` : "—", "wins against each other", K.loss);
+  return kit.finish(s);
+}
+// ---- squad pulse ----
+const DC_MILESTONES = [["games", "games", 100], ["wins", "wins", 50], ["k", "kills", 1000], ["a", "assists", 1000], ["hours", "hours", 50], ["mvp", "MVPs", 25], ["souls", "souls", 5e6]];
+const dcMsVal = (key, r) => key === "games" ? 1 : key === "wins" ? (r.mode !== 3 && r.won ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mode !== 3 && r.mvp === 1 ? 1 : 0) : key === "souls" ? (r.mode !== 3 ? r.souls || 0 : 0) : (r.mode !== 3 ? r[key] || 0 : 0);
+const dcMsFmt = (key, v) => key === "souls" ? (v >= 1e6 ? `${(v / 1e6).toFixed(v % 1e6 ? 1 : 0)}M` : fmtNum(v)) : Math.round(v).toLocaleString("en-US");
+async function dcPulseData(env, ctx) {
+  const hs = await Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx).catch(() => null)));
+  const idx = await updateBadgeIndex(env, ctx, -1).catch(() => null);
+  const weekAgo = Date.now() / 1000 - 7 * 86400;
+  const P = squadIds.map((id, i) => {
+    const h = hs[i]; if (!h) return null;
+    const asc = h.rows.slice().sort((a, b) => a.start - b.start), desc = asc.filter(r => r.mode === 0 || r.mode === 1).reverse(); // real games: no brawl, no custom lobby
+    let streak = 0; for (const r of desc) { if (r.won !== desc[0].won) break; streak++; }
+    const ahead = [], hits = [];
+    for (const [key, unit, step] of DC_MILESTONES) {
+      let tot = 0, crossed = null;
+      for (const r of asc) { const before = tot; tot += dcMsVal(key, r); if (r.start >= weekAgo && Math.floor(before / step) < Math.floor(tot / step)) crossed = { r, at: Math.floor(tot / step) * step }; }
+      const next = (Math.floor(tot / step) + 1) * step, left = next - tot;
+      if (tot >= step / 2) ahead.push({ id, key, unit, next, left, prog: 1 - left / step });
+      if (crossed) hits.push({ id, key, unit, ...crossed, hero: h.heroes[crossed.r.hero] || [] });
+    }
+    return { id, name: SQUAD_MAP[id], streak, won: !!desc[0]?.won, form: desc.slice(0, 10).reverse().map(r => r.won), ahead, hits };
+  }).filter(Boolean);
+  const per = {};
+  const ahead = P.flatMap(x => x.ahead).sort((a, b) => b.prog - a.prog).filter(x => (per[x.id] = (per[x.id] || 0) + 1) <= 2).slice(0, 4);
+  const hits = P.flatMap(x => x.hits).sort((a, b) => b.r.start - a.r.start).slice(0, 3);
+  const near = [];
+  if (idx) {
+    const mc = buildMedalCase(idx), seen = new Set();
+    const all = [];
+    for (const b of mc.badges) for (const [nm, x] of Object.entries(b.players)) if (!x.times && x.goal && (x.ratio ?? x.pct / 100) > 0) all.push({ b, nm, x, r: x.ratio ?? x.pct / 100 });
+    for (const e of all.sort((a, b) => b.r - a.r)) { if (seen.has(e.b.id)) continue; seen.add(e.b.id); near.push(e); if (near.length >= 4) break; }
+  }
+  return { P: P.slice().sort((a, b) => (b.won ? b.streak : -b.streak) - (a.won ? a.streak : -a.streak)), ahead, hits, near };
+}
+async function buildPulseSvg(env, ctx) {
+  const kit = posterKit(), { K, T, cut, avatar, bar, badgeTag, SERIF, MONO } = kit;
+  const d = await dcPulseData(env, ctx);
+  const want = {}; for (const id of squadIds) want[`p${id}`] = { url: SQUAD_PHOTOS[id], w: 200 };
+  d.hits.forEach((x, i) => { const u = x.hero[2] || x.hero[1]; if (u) want[`h${i}`] = { url: u, w: 256 }; });
+  const imgs = await posterImages(env, want);
+  let s = kit.header("SQUAD PULSE", "Who's hot, who's cold, and what's one good game away", [posterDate(), `${d.P.filter(x => x.won && x.streak >= 3).length} on a heater`]);
+  const top = 206, colW = (PW - 2 * PM - 2 * 36) / 3, colH = PH - 70 - top;
+  const col = (i, title) => { const x = PM + i * (colW + 36);
+    return { x, s: `<rect x="${x}" y="${top}" width="${colW}" height="${colH}" rx="16" fill="${K.card}" stroke="${K.rule}" stroke-width="2"/>` + T(x + 30, top + 62, title, { font: SERIF, size: 40 }) }; };
+  // hot and cold
+  const c1 = col(0, "Hot and cold"); s += c1.s;
+  d.P.slice(0, 5).forEach((p, i) => {
+    const y = top + 100 + i * 172, x = c1.x;
+    s += avatar(imgs[`p${p.id}`], p.name, x + 82, y + 70, 54, p.won ? K.win : K.loss) + T(x + 160, y + 58, cut(p.name, 12), { size: 40 });
+    p.form.forEach((w, j) => { s += `<rect x="${x + 162 + j * 32}" y="${y + 82}" width="24" height="24" rx="5" fill="${w ? K.win : K.loss}"/>`; });
+    const hot = p.streak >= 3, bw = 150, bx = x + colW - bw - 28;
+    s += `<rect x="${bx}" y="${y + 26}" width="${bw}" height="88" rx="16" fill="${hot ? (p.won ? "#D06A22" : "#2F5E86") : p.won ? K.win : K.loss}"/>`
+      + (hot ? `<rect x="${bx}" y="${y + 26}" width="${bw}" height="88" rx="16" fill="none" stroke="${p.won ? "#FFC46B" : "#9CCBEA"}" stroke-width="4"/>` : "")
+      + T(bx + bw / 2, y + 88, `${p.won ? "W" : "L"}${p.streak}`, { anchor: "middle", size: 52, fill: K.white, font: MONO });
+  });
+  // milestones: just reached, then coming up
+  const c2 = col(1, "Milestones"); s += c2.s;
+  let y2 = top + 96;
+  for (const [i, x] of d.hits.entries()) {
+    const X = c2.x + 24, W = colW - 48;
+    s += `<rect x="${X}" y="${y2}" width="${W}" height="132" rx="14" fill="#F3D98A" stroke="#B8862B" stroke-width="3"/>`
+      + kit.bust(imgs[`h${i}`], X + 6, y2 + 6, 120, 120, 10)
+      + T(X + 146, y2 + 44, `MILESTONE`, { size: 20, fill: "#8A5A12", ls: 3 })
+      + T(X + 146, y2 + 88, cut(`${SQUAD_MAP[x.id]} hit ${dcMsFmt(x.key, x.at)} ${x.unit}`, 26), { font: SERIF, size: 36 })
+      + T(X + 146, y2 + 118, cut(`in a ${x.r.won ? "win" : "loss"} as ${x.hero[0] || "?"}`, 34), { size: 22, weight: "normal", fill: "#6B4A1E" });
+    y2 += 148;
+  }
+  if (d.hits.length) { s += T(c2.x + 30, y2 + 36, "COMING UP", { size: 22, fill: K.muted, ls: 3 }); y2 += 52; }
+  for (const x of d.ahead.slice(0, d.hits.length >= 2 ? 2 : 4)) {
+    s += avatar(imgs[`p${x.id}`], SQUAD_MAP[x.id], c2.x + 74, y2 + 52, 40, K.brass)
+      + T(c2.x + 132, y2 + 44, `${dcMsFmt(x.key, x.left)} ${x.unit} to go`, { size: 34 })
+      + T(c2.x + 132, y2 + 78, cut(`${SQUAD_MAP[x.id]} reaches ${dcMsFmt(x.key, x.next)} ${x.unit}`, 34), { size: 22, weight: "normal", fill: K.muted })
+      + bar(c2.x + 132, y2 + 92, colW - 170, 12, x.prog, K.brass);
+    y2 += 128;
+  }
+  // medals within reach
+  const c3 = col(2, "Medals within reach"); s += c3.s;
+  d.near.forEach((e, i) => {
+    const y = top + 104 + i * 196, x = c3.x + 26, b = { ...e.b, color: BADGE_TIERS[e.b.tier]?.color || K.brass };
+    const tag = badgeTag(x, y, b, 54, 30, colW - 60, false);
+    s += tag.s + T(x + 4, y + 96, cut(e.b.how || e.b.desc || "", 40), { size: 24, weight: "normal", fill: K.muted })
+      + avatar(imgs[`p${resolveSquadIdentifier(e.nm)}`], e.nm, x + 22, y + 140, 18, K.brass)
+      + T(x + 52, y + 148, cut(`${e.nm}: best ${e.x.best} of ${e.x.goal}`, 34), { size: 26 })
+      + bar(x, y + 166, colW - 60, 12, Math.min(1, e.r), b.color);
+  });
+  if (!d.near.length) s += T(c3.x + 30, top + 140, "Nothing close right now.", { size: 28, weight: "normal", fill: K.muted });
+  return kit.finish(s);
+}
+// ---- Whose game? ----
+async function dcWhosePick(env, ctx, who, matchId) {
+  let id = who ? resolveSquadIdentifier(String(who)) : null;
+  if (id && !SQUAD_MAP[id]) id = null;
+  const ok = r => r.mode !== 3 && r.start && r.k + r.a >= 4;
+  if (id && matchId) { const h = await hxRowsFor(id, env, ctx); const r = h.rows.find(x => x.id === String(matchId)); if (r) return { id, r, heroes: h.heroes }; }
+  const pool = squadIds.slice().sort(() => Math.random() - 0.5);
+  for (const pid of id ? [id] : pool) {
+    const h = await hxRowsFor(pid, env, ctx).catch(() => null); if (!h) continue;
+    const rows = h.rows.filter(ok), recent = rows.filter(r => r.start > Date.now() / 1000 - 400 * 86400), list = recent.length > 30 ? recent : rows;
+    if (list.length) return { id: pid, r: list[Math.floor(Math.random() * list.length)], heroes: h.heroes };
+  }
+  return null;
+}
+async function buildWhoseSvg(env, ctx, who, matchId, reveal) {
+  const kit = posterKit(), { K, T, cut, sunburst, avatar, seal, SERIF, MONO } = kit;
+  const pick = await dcWhosePick(env, ctx, who, matchId);
+  if (!pick) return kit.finish(kit.header("WHOSE GAME?", "No games to pick from yet", [posterDate(), ""]));
+  const { id, r } = pick, hero = pick.heroes[r.hero] || [], art = (r.won ? hero[2] : hero[3]) || hero[1];
+  const mates = (await Promise.all(squadIds.filter(x => x !== id).map(x => hxRowsFor(x, env, ctx).catch(() => null)))).filter(h => h && h.rows.some(q => q.id === r.id)).length;
+  const want = { art: art ? { url: art, w: 720 } : null }; for (const sid of squadIds) want[`p${sid}`] = { url: SQUAD_PHOTOS[sid], w: 220 };
+  const imgs = await posterImages(env, want);
+  const mode = r.mode === 1 ? "Ranked" : r.mode === 0 ? "Unranked" : "Custom game", when = new Date(r.start * 1000).toUTCString().slice(5, 16);
+  let s = kit.header("WHOSE GAME?", reveal ? `It was ${SQUAD_MAP[id]}` : "A real game from the ledger. Who played it?", [when, `${mode} · ${Math.floor(r.dur / 60)}:${String(r.dur % 60).padStart(2, "0")}`]);
+  const ax = PM, ay = 206, aw = 760, ah = PH - 70 - ay, res = r.won ? K.win : K.loss;
+  s += `<rect x="${ax + 6}" y="${ay + 8}" width="${aw}" height="${ah}" rx="16" fill="#3B2A1A" opacity="0.3"/><rect x="${ax}" y="${ay}" width="${aw}" height="${ah}" rx="16" fill="${K.leather}"/>`
+    + sunburst(ax + 16, ay + 16, aw - 32, ah - 32, r.won ? "#4E9A5B" : "#C0473B", 12)
+    + kit.bust(imgs.art, ax + 16, ay + 46, aw - 32, ah - 62, 12)
+    + `<rect x="${ax}" y="${ay}" width="${aw}" height="${ah}" rx="16" fill="none" stroke="${K.brass}" stroke-width="6"/>`
+    + `<g transform="translate(${ax + 150},${ay + ah - 90}) rotate(-8)"><rect x="-110" y="-46" width="220" height="92" rx="12" fill="${res}" stroke="${K.white}" stroke-width="5"/>`
+    + T(0, 24, r.won ? "WIN" : "LOSS", { anchor: "middle", size: 62, fill: K.white, font: SERIF }) + `</g>`;
+  const rx = ax + aw + 70, rw = PW - PM - rx;
+  s += T(rx, 320, cut(hero[0] || "?", 18), { font: SERIF, size: 104 })
+    + T(rx, 382, `${mode} · ${when}${r.mvp === 1 ? " · MVP" : ""} · ${mates ? `with ${mates} of the squad` : "no one else from the squad"}`, { size: 32, weight: "normal", fill: K.muted })
+    + `<text x="${rx}" y="590" font-family="${MONO}" font-weight="bold" font-size="190" fill="${K.ink}">${r.k}<tspan fill="${K.rule}"> / </tspan><tspan fill="${K.loss}">${r.d}</tspan><tspan fill="${K.rule}"> / </tspan>${r.a}</text>`;
+  let sx = rx;
+  if (r.rating != null) { const g = gradeFor(r.rating); s += seal(sx + 56, 690, 56, g.grade_color) + T(sx + 56, 706, g.grade, { anchor: "middle", size: 40, fill: K.white }) + T(sx + 132, 684, `${r.rating.toFixed(1)}`, { size: 54 }) + T(sx + 132, 720, "rating", { size: 24, weight: "normal", fill: K.muted }); sx += 360; }
+  if (r.souls != null) { s += T(sx, 684, fmtNum(r.souls), { size: 54 }) + T(sx, 720, "souls", { size: 24, weight: "normal", fill: K.muted }); sx += 260; }
+  if (r.rp) s += T(sx, 684, `${r.rp > 0 ? "+" : ""}${r.rp}`, { size: 54, fill: r.rp > 0 ? K.win : K.loss }) + T(sx, 720, "rank points", { size: 24, weight: "normal", fill: K.muted });
+  // the five suspects
+  const fy = 930, step = rw / 5;
+  s += T(rx, 836, reveal ? `It was ${SQUAD_MAP[id]}.` : "Who was it?", { font: SERIF, size: 52, fill: reveal ? K.win : K.ink });
+  squadIds.forEach((sid, i) => {
+    const cx = rx + step * i + step / 2, hit = sid === id;
+    s += `<g opacity="${reveal && !hit ? 0.35 : 1}">` + avatar(imgs[`p${sid}`], SQUAD_MAP[sid], cx, fy, reveal && hit ? 84 : 72, reveal && hit ? K.win : K.brass)
+      + T(cx, fy + 128, cut(SQUAD_MAP[sid], 10), { anchor: "middle", size: 34 }) + `</g>`;
+  });
+  return kit.finish(s);
+}
+async function handleDiscordImages(mode, url, env, ctx, headers) {
+  const svgH = { ...CORS_HEADERS, "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=600" };
+  const q = url.searchParams, stamp = num((await updateBadgeIndex(env, ctx, -1).catch(() => null))?.cursor);
+  const redirect = path => new Response(null, { status: 302, headers: { ...CORS_HEADERS, Location: posterImageUrl(url.origin, path, stamp), "Cache-Control": "no-store" } });
+  try {
+    if (mode.startsWith("vs_")) {
+      const a = resolveSquadIdentifier(q.get("a") || ""), b = resolveSquadIdentifier(q.get("b") || "");
+      if (!SQUAD_MAP[a] || !SQUAD_MAP[b] || a === b) return new Response(JSON.stringify({ error: `Pass a= and b= (two different names: ${Object.values(SQUAD_MAP).join(", ")}).` }), { status: 400, headers });
+      return mode === "vs_image" ? redirect(`type=vs_svg&a=${encodeURIComponent(SQUAD_MAP[a])}&b=${encodeURIComponent(SQUAD_MAP[b])}`) : new Response(await buildVsSvg(a, b, env, ctx), { headers: svgH });
+    }
+    if (mode.startsWith("pulse_")) return mode === "pulse_image" ? redirect("type=pulse_svg") : new Response(await buildPulseSvg(env, ctx), { headers: svgH });
+    if (mode.startsWith("milestone_")) {
+      const id = resolveSquadIdentifier(q.get("player") || ""), key = q.get("key"), at = num(q.get("at")), m = String(q.get("match") || "").replace(/\D/g, "");
+      if (!SQUAD_MAP[id] || !MS_UNIT[key] || !at) return new Response(JSON.stringify({ error: "Pass player=, key= (games, wins, k, a, hours, mvp, souls), at= and match=." }), { status: 400, headers });
+      const path = `type=milestone_svg&player=${encodeURIComponent(SQUAD_MAP[id])}&key=${key}&at=${at}&match=${m}`;
+      return mode === "milestone_image" ? new Response(null, { status: 302, headers: { ...CORS_HEADERS, Location: posterImageUrl(url.origin, path, 0, { bucketMs: 864e5 * 365 }), "Cache-Control": "no-store" } })
+        : new Response(await buildMilestoneSvg(id, key, at, m, env, ctx), { headers: { ...svgH, "Cache-Control": "public, max-age=86400" } });
+    }
+    if (mode.startsWith("whose_")) {
+      const who = q.get("player"), m = String(q.get("match") || "").replace(/\D/g, ""), reveal = q.get("reveal") === "1";
+      if (mode === "whose_image") {
+        const p = await dcWhosePick(env, ctx, who, m);
+        if (!p) return new Response(JSON.stringify({ error: "No games to pick from." }), { status: 404, headers });
+        return redirect(`type=whose_svg&player=${encodeURIComponent(SQUAD_MAP[p.id])}&match=${p.r.id}${reveal ? "&reveal=1" : ""}`);
+      }
+      return new Response(await buildWhoseSvg(env, ctx, who, m, reveal), { headers: { ...svgH, "Cache-Control": who && m ? "public, max-age=86400" : "no-store" } });
+    }
+  } catch (e) { return new Response(errorCardSvg(`Picture failed: ${e.message}`, ""), { headers: { ...svgH, "Cache-Control": "no-store" } }); }
+  return new Response(JSON.stringify({ error: "Unknown picture." }), { status: 404, headers });
+}
+// ---- milestone posts: the bot celebrates round numbers on its own (cron), with their own picture ----
+//   ?type=milestone_image&player=zes&key=wins&at=600&match=123   (+ _svg)   the card
+// Steps for posts are bigger than the site's, so the channel gets the big ones only. MILESTONE_POSTS = "off" stops them.
+const MS_POST_STEPS = { games: 100, wins: 100, k: 1000, a: 2000, hours: 100, mvp: 25, souls: 1e7 };
+const MS_UNIT = { games: "games", wins: "wins", k: "kills", a: "assists", hours: "hours", mvp: "MVPs", souls: "souls" };
+const MS_POST_KEY = "milestone_posts:v1";
+function msCrossings(rows, sinceS) {
+  const asc = rows.slice().sort((a, b) => a.start - b.start), out = [];
+  for (const [key, step] of Object.entries(MS_POST_STEPS)) {
+    let tot = 0;
+    for (const r of asc) { const before = tot; tot += dcMsVal(key, r); if (r.start >= sinceS && Math.floor(before / step) < Math.floor(tot / step)) out.push({ key, at: Math.floor(tot / step) * step, r }); }
+  }
+  return out;
+}
+async function buildMilestoneSvg(id, key, at, matchId, env, ctx) {
+  const kit = posterKit(), { K, T, cut, sunburst, photo, SERIF } = kit;
+  const h = await hxRowsFor(id, env, ctx), r = h.rows.find(x => x.id === String(matchId)) || null, hero = r ? h.heroes[r.hero] || [] : [];
+  const imgs = await posterImages(env, { p: { url: SQUAD_PHOTOS[id], w: 640 }, art: r ? { url: (r.won ? hero[2] : hero[3]) || hero[1], w: 640 } : null });
+  const name = SQUAD_MAP[id], unit = MS_UNIT[key] || key, big = key === "souls" ? `${Math.round(at / 1e6)}M` : Math.round(at).toLocaleString("en-US");
+  let s = kit.header("MILESTONE", `${name} hit ${big} ${unit}`, [r ? new Date(r.start * 1000).toUTCString().slice(5, 16) : posterDate(), "Fairfax honours"]);
+  const y = 206, hgt = PH - 70 - y;
+  // left: the player
+  s += `<rect x="${PM}" y="${y}" width="560" height="${hgt}" rx="14" fill="${K.leather}"/>` + sunburst(PM + 16, y + 16, 528, hgt - 170, "#D4A62A", 10) + photo(imgs.p, name, PM + 16, y + 16, 528, hgt - 170, 10)
+    + `<rect x="${PM}" y="${y}" width="560" height="${hgt}" rx="14" fill="none" stroke="${K.gold}" stroke-width="6"/>` + T(PM + 280, y + hgt - 62, cut(name, 12), { anchor: "middle", font: SERIF, size: 80, fill: K.white });
+  // middle: the number on a gold medallion
+  const cx = PW / 2, cy = 640, R = 330;
+  kit.addDefs(`<radialGradient id="msGold" cx="0.4" cy="0.35" r="0.75"><stop offset="0" stop-color="#FFF1BE"/><stop offset="0.5" stop-color="#E2B04A"/><stop offset="1" stop-color="#8A5A12"/></radialGradient>`);
+  let rays = ""; for (let i = 0; i < 36; i++) { const a = i * Math.PI / 18, a2 = a + Math.PI / 36; rays += `<polygon points="${cx},${cy} ${(cx + 470 * Math.cos(a)).toFixed(1)},${(cy + 470 * Math.sin(a)).toFixed(1)} ${(cx + 470 * Math.cos(a2)).toFixed(1)},${(cy + 470 * Math.sin(a2)).toFixed(1)}"/>`; }
+  s += `<g fill="#D4A62A" opacity="0.16">${rays}</g>` + kit.seal(cx, cy, R, "url(#msGold)", "#8A5A12") + `<circle cx="${cx}" cy="${cy}" r="${R * 0.78}" fill="none" stroke="#FFF6DC" stroke-width="4" opacity="0.7"/>`
+    + T(cx, cy + (big.length > 4 ? 40 : 60), big, { anchor: "middle", font: SERIF, size: big.length > 5 ? 150 : big.length > 4 ? 170 : 210, fill: "#2A1505" })
+    + T(cx, cy + 150, unit.toUpperCase(), { anchor: "middle", font: SERIF, size: 64, ls: 12, fill: "#5A3A12" });
+  // right: the game that did it
+  const rx = PW - PM - 560;
+  s += `<rect x="${rx}" y="${y}" width="560" height="${hgt}" rx="14" fill="${K.leather}"/>` + sunburst(rx + 16, y + 16, 528, hgt - 170, r?.won ? "#4E9A5B" : "#C0473B", 10)
+    + kit.bust(imgs.art, rx + 16, y + 46, 528, hgt - 200, 10) + `<rect x="${rx}" y="${y}" width="560" height="${hgt}" rx="14" fill="none" stroke="${K.brass}" stroke-width="6"/>`
+    + T(rx + 280, y + hgt - 100, "THE GAME THAT DID IT", { anchor: "middle", size: 24, fill: K.brassLt, ls: 4 })
+    + T(rx + 280, y + hgt - 50, r ? cut(`${hero[0] || "?"} · ${r.k}/${r.d}/${r.a}${r.rating != null ? ` · ${r.rating.toFixed(1)}%` : ""}`, 26) : "—", { anchor: "middle", size: 38, fill: K.white });
+  return kit.finish(s);
+}
+async function runMilestonePosts(env, ctx) {
+  const kv = env.DEADLOCK_KV || env.KV, hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL;
+  if (!kv || (!hook && !viaBotGhost(env)) || env.MILESTONE_POSTS === "off") return { skipped: true };
+  const since = Date.now() / 1000 - 2 * 86400, found = [];
+  for (const id of squadIds) { const h = await hxRowsFor(id, env, ctx).catch(() => null); if (h) for (const c of msCrossings(h.rows, since)) found.push({ id, ...c, hero: h.heroes[c.r.hero] || [] }); }
+  const keyOf = x => `${x.id}:${x.key}:${x.at}`;
+  let state = null; try { state = JSON.parse((await kv.get(MS_POST_KEY)) || "null"); } catch (e) {}
+  if (!state) { await kv.put(MS_POST_KEY, JSON.stringify({ done: found.map(keyOf) })); return { baseline: found.length }; } // first run: nothing old gets posted
+  const fresh = found.filter(x => !state.done.includes(keyOf(x))).sort((a, b) => a.r.start - b.r.start);
+  if (!fresh.length) return { posted: 0 };
+  let posted = 0;
+  for (const x of fresh.slice(0, 2)) {
+    const name = SQUAD_MAP[x.id], unit = MS_UNIT[x.key], big = x.key === "souls" ? `${Math.round(x.at / 1e6)}M` : Math.round(x.at).toLocaleString("en-US");
+    const image = posterImageUrl(PUBLIC_ORIGIN, `type=milestone_svg&player=${encodeURIComponent(name)}&key=${x.key}&at=${x.at}&match=${x.r.id}`, 0, { bucketMs: 864e5 * 365 });
+    const ok = await sendGamePost(env, "milestone", hook, { content: "", allowed_mentions: { parse: [] }, embeds: [{ title: `🎉 ${name} hit ${big} ${unit}`, url: `${SITE_ORIGIN}/match/${x.r.id}/${name.toLowerCase()}`,
+      description: `In a ${x.r.won ? "win" : "loss"} as **${x.hero[0] || "?"}** · ${x.r.k}/${x.r.d}/${x.r.a}${x.r.rating != null ? ` · ${x.r.rating.toFixed(1)}%` : ""}`, color: 0xD4A62A, image: { url: image },
+      footer: { text: "Milestones · Fairfax" }, timestamp: new Date(x.r.start * 1000).toISOString() }] });
+    if (!ok) break;
+    posted++; state.done.push(keyOf(x));
+  }
+  state.done = state.done.slice(-300);
+  if (posted) await kv.put(MS_POST_KEY, JSON.stringify(state));
+  return { posted };
+}
+// One message for any part of the site: the same fields whether the site posts it or a BotGhost command asks for it.
+async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
+  const idx = await updateBadgeIndex(env, ctx, -1).catch(() => null), stamp = num(idx?.cursor);
+  const img = path => posterImageUrl(origin, path, stamp);
+  const P = x => { const id = x ? resolveSquadIdentifier(String(x)) : null; return id && SQUAD_MAP[id] ? { id, name: SQUAD_MAP[id], q: encodeURIComponent(SQUAD_MAP[id]) } : null; };
+  const out = (o) => ({ kind: "share", color: 0xD4A62A, image_2: "", answer: "", content: "", ...o });
+  if (card === "match") {
+    // no match id (a slash command with just a name): that player's newest squad game, or the squad's newest
+    const who = P(q.get("player")), recent = (idx?.recent || []).slice().sort((a, b) => num(b.start) - num(a.start));
+    let mid = String(q.get("match") || "").replace(/\D/g, "");
+    if (!mid) mid = String((who ? recent.find(x => (x.rows || []).some(r => String(r.id) === who.id)) : recent[0])?.match_id || "");
+    if (!mid) return { error: "Pass match=<id> or player=<name>." };
+    const e = (idx?.recent || []).find(x => String(x.match_id) === mid);
+    const g = e ? siteGameEntry(e) : null, focus = who || (g ? P(g.rows[0]?.name) : null), urls = gameImageUrls(mid, focus?.id, origin);
+    const lines = g ? g.rows.map(r => `**${r.name}** · ${r.hero} · ${r.k}/${r.d}/${r.a} · **${Number(r.rating).toFixed(1)}** ${r.grade}`) : [];
+    return out({ title: g ? `${g.result === "win" ? "🏆 Win" : g.result === "loss" ? "💀 Loss" : "⚔️ Squad vs squad"} · ${g.together} · ${g.duration}` : `Match ${mid}`,
+      description: lines.join("\n"), image: urls.image, url: `${SITE_ORIGIN}/match/${mid}${focus ? `/${encodeURIComponent(focus.name.toLowerCase())}` : ""}`,
+      color: g?.result === "win" ? 0x2F6B3F : g?.result === "loss" ? 0x9A2B22 : 0xD4A62A, footer: `Match ${mid}` });
+  }
+  if (["player", "week", "medals", "history"].includes(card)) {
+    const p = P(q.get("player")); if (!p) return { error: `Pass player=<${Object.values(SQUAD_MAP).join("|")}>.` };
+    const cur = q.get("week") === "current";
+    const m = { player: [`type=player_card_svg&player=${p.q}`, `🗂️ ${p.name}'s file`, `/p/${p.name.toLowerCase()}`],
+      week: [`type=week_svg&player=${p.q}${cur ? "&week=current" : ""}`, `📅 ${p.name}'s week${cur ? " so far" : ""}`, `/p/${p.name.toLowerCase()}/week`],
+      medals: [`type=badge_svg&player=${p.q}&page=1`, `🎖️ ${p.name}'s medal case`, `/p/${p.name.toLowerCase()}/album`],
+      history: [`type=history_svg&player=${p.q}&page=1`, `📜 ${p.name}'s last games`, `/p/${p.name.toLowerCase()}`] }[card];
+    return out({ title: m[1], description: "", image: card === "history" ? posterImageUrl(origin, m[0], stamp, { bucketMs: 3600000, q: 82 }) : img(m[0]), url: SITE_ORIGIN + m[2], footer: "Fairfax squad ledger" });
+  }
+  if (card === "board") {
+    const b = String(q.get("board") || "squad").toLowerCase(); if (!POSTER_BOARDS[b] || b.startsWith("weekly_report") || b === "weekly_funny") return { error: "Unknown board." };
+    return out({ title: `📊 ${POSTER_BOARDS[b]}`, description: SITE_BOARD_SUB[b] || "", image: img(`type=leaderboard_svg&board=${b}`), url: `${SITE_ORIGIN}/boards/${b}`, footer: "Fairfax squad ledger" });
+  }
+  if (card === "weekly") {
+    const which = q.get("week") === "current" ? "current" : "last", rep = await buildWeeklyReport(env, ctx, which), pl = buildWeeklyPost(rep, origin, which === "last" ? getLastFridayCheckpointSeconds() : stamp);
+    const e = pl.embeds[0];
+    return out({ kind: "weekly", title: which === "current" ? `📰 ${rep.title} (so far)` : e.title, description: e.description, image: e.image.url, image_2: pl.embeds[1]?.image?.url || "", url: `${SITE_ORIGIN}/weekly${which === "current" ? "/current" : ""}`, color: e.color, footer: e.footer?.text || "" });
+  }
+  if (card === "vs") {
+    const a = P(q.get("a")), b = P(q.get("b")); if (!a || !b || a.id === b.id) return { error: "Pass a= and b= (two different names)." };
+    const v = await dcVsData(a.id, b.id, env, ctx), J = v.J, n2 = J.same.length;
+    const lead = v.wa === v.wb ? "Dead even on the tape" : `${v.wa > v.wb ? a.name : b.name} takes the tape ${Math.max(v.wa, v.wb)}–${Math.min(v.wa, v.wb)}`;
+    return out({ title: `⚔️ ${a.name} vs ${b.name}`, description: [`**${lead}**`, n2 ? `🤝 Together **${J.wins}–${n2 - J.wins}** (${Math.round(100 * J.wins / n2)}%)` : "🤝 No games together yet",
+      J.duelN ? `⭐ Rating duel **${J.duelA}–${J.duelB}**` : "", J.opp.length ? `🥊 Opposite sides **${J.oppA}–${J.opp.length - J.oppA}**` : ""].filter(Boolean).join("\n"),
+      image: img(`type=vs_svg&a=${a.q}&b=${b.q}`), url: `${SITE_ORIGIN}/vs/${a.name.toLowerCase()}/${b.name.toLowerCase()}`, footer: "Head to head · Fairfax" });
+  }
+  if (card === "pulse") {
+    const d = await dcPulseData(env, ctx);
+    const hot = d.P.filter(x => x.streak >= 3).map(x => `${x.won ? "🔥" : "🧊"} **${x.name}** ${x.won ? "W" : "L"}${x.streak}`);
+    const lines = [hot.length ? hot.join(" · ") : "", ...d.hits.map(x => `🎉 **${SQUAD_MAP[x.id]}** hit ${dcMsFmt(x.key, x.at)} ${x.unit}`), ...d.ahead.slice(0, 2).map(x => `⏳ **${SQUAD_MAP[x.id]}** is ${dcMsFmt(x.key, x.left)} ${x.unit} from ${dcMsFmt(x.key, x.next)} ${x.unit}`),
+      ...d.near.slice(0, 2).map(e => `🎖️ **${e.nm}** is ${e.x.best} of ${e.x.goal} from ${e.b.name}`)].filter(Boolean);
+    return out({ title: "💓 Squad pulse", description: lines.join("\n"), image: posterImageUrl(origin, "type=pulse_svg", stamp, { bucketMs: 1800000 }), url: `${SITE_ORIGIN}/`, footer: "Fairfax squad ledger" });
+  }
+  if (card === "whose") {
+    const p = await dcWhosePick(env, ctx, q.get("player"), String(q.get("match") || "").replace(/\D/g, ""));
+    if (!p) return { error: "No games to pick from." };
+    const name = SQUAD_MAP[p.id], hero = p.heroes[p.r.hero]?.[0] || "?", path = `type=whose_svg&player=${encodeURIComponent(name)}&match=${p.r.id}`;
+    return out({ title: "🕵️ Whose game was this?", description: `${hero} · ${p.r.k}/${p.r.d}/${p.r.a}${p.r.rating != null ? ` · ${p.r.rating.toFixed(1)}%` : ""} · ${p.r.won ? "win" : "loss"}\nAnswer: ||${name}||`,
+      image: posterImageUrl(origin, path, 0, { bucketMs: 864e5 * 365 }), answer: name, answer_spoiler: `||${name}||`, reveal_image: posterImageUrl(origin, `${path}&reveal=1`, 0, { bucketMs: 864e5 * 365 }),
+      url: `${SITE_ORIGIN}/play/whose`, color: 0x7A3F98, footer: "Whose game? · play it on fairfaxstats.com" });
+  }
+  return { error: `Unknown card "${card}". Cards: match, player, week, medals, history, board, weekly, vs, pulse, whose.` };
+}
+const dcFields = c => ({ ...c, color: String(c.color ?? ""), color_int: c.color ?? null, color_hex: c.color != null ? "#" + Number(c.color).toString(16).padStart(6, "0").toUpperCase() : "" });
+async function handleDiscordCard(url, env, ctx, headers) {
+  const c = await discordCard(String(url.searchParams.get("card") || "").toLowerCase(), url.searchParams, env, ctx, url.origin);
+  if (c.error) return new Response(JSON.stringify(c), { status: 400, headers });
+  return new Response(JSON.stringify(dcFields(c)), { headers: { ...headers, "Cache-Control": "no-store" } });
+}
+async function handleDiscordPost(request, env, ctx, headers) {
+  const bad = (status, error) => new Response(JSON.stringify({ error }), { status, headers: { ...headers, "Cache-Control": "no-store" } });
+  if (request.method !== "POST") return bad(405, "Use POST.");
+  const u = await sessionUser(request, env);
+  if (!u) return bad(401, "Sign in with Discord to post to the squad's channel.");
+  const hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL || env.NEW_GAME_WEBHOOK_URL;
+  if (!viaBotGhost(env) && !hook) return bad(400, "The bot's webhook isn't set up yet.");
+  const last = memoryCache.get(`dcpost:${u.id}`);
+  if (last && Date.now() - last < 15000) return bad(429, "Easy - one post every 15 seconds.");
+  const kv = env.DEADLOCK_KV || env.KV, dayKey = `dcpost:${new Date().toISOString().slice(0, 10)}`;
+  let today = 0; try { today = num(kv && await kv.get(dayKey)); } catch (e) {}
+  if (today >= 60) return bad(429, "That's 60 posts today - the bot is taking a break until tomorrow.");
+  const body = await request.json().catch(() => ({}));
+  const q = new URLSearchParams(Object.entries(body || {}).filter(([, v]) => v != null && typeof v !== "object").map(([k, v]) => [k, String(v)]));
+  const c = await discordCard(String(body?.card || "").toLowerCase(), q, env, ctx, PUBLIC_ORIGIN);
+  if (c.error) return bad(400, c.error);
+  memoryCache.set(`dcpost:${u.id}`, Date.now());
+  const payload = { content: "", allowed_mentions: { parse: [] },
+    embeds: [{ title: c.title, url: c.url, description: c.description || undefined, color: c.color, image: { url: c.image }, footer: { text: `Posted by ${u.name} from fairfaxstats.com` }, timestamp: new Date().toISOString() },
+      ...(c.image_2 ? [{ color: c.color, image: { url: c.image_2 } }] : [])] };
+  const ok = await sendGamePost(env, c.kind === "weekly" ? "weekly" : "share", hook, payload);
+  if (ok && kv) { try { await kv.put(dayKey, String(today + 1), { expirationTtl: 2 * 86400 }); } catch (e) {} }
+  return ok ? new Response(JSON.stringify({ posted: true, title: c.title }), { headers: { ...headers, "Cache-Control": "no-store" } }) : bad(502, "The bot didn't take it. Try again in a minute.");
 }
 
 // ============================================================
