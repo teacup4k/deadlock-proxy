@@ -3237,3 +3237,5 @@ a.wk-aw2{text-decoration:none;color:inherit}
   .alm-legend .alm-busy{margin-inline-start:0;width:100%}
 }
 .alm-bar i.w{background:var(--win)}.alm-bar i.l{background:var(--loss)}.alm-bar i.e{background:var(--brass)}
+.alm-tile.kda b .muted{margin:0 3px;font-weight:500}
+@media (max-width:600px){.alm-tile.kda b{font-size:19px;padding-top:6px}.alm-tile.kda b .muted{margin:0 1px}}

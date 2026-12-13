@@ -3150,7 +3150,7 @@ function almPlayer(A, p, d) {
     <section class="alm-hero">
       <div class="alm-frame"><span class="alm-bust big">${img(thumb(p.photo, 520), p.name)}</span><span class="alm-plaque"><b>${esc(p.name)}</b><small>${esc(p.peak ? t("Season peak {r}", { r: p.peak }) : t("{n} heroes played", { n: p.heroes_played }))}</small></span></div>
       <div class="alm-herot">
-        ${almTiles([["Games", n(p.games), esc(t("{h} hours", { h: n(Math.round(p.hours)) }))], ["Win rate", almPct(p.wr), L(`<span class="w">${p.wins}</span>–<span class="l">${p.losses}</span>`)], ["K / D / A", L(`${almK(p.k)}<span class="muted"> / </span>${almK(p.d)}<span class="muted"> / </span>${almK(p.a)}`), esc(t("KDA {x}", { x: p.kda.toFixed(2) }))],
+        ${almTiles([["Games", n(p.games), esc(t("{h} hours", { h: n(Math.round(p.hours)) }))], ["Win rate", almPct(p.wr), L(`<span class="w">${p.wins}</span>–<span class="l">${p.losses}</span>`)], ["K / D / A", L(`${almK(p.k)}<span class="muted">/</span>${almK(p.d)}<span class="muted">/</span>${almK(p.a)}`), esc(t("KDA {x}", { x: p.kda.toFixed(2) })), "kda"],
           ["Avg rating", p.rating != null ? `${p.rating.toFixed(1)}%` : "—", ""], ["MVPs", n(p.mvps), esc(t("{n} key player", { n: p.keys }))], ["Medals", n(p.medals.length), esc(t("unlocked"))]])}
         <div class="alm-facts">
           ${ws.n ? `<div><small>${esc(t("Longest win streak"))}</small><b class="up">${ws.n}W</b><span>${esc(almDay(ws.from))} – ${esc(almDay(ws.to))}</span></div>` : ""}
