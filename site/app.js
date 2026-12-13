@@ -3127,7 +3127,7 @@ async function viewAlmanac(soft, who) {
     <h2 class="wk-sec">${esc(t("Together"))}</h2>${almTogether(A)}
     <h2 class="wk-sec">${esc(t("Pictures for Discord"))}</h2>
     <div class="dc-row wk-dc">${dcBtn("almanac", {}, "Post the Almanac to Discord")}</div>
-    <div class="shots">${shot(`/?type=almanac_image`, t("The Fairfax Almanac · {y}", { y: A.year }), `/?type=almanac_image`, ["almanac", {}])}</div>
+    <div class="shots">${shot(`/?type=almanac_image`, t("The Fairfax Almanac · {y}", { y: A.year }), `/?type=almanac_image`)}</div>
   </article>`;
   wireTips();
 }
@@ -3177,7 +3177,7 @@ function almPlayer(A, p, d) {
     ${p.medals.length ? `<h2 class="wk-sec">${esc(t("Medals unlocked this year"))}</h2><div class="alm-medals">${["legendary", "rare", "uncommon", "common"].map(tier => { const xs = p.medals.filter(m => m.tier === tier); return xs.length ? `<div class="alm-mrow" style="--tc:${TIER_COLOR[tier]}"><b>${esc(t(TIER_NAME[tier]))}</b><span>${xs.map(m => `<a href="/medals/${tier}" class="alm-medal">${esc(medalName(m.id, m.name))}</a>`).join("")}</span></div>` : ""; }).join("")}</div>` : ""}
     <h2 class="wk-sec">${esc(t("Pictures for Discord"))}</h2>
     <div class="dc-row wk-dc">${dcBtn("almanac", { player: p.name }, "Post {name}'s year".replace("{name}", p.name))}<a class="btn" href="/p/${slug(p.name)}">${esc(t("Open their file"))}</a></div>
-    <div class="shots">${shot(`/?type=almanac_image&player=${encodeURIComponent(p.name)}`, t("{name}'s {y}", { name: p.name, y: A.year }), `/?type=almanac_image&player=${encodeURIComponent(p.name)}`, ["almanac", { player: p.name }])}</div>
+    <div class="shots">${shot(`/?type=almanac_image&player=${encodeURIComponent(p.name)}`, t("{name}'s {y}", { name: p.name, y: A.year }), `/?type=almanac_image&player=${encodeURIComponent(p.name)}`)}</div>
   </article>`;
   wireTips();
 }
