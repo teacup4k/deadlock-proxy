@@ -6127,6 +6127,61 @@ const BADGES_V2 = [
   ["pickpocket", "Pickpocket", "common", "pickpocket", "Your team stole a Rejuvenator", r => r.rejuv_stolen >= 1]
 ].map(([id, name, tier, l, desc, test], i) => ({ ...BADGE_TIERS[tier], tier_name: BADGE_TIERS[tier].name, id, name, tier, l, desc, test, i }));
 
+// ---- medals take the name of their shop item ----
+// Each medal is paired with a shop item (Common = Tier 1 ... Legendary = Tier 4). The medal is called
+// by that item's name everywhere (site, bot, pictures). teacup can change the pairs on /medals/edit;
+// the changes live in KV and are layered over these defaults.
+const MEDAL_ITEM_DEFAULT = {
+  // legendary · tier 4
+  bloodbath: "Leech", ace: "Ricochet", one_man_army: "Juggernaut", whole_show: "Vortex Web", ghost: "Ethereal Shift", wrecking_ball: "Glass Cannon",
+  artillery: "Lightning Scroll", flawless_contract: "Lucky Shot", unpaid_overtime: "Cheat Death", demolition_man: "Crushing Fists", whale: "Boundless Spirit",
+  the_mint: "Spiritual Overflow", harvest_moon: "Siphon Bullets", iron_curtain: "Inhibitor", lane_executioner: "Silencer", saint: "Healing Tempo",
+  immovable: "Unstoppable", miracle: "Divine Barrier", endurance: "Indomitable",
+  // rare · tier 3
+  rampage: "Berserker", double_duty: "Heroic Aura", chain_reaction: "Tesla Bullets", untouchable: "Veil Walker", surgeon: "Headhunter", heavy_hitter: "Hollow Point",
+  firing_line: "Burst Fire", spotless_ledger: "Sharpshooter", lone_wolf: "Shadow Weave", everywhere_at_once: "Warp Stone", siege_engine: "Tankbuster",
+  monopoly: "Spirit Snatch", tycoon: "Surge of Power", harvester: "Torment Pulse", all_in: "Fury Trance", gatekeeper: "Silence Wave", field_medic: "Rescue Beam",
+  bulwark: "Metal Skin", blitz: "Express Shot",
+  // uncommon · tier 2
+  killing_spree: "Intensifying Magazine", team_player: "Enchanter's Emblem", ringleader: "Slowing Hex", s_class: "Active Reload", suppressing_fire: "Titanic Magazine",
+  thick_of_it: "Kinetic Dash", shock_absorber: "Battle Vest", money_printer: "Trophy Collector", comeback_kid: "Return Fire", bruiser: "Swift Striker",
+  wrecker: "Bullet Resist Shredder", patch_up: "Healing Booster", clean_sheet: "Reactive Barrier", lane_lead: "Opening Rounds", lane_bully: "Split Shot",
+  hoarder: "Restorative Locket", stacked: "Arcane Surge",
+  // common · tier 1
+  double_digits: "Headshot Booster", helping_hand: "Healing Rite", busy_night: "Extra Stamina", good_work: "High-Velocity Rounds", top_of_team: "Mystic Burst",
+  top_of_ledger: "Golden Goose Egg", triple_threat: "Rapid Rounds", farmer: "Monster Rounds", long_shift: "Extra Regen", full_squad: "Extra Health",
+  lane_won: "Spirit Strike", careful: "Grit", big_spender: "Extended Magazine", rejuv_run: "Sprint Boots", squad_night: "Mystic Regeneration",
+  first_blood: "Close Quarters", pickpocket: "Restorative Shot"
+};
+const MEDAL_ITEMS_KEY = "site:medal_items:v1";
+for (const b of BADGES_V2) { b.orig_name = b.name; if (MEDAL_ITEM_DEFAULT[b.id]) b.name = MEDAL_ITEM_DEFAULT[b.id]; }
+async function applyMedalItems(env, force) {
+  let o = memoryCache.get(MEDAL_ITEMS_KEY);
+  if (force || !o || Date.now() - o.t > 60000) {
+    let map = o?.map || {};
+    try { const kv = env.DEADLOCK_KV || env.KV; const raw = kv && await kv.get(MEDAL_ITEMS_KEY); map = raw ? JSON.parse(raw) : {}; } catch (e) {}
+    o = { t: Date.now(), map }; memoryCache.set(MEDAL_ITEMS_KEY, o);
+  }
+  const eff = { ...MEDAL_ITEM_DEFAULT, ...o.map };
+  for (const b of BADGES_V2) b.name = eff[b.id] || b.orig_name;
+  return eff;
+}
+async function saveMedalItems(request, env) {
+  const u = await sessionUser(request, env);
+  if (!u?.admin) return { status: 403, body: { error: "Only teacup can change the medal items. Sign in with Discord first." } };
+  const kv = env.DEADLOCK_KV || env.KV; if (!kv) return { status: 503, body: { error: "Storage isn't available." } };
+  const body = await request.json().catch(() => ({}));
+  const ids = new Set(BADGES_V2.map(b => b.id)), map = {};
+  for (const [k, v] of Object.entries(body?.items || {})) {
+    if (!ids.has(k) || typeof v !== "string") continue;
+    const name = v.trim().slice(0, 60); if (!name || name === MEDAL_ITEM_DEFAULT[k]) continue;
+    map[k] = name;
+  }
+  await kv.put(MEDAL_ITEMS_KEY, JSON.stringify(map));
+  memoryCache.delete("site_data:memo");
+  return { status: 200, body: { ok: true, items: await applyMedalItems(env, true) } };
+}
+
 
 // Stats behind each badge ladder, so a player's best can be shown as progress
 // ("Artillery 2,994 / 3,000"). -1 = this game doesn't count for that stat.
@@ -9615,7 +9670,8 @@ async function buildSiteData(env, ctx) {
     newest_game_at: games[0]?.start || null,
     players, games,
     week: week ? { period: week.period, start: week.start, end: week.end, summary: week.summary, potw: week.player_of_the_week, awards: (week.awards || []).length } : null,
-    boards: POSTER_BOARDS
+    boards: POSTER_BOARDS,
+    medal_items: await applyMedalItems(env)
   };
 }
 
@@ -9638,7 +9694,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "49";
+const SITE_BUILD = "50";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10177,6 +10233,7 @@ export default {
     env = countingEnv(env, kvRun);
     useApiKey(env);
     const cronStartedAt = Date.now();
+    await applyMedalItems(env);
     await ensureOfficialHeroArt(env, ctx);
     // new squad games -> badge index -> automatic Discord posts (S-tier / Rare / Legendary)
     let cronIdx = null;
@@ -10300,6 +10357,7 @@ export default {
     useApiKey(env);
     await ensureOfficialHeroArt(env, ctx);
     await applyIconOverrides(env);
+    await applyMedalItems(env);
 
     const url = new URL(request.url);
     if (url.pathname.startsWith("/auth/")) return handleAuth(request, url, env);
@@ -10401,6 +10459,11 @@ export default {
       if (authConfigured(env)) { const u = await sessionUser(request, env); if (!u) return new Response(JSON.stringify({ error: "Sign in with Discord to change your picture." }), { status: 401, headers: RESPONSE_HEADERS }); body.name = u.name; }
       const r = await setPlayerIcon(env, body);
       return new Response(JSON.stringify(r.body), { status: r.status, headers: { ...RESPONSE_HEADERS, "Cache-Control": "no-store" } });
+    }
+    // medal <-> shop item pairs: anyone can read them, only teacup can change them
+    if (mode === "medal_items") {
+      if (request.method === "POST") { const r = await saveMedalItems(request, env); return new Response(JSON.stringify(r.body), { status: r.status, headers: { ...RESPONSE_HEADERS, "Cache-Control": "no-store" } }); }
+      return new Response(JSON.stringify({ items: await applyMedalItems(env, true), defaults: MEDAL_ITEM_DEFAULT }), { headers: { ...RESPONSE_HEADERS, "Cache-Control": "no-store" } });
     }
     // Memories gallery (clips and pictures in the R2 bucket bound as MEMORIES)
     if (mode.startsWith("memor")) {

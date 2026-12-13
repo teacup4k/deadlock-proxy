@@ -34,7 +34,7 @@ const LANG = "en";
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
 const t = (s, v = {}) => fill(s, v);                                               // interface text
 const tx = s => s;                                                                 // words that come with the data
-const medalName = (id, en) => en;
+const medalName = (id, en) => (typeof MEDAL_ITEM !== "undefined" && MEDAL_ITEM[id]) || en;
 const medalHow = (id, en) => en;
 const boardText = key => EN_BOARD[key] || [key, ""];
 function applyLang() {
@@ -85,6 +85,7 @@ let site = null;
 let askedWho = false;
 async function siteData(force) {
   if (!site || force) site = await api("type=site_data", force ? 0 : 30000);
+  syncMedalItems(site?.medal_items);
   setStatus(site); meChip();
   if (!askedWho) { askedWho = true; if (!me() && !store.get(ME_GUEST) && !location.pathname.startsWith("/wavelength")) setTimeout(() => askWho(), 600); }
   return site;
@@ -1111,6 +1112,14 @@ const MEDAL_ITEM = {
   first_blood: "Close Quarters", pickpocket: "Restorative Shot"
 };
 const ITEM_MEDAL = Object.fromEntries(Object.entries(MEDAL_ITEM).map(([m, i]) => [i, m]));
+const MEDAL_ITEM_FIRST = { ...MEDAL_ITEM };
+// the live pairs (teacup can change them on /medals/edit) arrive with the site data
+function syncMedalItems(map) {
+  if (!map) return;
+  Object.assign(MEDAL_ITEM, map);
+  for (const k of Object.keys(ITEM_MEDAL)) delete ITEM_MEDAL[k];
+  for (const [m, i] of Object.entries(MEDAL_ITEM)) ITEM_MEDAL[i] = m;
+}
 let ITEM_LIB = null, ITEM_LIB_P = null, ITEM_BY_NAME = {}, ITEM_BY_ID = {};
 const itemLib = () => ITEM_LIB_P ||= api("type=items_lib", 21600000).then(r => {
   ITEM_LIB = r; ITEM_BY_NAME = Object.fromEntries((r.items || []).map(x => [x.name, x])); ITEM_BY_ID = Object.fromEntries((r.items || []).map(x => [String(x.id), x])); return r;
@@ -1190,7 +1199,7 @@ function closest(b) {
 let squadShow = "all";
 async function viewMedals(soft, tier) {
   if (!TIERS.includes(tier)) tier = "legendary";
-  const intro = `<div class="head"><div><h1>${esc(t("Medals"))}</h1><p class="lede">${esc(t("Who in the squad holds each medal and how many times, and who's closest to the ones nobody has yet."))}</p></div></div>`;
+  const intro = `<div class="head"><div><h1>${esc(t("Medals"))}</h1><p class="lede">${esc(t("Who in the squad holds each medal and how many times, and who's closest to the ones nobody has yet."))}</p></div>${AUTH.user?.admin ? `<a class="btn ghost" href="/medals/edit">${esc(t("Edit medal items"))}</a>` : ""}</div>`;
   if (!soft) view.innerHTML = intro + skeleton(6, 70);
   const [, m] = await Promise.all([siteData(), api("type=medal_case", 120000)]);
   const own = nm => m.badges.filter(b => b.players[nm]?.times);
@@ -1214,15 +1223,78 @@ async function viewMedals(soft, tier) {
   draw();
 }
 
+// ---------- /medals/edit: teacup picks the shop item behind each medal ----------
+// The medal takes the item's name and picture. Changes are kept on the server for everyone.
+async function viewMedalEdit() {
+  const head = `<div class="head"><div><h1>${esc(t("Medal items"))}</h1><p class="lede">${esc(t("Pick the shop item for each medal. The medal takes the item's name and picture everywhere, the bot too."))}</p></div><a class="btn ghost" href="/medals">${esc(t("Back to medals"))}</a></div>`;
+  view.innerHTML = head + skeleton(6, 70);
+  await authReady.catch(() => {});
+  if (!AUTH.user?.admin) {
+    view.innerHTML = head + `<div class="note">${AUTH.user ? esc(t("Only teacup can change the medal items.")) : `${esc(t("Sign in with Discord as teacup to change the medal items."))} <a href="/auth/discord?return=/medals/edit">${esc(t("Sign in"))}</a>`}</div>`;
+    return;
+  }
+  const [, m, lib] = await Promise.all([siteData(true), api("type=medal_case", 0), itemLib()]);
+  const saved = { ...MEDAL_ITEM }, draft = { ...MEDAL_ITEM };
+  const items = (lib.items || []).slice().sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name));
+  const tierNum = { common: 1, uncommon: 2, rare: 3, legendary: 4 };
+  const st = { tier: "legendary", open: null, q: "", any: false, busy: false, msg: "" };
+  const usedBy = name => Object.keys(draft).filter(k => draft[k] === name);
+  const changed = () => Object.keys(draft).filter(k => draft[k] !== saved[k]);
+  const medalById = Object.fromEntries(m.badges.map(b => [b.id, b]));
+  const picker = b => {
+    const want = tierNum[b.tier], q = st.q.trim().toLowerCase();
+    const list = items.filter(x => (st.any || x.tier === want) && (!q || x.name.toLowerCase().includes(q)));
+    return `<div class="me-pick"><div class="me-pick-bar"><input type="search" id="me-q" placeholder="${esc(t("Search items"))}" value="${esc(st.q)}" autocomplete="off">
+        <label class="me-any"><input type="checkbox" id="me-any" ${st.any ? "checked" : ""}> ${esc(t("Any tier"))}</label></div>
+      <div class="me-items">${list.map(x => { const u = usedBy(x.name).filter(k => k !== b.id);
+        return `<button type="button" class="me-it ${draft[b.id] === x.name ? "on" : ""} ${u.length ? "used" : ""}" data-pick="${esc(x.name)}" title="${esc(u.length ? t("Already on {m}", { m: u.map(k => medalById[k]?.how || k).join(", ") }) : x.name)}">${itemIcon(x)}<b>${esc(x.name)}</b><small>${esc(t("Tier {n}", { n: x.tier }))}${u.length ? ` · ${esc(t("in use"))}` : ""}</small></button>`; }).join("") || `<p class="note">${esc(t("No items match."))}</p>`}</div></div>`;
+  };
+  const draw = () => {
+    const list = m.badges.filter(b => b.tier === st.tier);
+    const ch = changed(), dupes = Object.values(draft).filter((v, i, a) => a.indexOf(v) !== i);
+    view.innerHTML = head + `
+      ${tierTabs(st.tier, x => `#${x}`, x => esc(t("{n} medals", { n: m.badges.filter(b => b.tier === x).length })))}
+      <div class="me-bar ${ch.length ? "dirty" : ""}"><span>${ch.length ? esc(t("{n} unsaved changes", { n: ch.length })) : esc(t(st.msg || "Everything is saved."))}${dupes.length ? ` · <b class="me-warn">${esc(t("{n} items are on two medals", { n: new Set(dupes).size }))}</b>` : ""}</span>
+        <span class="me-btns"><button type="button" class="btn ghost" id="me-undo" ${ch.length ? "" : "disabled"}>${esc(t("Undo changes"))}</button><button type="button" class="btn" id="me-save" ${ch.length && !st.busy ? "" : "disabled"}>${esc(t(st.busy ? "Saving…" : "Save"))}</button></span></div>
+      <div class="me-list">${list.map(b => { const x = ITEM_BY_NAME[draft[b.id]], was = saved[b.id], first = MEDAL_ITEM_FIRST[b.id];
+        const prev = MEDAL_ITEM[b.id]; MEDAL_ITEM[b.id] = draft[b.id]; const art = medalArt(b.tier, "have", "", b.cat, b.id); MEDAL_ITEM[b.id] = prev;
+        return `<article class="me-row ${draft[b.id] !== was ? "changed" : ""} ${st.open === b.id ? "open" : ""}" style="--tc:${TIER_COLOR[b.tier]}">
+          <div class="me-main"><span class="me-st">${art}</span>
+            <div class="me-txt"><h3>${esc(draft[b.id] || b.name)}</h3><p>${esc(medalHow(b.id, b.how))}</p>
+              <small>${x ? esc(t("{slot} · Tier {n}", { slot: t(ITEM_SLOTS.find(s => s[0] === x.slot)?.[1] || ""), n: x.tier })) : `<b class="me-warn">${esc(t("Not in the shop list"))}</b>`}${draft[b.id] !== was ? ` · ${esc(t("was {n}", { n: was }))}` : ""}</small></div>
+            <span class="me-act">${draft[b.id] !== first ? `<button type="button" class="linkish" data-reset="${b.id}">${esc(t("Default"))}</button>` : ""}<button type="button" class="btn ghost" data-open="${b.id}">${esc(t(st.open === b.id ? "Close" : "Change item"))}</button></span></div>
+          ${st.open === b.id ? picker(b) : ""}</article>`; }).join("")}</div>`;
+    view.querySelectorAll(".tiers a").forEach(a => a.addEventListener("click", e => { e.preventDefault(); st.tier = a.getAttribute("href").slice(1); st.open = null; draw(); }));
+    view.querySelectorAll("[data-open]").forEach(btn => btn.addEventListener("click", () => { st.open = st.open === btn.dataset.open ? null : btn.dataset.open; st.q = ""; draw(); view.querySelector(".me-row.open")?.scrollIntoView({ block: "nearest" }); }));
+    view.querySelectorAll("[data-reset]").forEach(btn => btn.addEventListener("click", () => { draft[btn.dataset.reset] = MEDAL_ITEM_FIRST[btn.dataset.reset]; draw(); }));
+    view.querySelectorAll("[data-pick]").forEach(btn => btn.addEventListener("click", () => { draft[st.open] = btn.dataset.pick; st.open = null; draw(); }));
+    const q = $("#me-q"); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); q.addEventListener("input", () => { st.q = q.value; draw(); }); }
+    $("#me-any")?.addEventListener("change", e => { st.any = e.target.checked; draw(); });
+    $("#me-undo")?.addEventListener("click", () => { Object.assign(draft, saved); st.open = null; draw(); });
+    $("#me-save")?.addEventListener("click", async () => {
+      st.busy = true; draw();
+      try {
+        const res = await fetch("/?type=medal_items", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: draft }) });
+        const r = await res.json().catch(() => ({}));
+        if (!res.ok || r.error) throw new Error(r.error || `HTTP ${res.status}`);
+        syncMedalItems(r.items); Object.assign(saved, r.items); Object.assign(draft, r.items);
+        memo.delete("type=medal_case"); memo.delete("type=site_data"); st.msg = "Saved. Everyone sees the new names now.";
+      } catch (e) { st.msg = String(e.message || e); toast?.(st.msg); }
+      st.busy = false; draw();
+    });
+  };
+  draw();
+}
+
 // one medal as a ticket: the stamp large on a mount in its tier colour, the words beside it
 function medalTicket(b, { label = "", holders = "", close = null, owned = false, meta = "" } = {}) {
   const it = medalItem(b.id), art = medalArt(b.tier, "have", owned ? label : "", b.cat, b.id);
   const stamp = owned ? (b.tier === "legendary" ? holo(art) : `<span class="tk-st">${art}</span>`) : `<span class="tk-st ghost">${art}</span>`;
   const pctv = close ? Math.max(0, Math.min(99.9, close.r * 100)) : 0, C = 2 * Math.PI * 16;
   return `<article class="ticket ${b.tier} ${owned ? "have" : "missing"}" style="--tc:${TIER_COLOR[b.tier]}">
-    <div class="tk-mount"><i class="tape a"></i><i class="tape b"></i>${stamp}
+    <div class="tk-mount">${stamp}
       ${!owned && close ? `<span class="tk-close" title="${esc(t("Closest: {n}", { n: close.names.join(", ") }))}"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" class="tr"/><circle cx="20" cy="20" r="16" class="fl" stroke-dasharray="${(C * pctv / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 20 20)"/></svg>${img(thumb(photoOf(close.names[0]), 64, 64), close.names[0])}<b>${Math.floor(pctv)}%</b></span>` : ""}</div>
-    <div class="tk-info"><span class="tk-tier">${esc(t(TIER_NAME[b.tier]))} · ${esc(t("{n} pts", { n: STAMP_VALUE[b.tier] }))}${it ? ` · <em>${esc(it.name)}</em>` : ""}</span>
+    <div class="tk-info"><span class="tk-tier">${esc(t(TIER_NAME[b.tier]))} · ${esc(t("{n} pts", { n: STAMP_VALUE[b.tier] }))}${it ? ` · ${esc(t("Tier {n} item", { n: it.tier }))}` : ""}</span>
       <h3>${esc(medalName(b.id, b.name))}</h3><p class="tk-how">${esc(medalHow(b.id, b.how))}</p>
       ${holders}${close ? `<p class="tk-meta">${L(esc(t("Closest: {who} · best {a} of {b}", { who: close.names.join(" & "), a: close.best, b: close.goal })))}</p>` : !owned && !meta ? `<p class="tk-meta">${esc(t("Nobody has come close yet."))}</p>` : ""}${meta}</div></article>`;
 }
@@ -2808,6 +2880,7 @@ async function route(restoreY) {
     if (top === "p" && parts[1]) await viewPlayer(soft, parts[1], parts[2], parts[3]);
     else if (top === "games") await viewGames(soft);
     else if (top === "match" && parts[1]) await viewMatch(soft, parts[1], parts[2]);
+    else if (top === "medals" && parts[1] === "edit") await viewMedalEdit();
     else if (top === "medals") await viewMedals(soft, parts[1]);
     else if (top === "weekly") await viewWeekly(soft, parts[1] === "current" ? "current" : "last");
     else if (top === "boards") await viewBoards(soft, parts[1]);
