@@ -11785,9 +11785,10 @@ async function runMilestonePosts(env, ctx) {
 // bot always agree. Years run on the squad's clock (UTC+3). Nothing is written to KV: the answer is
 // kept in memory for 10 minutes and in the edge cache for an hour.
 const ALMANAC_COLORS = { "1226015871": "#C9A227", "1002625397": "#2B6FA8", "1530178825": "#A3262A", "771748301": "#3D8B4F", "1117534927": "#8A4FB5" };
+// the year shown by default: this one, except in January, when last year's Almanac is still the news
 const almanacYear = q => {
-  const now = new Date(Date.now() + LOCAL_TZ_OFFSET_S * 1000).getUTCFullYear(), y = num(q);
-  return y >= 2024 && y <= now ? y : now;
+  const d = new Date(Date.now() + LOCAL_TZ_OFFSET_S * 1000), now = d.getUTCFullYear(), y = num(q);
+  return y >= 2024 && y <= now ? y : d.getUTCMonth() === 0 ? now - 1 : now;
 };
 const almanacBounds = y => [Date.UTC(y, 0, 1) / 1000 - LOCAL_TZ_OFFSET_S, Date.UTC(y + 1, 0, 1) / 1000 - LOCAL_TZ_OFFSET_S];
 const almanacLocal = s => { const d = new Date((s + LOCAL_TZ_OFFSET_S) * 1000); return { m: d.getUTCMonth(), h: d.getUTCHours(), day: d.toISOString().slice(0, 10), dow: d.getUTCDay() }; };
@@ -11850,7 +11851,7 @@ async function buildAlmanac(year, env, ctx) {
   ]);
   const mc = idx ? buildMedalCase(idx) : null;
   const P = squadIds.map((id, i) => hs[i] ? almanacPlayer(id, hs[i], y0, y1, mc) : null).filter(Boolean);
-  for (const p of P) { const pk = (Array.isArray(peaks) ? peaks : []).find(r => String(r.account_id) === p.id); p.peak = pk?.has_peak === false ? null : pk?.rank_name || null; }
+  for (const p of P) { const pk = (Array.isArray(peaks) ? peaks : []).find(r => String(r.account_id) === p.id); p.peak = pk?.has_peak === false || /^Obscurus/.test(pk?.rank_name || "") ? null : pk?.rank_name || null; }
   // teammates: games where both played on the same side (same result), and the times they met as opponents
   const pairs = [];
   for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
@@ -11891,7 +11892,7 @@ async function buildAlmanac(year, env, ctx) {
   const fmtH = h => `${Math.round(h)} h`, pctS = v => `${Math.round(v * 100)}%`;
   const awards = [];
   // an award everyone shares (or nobody earned) says nothing, so it's left out
-  const add = (key, title, t0, big, detail, artOf, shame = false) => { if (!t0 || !t0.who.length || t0.who.length > 2 || !t0.v) return; awards.push({ key, title, who: t0.who.map(p => p.name), big: big(t0.v, t0.who[0]), detail: detail(t0.v, t0.who[0]), art: artOf ? artOf(t0.who[0]) : t0.who[0].photo, shame }); };
+  const add = (key, title, t0, big, detail, artOf, shame = false) => { if (!t0 || !t0.who.length || t0.who.length > 3 || !t0.v) return; awards.push({ key, title, who: t0.who.map(p => p.name), big: big(t0.v, t0.who[0]), detail: detail(t0.v, t0.who[0]), art: artOf ? artOf(t0.who[0]) : t0.who[0].photo, shame }); };
   const bestG = top(p => p.best_game?.rating ?? null);
   add("goty", "Game of the year", bestG, v => `${v.toFixed(1)}%`, (v, p) => `${p.best_game.hero} · ${p.best_game.k}/${p.best_game.d}/${p.best_game.a}`, p => p.best_game.won ? p.best_game.gloat : p.best_game.crit);
   if (bestG) awards[awards.length - 1].match_id = bestG.who[0].best_game.id;
