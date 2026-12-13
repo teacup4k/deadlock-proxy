@@ -10,7 +10,7 @@ const EN_BOARD = {
   kill_record: ["Most kills in a game", "Most kills in a single game"],
   assist_record: ["Most assists in a game", "Most assists in a single game"],
   stats: ["Lifetime numbers", "All-time numbers, ranked by most kills in one game"],
-  commends: ["Valve MVP awards", "Valve's end-of-game MVP awards, all time"],
+  commends: ["MVP awards", "End-of-game MVP awards, all time"],
   weekly_stats: ["Last 7 days", "Rolling last seven days"],
   weekly_recap: ["Weekly recap", "Last Friday to Friday"],
   squad_carry: ["Squad carry", "Best player in squad wins this week"],
@@ -1346,7 +1346,7 @@ async function tabWeek(box, p, which, auto = false, fellBack = false) {
       <div class="stat"><small>${esc(t("Kills / deaths / assists"))}</small><b>${L(`${w.kills}/${w.deaths}/${w.assists}`)}</b></div>
       <div class="stat"><small>${esc(t("Hours"))}</small><b>${w.hours}</b></div>
       <div class="stat"><small>${esc(t("Rank points"))}</small><b style="color:${w.rank_points > 0 ? "var(--win)" : w.rank_points < 0 ? "var(--loss)" : "inherit"}">${L(signed(w.rank_points || 0))}</b></div>
-      <div class="stat"><small>${esc(t("Valve MVPs"))}</small><b>${w.mvps || 0}</b></div>
+      <div class="stat"><small>${esc(t("MVPs"))}</small><b>${w.mvps || 0}</b></div>
     </div>
     ${w.awards_won?.length ? `<h3 style="margin:4px 0 10px">${esc(t("Awards this week"))}</h3><div class="row">${w.awards_won.map(a => `<span class="chip" style="font-size:16px;padding:7px 11px">${esc(tx(a.replace(/^\S+\s/, "")))}</span>`).join("")}</div>` : ""}
     <div class="row" style="margin-top:20px">
@@ -1382,7 +1382,7 @@ const STORY = {
   climber: "{name} climbed {big} rank points.",
   hot: "{name} won {num} games in a row.",
   duo: "The pair to queue with was {name}: {big} together.",
-  mvp: "Valve's end-of-game MVP went to {name} {big} times.",
+  mvp: "{name} was the MVP {big} times.",
   badges: "{name} unlocked {big} new medals.",
   medic: "{name} kept everyone standing with {big} healing.",
   demo: "{name} knocked down {big} objective damage.",
@@ -1435,7 +1435,6 @@ async function viewWeekly(soft, which = "last") {
     const pic = h ? img(thumb((bad ? h.critical : h.gloat) || h.card, 300), h.name) : who.map(nm => img(thumb(photoOf(nm), 300, 360), nm)).join("");
     return `<article class="wk-aw2 ${bad ? "shame" : side === "fame" ? "fame" : ""} ${h ? "hero" : `n${who.length || 1}`}" style="--i:${i}">
       <span class="aw-pic">${pic}${h && who[0] ? `<span class="aw-who">${img(thumb(photoOf(who[0]), 80, 80), who[0])}</span>` : ""}</span>
-      ${a.emoji ? `<span class="aw-coin" aria-hidden="true">${esc(a.emoji)}</span>` : ""}
       <div class="aw-txt"><small>${esc(tx(a.title))}</small><span class="aw-big">${L(esc(a.big ?? ""))}</span><b>${esc(tx(a.name || who.join(" & ")))}</b>${a.detail ? `<i>${esc(tx(a.detail))}</i>` : ""}</div>
       ${side ? `<span class="aw-stamp" aria-hidden="true"><span>${esc(t(bad ? "Shame" : "Fame"))}</span></span>` : ""}</article>`; };
   const awards = r.awards.filter(a => a !== potw);
@@ -3042,13 +3041,13 @@ function vsTape(A, B, sa, sb) {
     ["Best rating ever", sa.best, sb.best, v => `${v.toFixed(1)}%`],
     ["Most kills in a game", sa.maxk, sb.maxk, v => n(v)],
     ["Longest win streak", sa.streak, sb.streak, v => n(v)],
-    ["Valve MVPs", sa.mvp, sb.mvp, v => n(v)],
+    ["MVPs", sa.mvp, sb.mvp, v => n(v)],
     ["Medals", A.medals?.count ?? 0, B.medals?.count ?? 0, v => n(v)],
     ["Hours played", sa.hours, sb.hours, v => n(Math.round(v))]
   ].filter(r => r[1] || r[2]);
   let wa = 0, wb = 0;
   const html = rows.map(([label, va, vb, fmt, low]) => {
-    const tot = va + vb, share = tot ? (low ? vb : va) / tot : .5, win = Math.abs(va - vb) < 1e-9 ? -1 : (low ? va < vb : va > vb) ? 0 : 1;
+    const tot = va + vb, share = tot ? (low ? vb : va) / tot : .5, win = fmt(va) === fmt(vb) ? -1 : (low ? va < vb : va > vb) ? 0 : 1;
     if (win === 0) wa++; else if (win === 1) wb++;
     return `<div class="vs-row ${win === 0 ? "wa" : win === 1 ? "wb" : "tie"}"><b class="va">${fmt(va)}</b><div class="vs-mid"><small>${esc(t(label))}</small><span class="vs-tug"><i style="width:${(share * 100).toFixed(1)}%"></i></span></div><b class="vb">${fmt(vb)}</b></div>`;
   }).join("");

@@ -2943,7 +2943,6 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
 .aw-pic{position:relative;display:block;clip-path:polygon(0 0,100% 0,84% 100%,0 100%);background:radial-gradient(85% 70% at 44% 100%,color-mix(in srgb,var(--accent) 55%,#3A2A1C),transparent 72%),repeating-conic-gradient(from -90deg at 44% 112%,rgba(255,236,190,.08) 0 6deg,transparent 6deg 12deg),#1E150E}
 .aw-pic>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 15%}
 .wk-aw2.hero .aw-pic>img{inset:10px auto 0 0;width:92%;height:calc(100% - 10px);object-fit:contain;object-position:50% 100%}
-.wk-aw2.n2 .aw-pic>img{width:62%}.wk-aw2.n2 .aw-pic>img+img{left:auto;right:12%;box-shadow:-3px 0 0 #1E150E}
 .aw-who{position:absolute;left:8px;bottom:8px;width:38px;height:38px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 2.5px var(--paper-hi),0 3px 8px rgba(0,0,0,.5)}
 .aw-who img{width:100%;height:100%;object-fit:cover}
 .aw-coin{position:absolute;right:10px;top:10px;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;font-size:21px;line-height:1;
@@ -3036,3 +3035,12 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
 .shot figcaption{display:flex;align-items:center;gap:8px}
 .shot figcaption>span{flex:1;min-width:0}
 @media (max-width:600px){.pf-dc .dc-btn{flex:1;justify-content:center;font-size:14.5px;padding-inline:8px}.pl-head .pl-dc{margin-inline-start:0}.wg-acts{justify-content:flex-start}}
+/* v63: a draw on the tape lights up both sides */
+.vs-row.tie .va{color:var(--ca)}.vs-row.tie .vb{color:var(--cb)}
+.vs-row.tie .va,.vs-row.tie .vb{font-size:27px;filter:saturate(1.3) brightness(.85)}
+@media (max-width:600px){.vs-row.tie .va,.vs-row.tie .vb{font-size:20px}}
+/* award cards: no emoji coins; two people share the frame half and half */
+.aw-txt{padding-right:16px}
+.wk-aw2.n2 .aw-pic>img,.wk-aw2.n2 .aw-pic>img+img{inset:0 auto 0 auto;width:50%;height:100%;object-fit:cover;object-position:50% 12%;box-shadow:none}
+.wk-aw2.n2 .aw-pic>img:first-child{left:0}
+.wk-aw2.n2 .aw-pic>img+img{left:50%;border-inline-start:3px solid var(--paper-hi)}

@@ -4113,7 +4113,7 @@ async function buildBentoMatchSvg(result, viewer, env, ctx, maxFetchBudget = 28,
   svg += column(theirs, PAD + COL_W + GAP, enemyTeam, isViewer ? `ENEMY · ${teamLabel(enemyTeam).toUpperCase()}` : teamLabel(enemyTeam).toUpperCase());
 
   const H = SY + 48 + 6 * RH + 5 * RG + 30;
-  svg += T(W / 2, H - 12, "MVP / KEY PLAYER = Valve's pick  ·  GRADE & RATING (0-100) = performance vs this lobby  ·  rows in lane order: yellow, blue, green  ·  dots = item tier", { anchor: "middle", fill: "#EFE6D3", size: 11, weight: "normal" });
+  svg += T(W / 2, H - 12, "MVP / KEY PLAYER = the game's own pick  ·  GRADE & RATING (0-100) = performance vs this lobby  ·  rows in lane order: yellow, blue, green  ·  dots = item tier", { anchor: "middle", fill: "#EFE6D3", size: 11, weight: "normal" });
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W * 2}" height="${H * 2}" shape-rendering="geometricPrecision" text-rendering="geometricPrecision" image-rendering="optimizeQuality">
   <defs>${defs}
@@ -4835,7 +4835,7 @@ function buildLedgerSvg(o) {
   const H = WIDE ? wideH : SY + 74 + 6 * RH + 100;
   if (!WIDE) svg += `<line x1="${M}" y1="${H - 76}" x2="${WW - M}" y2="${H - 76}" stroke="${K.brass}" stroke-width="1"/>`
     + T(WW / 2, H - 38, "Spikes (crosshair weapon, plus vitality, wisp spirit): souls spent per item type; the badge fills along that hero's breakpoints and catches fire past 4.8k.", { anchor: "middle", font: SERIF, italic: true, weight: "normal", size: 12, fill: K.muted })
-    + T(WW / 2, H - 56, WIDE ? "MVP and key players are Valve's picks. Grade compares each player to this lobby. Rows follow lane order: yellow, blue, green. Gold bar = souls, red bar = hero damage. Dots show item tier." : "MVP and key players are Valve's picks. Grade compares each player to this lobby. Rows follow lane order: yellow, blue, green. Dots show item tier.", { anchor: "middle", font: SERIF, italic: true, weight: "normal", size: 12, fill: K.muted });
+    + T(WW / 2, H - 56, WIDE ? "MVP and key players are the game's own picks. Grade compares each player to this lobby. Rows follow lane order: yellow, blue, green. Gold bar = souls, red bar = hero damage. Dots show item tier." : "MVP and key players are the game's own picks. Grade compares each player to this lobby. Rows follow lane order: yellow, blue, green. Dots show item tier.", { anchor: "middle", font: SERIF, italic: true, weight: "normal", size: 12, fill: K.muted });
 
   // binding: leather, paper, brass rules, deco corner fans
   const fan = (cx, cy, rot) => {
@@ -5681,8 +5681,8 @@ async function buildMatchScoreboard(matchId, env, ctx, skipAccolades = false) {
   // the two don't always agree, so both get their own ready-to-use fields.
   const officialMvpEntry = scored.find(p => p.is_official_mvp) || null;
   const officialMvpText = officialMvpEntry
-  ? `🏆 ${officialMvpEntry.hero_emoji} ${officialMvpEntry.label} was Valve's official match MVP`
-  : "No official Valve MVP rank was found on this match's payload.";
+  ? `🏆 ${officialMvpEntry.hero_emoji} ${officialMvpEntry.label} was the match MVP`
+  : "No MVP was found on this match's payload.";
 
   // NEW: squad-only nemesis summary, same "only your squad's members"
   // pattern as squad_scoreboard_text above - who killed each squad member
@@ -7630,7 +7630,7 @@ function posterAwardWall(kit, imgs, cells, box = null) {
 const POSTER_BOARDS = {
   squad: "The squad",
   rank: "Rank standings", peak: "Season peak", movement: "Rank movement",
-  stats: "Kill record", commends: "Valve MVP awards", kill_record: "Most kills · one game",
+  stats: "Kill record", commends: "MVP awards", kill_record: "Most kills · one game",
   assist_record: "Most assists · one game", weekly_stats: "Last 7 days", weekly_recap: "Weekly recap",
   squad_carry: "Squad carry", badges: "Badge reputation", best_game: "Best game ever",
   lineup: "Best lineups", synergy: "Best hero pairs", weekly_moments: "Weekly moments",
@@ -7711,7 +7711,7 @@ async function buildPosterSvg(board, env, ctx, opts = {}) {
     const d = (await getCachedLeaderboard(board, env, ctx)) || [];
     const val = r => board === "stats" ? r.metrics?.records?.most_kills ?? 0 : r.metrics?.mvp_count ?? 0;
     const max = Math.max(...d.map(val), 1);
-    sub = board === "stats" ? "Lifetime numbers · ranked by most kills in one game" : "Valve's end-of-game MVP awards · all time";
+    sub = board === "stats" ? "Lifetime numbers · ranked by most kills in one game" : "End-of-game MVP awards · all time";
     rows = d.map(r => { const m = r.metrics || {}; return { account_id: r.account_id, name: r.nickname, label: board === "stats" ? "Most kills, one game" : "MVP awards", value: fmtNum(val(r)), pct: val(r) / max,
       chips: board === "stats" ? [["Win rate", wr(m)], ["KDA", m.deaths ? ((m.kills + m.assists) / m.deaths).toFixed(2) : "—"], ["Games", fmtNum(m.matches_played)], ["Kills", fmtNum(m.kills)]]
         : [["Top 3", fmtNum(m.top3_count)], ["Games", fmtNum(m.matches_played)], ["MVP rate", m.matches_played ? `${Math.round(100 * (m.mvp_count || 0) / m.matches_played)}%` : "—"], ["Win rate", wr(m)]],
@@ -8211,7 +8211,7 @@ async function computeWeeklyReport(env, ctx, which = "last") {
   const pairList = Object.values(pairs).filter(x => x.games >= 3).sort((a, b) => b.wins / b.games - a.wins / a.games || b.games - a.games);
   if (pairList[0]) { const d = pairList[0]; serious.push(A("duo", "🤝", "Dream Team", d.ids, `${d.wins}–${d.games - d.wins}`, `together · ${Math.round(100 * d.wins / d.games)}% wins`, `**${wkNames(d.ids)}** · **${d.wins}–${d.games - d.wins}** together (${Math.round(100 * d.wins / d.games)}%)`)); }
   const mvp = top(active, p => p.mvp, 0);
-  if (mvp) serious.push(A("mvp", "🏅", "Valve's Favourite", [mvp.id], `${mvp.mvp} MVP`, `official MVPs · ${mvp.games} games`, `**${wkName(mvp.id)}** · **${mvp.mvp}** official MVPs`));
+  if (mvp) serious.push(A("mvp", "🏅", "Most MVPs", [mvp.id], `${mvp.mvp} MVP`, `MVPs · ${mvp.games} games`, `**${wkName(mvp.id)}** · **${mvp.mvp}** MVPs`));
   const hunter = top(active, p => p.badges.length, 0);
   if (hunter) serious.push(A("badges", "🎖️", "Badge Hunter", [hunter.id], `${hunter.badges.length}`, "new badges unlocked", `**${wkName(hunter.id)}** · **${hunter.badges.length}** new badges (${hunter.badges.slice().sort((a, b) => b.order - a.order).slice(0, 3).map(b => `${b.emoji} ${b.name}`).join(", ")})`));
   const medic = top(active, p => p.heal, 0);
@@ -9674,7 +9674,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "62";
+const SITE_BUILD = "63";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9963,7 +9963,7 @@ const SITE_BOARDS = [
 const SITE_BOARD_SUB = {
   squad: "Rank, average rating, medals and best game this week", rank: "Current rank this season", peak: "Highest rank reached this season",
   movement: "Rank points gained or lost in the last 7 days", best_game: "Highest-rated game on record", kill_record: "Most kills in a single game",
-  assist_record: "Most assists in a single game", stats: "Lifetime numbers, ranked by most kills in one game", commends: "Valve's end-of-game MVP awards, all time",
+  assist_record: "Most assists in a single game", stats: "Lifetime numbers, ranked by most kills in one game", commends: "End-of-game MVP awards, all time",
   weekly_stats: "Rolling last 7 days", weekly_recap: "Last Friday to Friday", squad_carry: "Best player in squad wins this week",
   weekly_moments: "The games worth remembering since Friday", lineup: "Who plays best together: every lineup, duo and hero pair, filtered by who, mode and time",
   synergy: "Two of you, one hero each: which picks win together", badges: "Medal points: Legendary 50, Rare 15, Uncommon 5, Common 1"
@@ -11451,10 +11451,10 @@ async function dcVsData(aId, bId, env, ctx) {
     ["Win rate", sa.wr, sb.wr, v => `${Math.round(v * 100)}%`], ["Avg rating", sa.rating, sb.rating, v => `${v.toFixed(1)}%`],
     ["KDA", sa.kda, sb.kda, v => v.toFixed(2)], ["Kills a game", sa.k, sb.k, v => v.toFixed(1)], ["Deaths a game", sa.d, sb.d, v => v.toFixed(1), true],
     ["Assists a game", sa.a, sb.a, v => v.toFixed(1)], ["Souls a game", sa.souls, sb.souls, v => fmtNum(v)], ["Best rating ever", sa.best, sb.best, v => `${v.toFixed(1)}%`],
-    ["Longest win streak", sa.streak, sb.streak, v => fmtNum(v)], ["Valve MVPs", sa.mvp, sb.mvp, v => fmtNum(v)], ["Medals", medals(aId), medals(bId), v => fmtNum(v)]
+    ["Longest win streak", sa.streak, sb.streak, v => fmtNum(v)], ["MVPs", sa.mvp, sb.mvp, v => fmtNum(v)], ["Medals", medals(aId), medals(bId), v => fmtNum(v)]
   ].filter(r => r[1] || r[2]);
   let wa = 0, wb = 0;
-  for (const [, va, vb, , low] of rows) { if (Math.abs(va - vb) < 1e-9) continue; if (low ? va < vb : va > vb) wa++; else wb++; }
+  for (const [, va, vb, fmt, low] of rows) { if (fmt(va) === fmt(vb)) continue; if (low ? va < vb : va > vb) wa++; else wb++; }
   return { A: SQUAD_MAP[aId], B: SQUAD_MAP[bId], ra: rk(aId), rb: rk(bId), sa, sb, J, rows, wa, wb };
 }
 async function buildVsSvg(aId, bId, env, ctx) {
@@ -11481,10 +11481,10 @@ async function buildVsSvg(aId, bId, env, ctx) {
   y += 26;
   for (const [label, va, vb, fmt, low] of v.rows) {
     y += rh;
-    const tot = va + vb, share = tot ? (low ? vb : va) / tot : 0.5, win = Math.abs(va - vb) < 1e-9 ? -1 : (low ? va < vb : va > vb) ? 0 : 1;
-    const bx = cx0 + 150, bw = cw - 300;
-    s += T(cx0 + 136, y + 4, fmt(va), { anchor: "end", size: win === 0 ? 40 : 34, fill: win === 0 ? "#8A6510" : K.faint })
-      + T(cx1 - 136, y + 4, fmt(vb), { anchor: "start", size: win === 1 ? 40 : 34, fill: win === 1 ? "#1F5585" : K.faint })
+    const tot = va + vb, share = tot ? (low ? vb : va) / tot : 0.5, win = fmt(va) === fmt(vb) ? -1 : (low ? va < vb : va > vb) ? 0 : 1;
+    const bx = cx0 + 150, bw = cw - 300, hiA = win !== 1, hiB = win !== 0;
+    s += T(cx0 + 136, y + 4, fmt(va), { anchor: "end", size: hiA ? 40 : 34, fill: hiA ? "#8A6510" : K.faint })
+      + T(cx1 - 136, y + 4, fmt(vb), { anchor: "start", size: hiB ? 40 : 34, fill: hiB ? "#1F5585" : K.faint })
       + T(mid, y - 14, label, { anchor: "middle", size: 22, fill: K.muted })
       + `<rect x="${bx}" y="${y - 4}" width="${bw}" height="14" rx="7" fill="${DC_BLUE}"/><rect x="${bx}" y="${y - 4}" width="${(bw * share).toFixed(1)}" height="14" rx="7" fill="${DC_GOLD}"/>`
       + `<rect x="${(bx + bw * share - 1.5).toFixed(1)}" y="${y - 6}" width="3" height="18" fill="${K.paper}"/>`;
