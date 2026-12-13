@@ -2540,7 +2540,6 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 @media (max-width:700px){.slip,.slip.compact,.slip:not(.compact){--pw:calc((100% + 2px) / var(--n));grid-template-columns:minmax(0,1fr)}.panel:last-child{border-inline-end:0}}
 .slip:not(.compact)[style*="--n:4"],.slip:not(.compact)[style*="--n:5"]{--pw:86px}
 @media (max-width:700px){.slip:not(.compact)[style*="--n:4"],.slip:not(.compact)[style*="--n:5"]{--pw:calc((100% + 2px) / var(--n))}}
-.slip:not(.compact)[style*="--n:4"] .panel img,.slip:not(.compact)[style*="--n:5"] .panel img{top:0;object-fit:cover;object-position:50% 0}
 @media (max-width:700px){.slip:not(.compact) .fan::after{display:none}.slip:not(.compact) .stamp{top:131px;transform:rotate(-5deg) scale(.88);transform-origin:100% 0}.slip:not(.compact) .slip-head{padding-inline-end:64px}}
 /* ---- /medals/edit (teacup only) ---- */
 .me-bar{position:sticky;top:8px;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:14px 0;padding:10px 14px;border-radius:12px;background:var(--paper-hi);border:1px solid var(--line);box-shadow:0 6px 18px rgba(28,20,13,.12);font:600 15px var(--cond);color:var(--ink-2)}
@@ -2571,3 +2570,87 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 @media (max-width:600px){.me-main{grid-template-columns:56px minmax(0,1fr);padding:10px}.me-st .medal-art{width:52px;height:62px}.me-act{grid-column:1/-1;justify-content:flex-end}.me-items{grid-template-columns:1fr 1fr}}
 .me-bar.dirty #me-save:not(:disabled){background:var(--ink);color:var(--paper-hi);border-color:var(--ink)}
 .ticket .hchip i{display:none}
+/* ===================== v54: whole busts, bigger items, nothing scrolls sideways ===================== */
+/* history cards: the slanted frame holds the whole bust, standing upright on a sunburst (never zoomed to a face) */
+.gc-art{overflow:hidden;background:radial-gradient(85% 70% at 44% 100%,color-mix(in srgb,var(--res) 58%,#3A2A1C),transparent 72%),repeating-conic-gradient(from -90deg at 44% 112%,rgba(255,236,190,.075) 0 6deg,transparent 6deg 12deg),#1E150E}
+.gc-art img{inset:9px auto 0 6%;width:100%;height:calc(100% - 9px);object-fit:contain;object-position:50% 100%;transform-origin:50% 100%}
+a.gc:hover .gc-art img{transform:scale(1.05)}
+.gc-art::after{background:linear-gradient(0deg,rgba(20,12,8,.5),transparent 36%)}
+@media (min-width:1181px){.gc{grid-template-columns:176px minmax(150px,1fr) 150px 140px auto;min-height:124px}}
+/* items: big enough to read at a glance */
+.gc-items .slots{--sz:42px}
+.slots .it img{width:calc(var(--sz) - 6px);height:calc(var(--sz) - 6px)}
+.slots .it em{height:14px;font-size:10px;line-height:14px}
+@media (max-width:1180px){.gc-items .slots{--sz:36px}}
+@media (max-width:600px){.gc-items{justify-self:stretch}.gc-items .slots{--sz:min(48px,calc((100vw - 110px) / 6))}
+  table.lgr.m-flex .slots{--sz:min(48px,calc((100vw - 112px) / 6))}}
+/* home roster: never a sideways strip. Tablets: five across; phones: a podium of three over two */
+@media (max-width:1000px){.roster{grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible;padding-bottom:0;scroll-snap-type:none;gap:12px}}
+@media (max-width:720px){
+  .roster{grid-template-columns:repeat(6,minmax(0,1fr));gap:16px 10px}
+  .roster .op{grid-column:span 2}
+  .roster .op:nth-child(4){grid-column:2/span 2}
+  .roster .op:nth-child(5){grid-column:4/span 2}
+  .roster .op-name{font-size:19px}
+  .roster .op-rank{font-size:12.5px;line-height:1.2}
+  .roster .plaque{padding:8px 5px 9px}
+  .roster .op-week{gap:5px;padding:4px 6px;font-size:12.5px}
+  .roster .op-week b{display:none}
+  .roster .op-last{gap:5px;margin-top:6px;font-size:12.5px}
+  .roster .op-last img{width:24px;height:24px}
+  .roster .op-last>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+/* player tabs on phones: chips that wrap instead of a strip that scrolls */
+@media (max-width:720px){
+  .subtabs{flex-wrap:wrap;overflow:visible;border-bottom:0;gap:6px;margin:18px 0 16px}
+  .subtabs a{border:1.5px solid var(--line);border-radius:999px;padding:6px 13px;font-size:15.5px;background:var(--paper-hi)}
+  .subtabs a[aria-current="page"]{border-color:var(--leather)}
+}
+/* medal collections on phones: two across */
+@media (max-width:720px){
+  .cabinet{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:row;grid-auto-columns:auto;overflow:visible;scroll-snap-type:none;padding-bottom:0;gap:10px}
+  .cab:last-child:nth-child(odd){grid-column:1/-1;width:calc(50% - 5px);justify-self:center}
+}
+/* weekly box score fits a phone */
+@media (max-width:600px){
+  .wk-box th,.wk-box td{padding:6px 4px;font-size:14px}
+  .wk-box td a{gap:5px}.wk-box td a img{width:24px;height:24px}
+  .wk-box .wk-rec{display:none}
+}
+/* tables on phones: one block per row, nothing to scroll sideways */
+@media (max-width:600px){
+  .lgr-scroll:has(>table.m-flex),.lgr-scroll:has(>table.st){overflow:visible}
+  .lgr.hz.m-flex{min-width:0}
+  table.lgr.hz.m-flex tr.lgr-r td[data-l]{font-size:15px}
+  table.lgr.st{display:block;width:100%;min-width:0}
+  table.lgr.st thead{display:none}
+  table.lgr.st tbody{display:block}
+  table.lgr.st tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 8px;padding:10px 12px;border-bottom:1px solid rgba(156,135,99,.3);background:var(--paper-hi)}
+  table.lgr.st tr td{display:block;padding:0;border:0;text-align:start;white-space:normal;background:none}
+  table.lgr.st tr td.c-pl{grid-column:1/4;align-self:center;font:700 15px/1.2 var(--cond)}
+  table.lgr.st tr td.st-me{grid-column:4;text-align:end}
+  table.lgr.st tr td.st-me b{font-size:21px}
+  table.lgr.st tr td[data-l]:nth-child(n){display:block;font-size:15px}
+  table.lgr.st tr td[data-l]::before{content:attr(data-l);display:block;font:600 11px/1.2 var(--cond);color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  table.lgr.st tr.st-group{display:block;padding:0;border:0;background:none}
+  table.lgr.st tr.st-group td{display:block;padding:10px 12px 6px}
+}
+/* lists that scroll inside a box: no grey scrollbar, a soft fade says there's more */
+.bb-pick,.imp-wall,.hero-grid,.acct-heroes,.me-items,.wv-log{scrollbar-width:none;padding-bottom:22px;-webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(180deg,#000 calc(100% - 26px),transparent)}
+.bb-pick::-webkit-scrollbar,.imp-wall::-webkit-scrollbar,.hero-grid::-webkit-scrollbar,.acct-heroes::-webkit-scrollbar,.me-items::-webkit-scrollbar,.wv-log::-webkit-scrollbar{display:none}
+@media (max-width:720px){
+  .roster .frame-in img.rankb{width:34px;height:34px;inset-inline-end:5px;bottom:5px}
+  .roster .place{font-size:22px;inset-inline-start:8px;top:6px}
+}
+@media (max-width:600px){
+  .hx-bar .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);width:100%}
+  .hx-bar .seg button{padding-inline:4px;font-size:14px;line-height:1.1;white-space:normal}
+  .hx-sum{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .hx-sum>div:nth-child(4){grid-column:span 2}
+  .hx-sum>div:last-child,.hx-sum>:last-child:nth-child(odd){grid-column:span 2}
+}
+@media (min-width:601px){.gc-res{font-size:18px;left:7px;bottom:7px;padding:3px 9px 2px}}
+/* scoreboard builds: bigger icons, the table still fits the sheet */
+.lgr .slots{--sz:39px;gap:4px 3px}
+.lgr td.c-build{padding-inline:4px 6px}
+@container (max-width:1060px){.lgr .slots{--sz:32px}}

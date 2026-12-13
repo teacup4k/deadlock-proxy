@@ -773,7 +773,7 @@ function hxCards(rows, h, p) {
     if (HS.sort === "date" && dt) { const label = dt.toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }); if (label !== day) { day = label; const same = rows.filter(x => x.start && new Date(x.start * 1000).toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }) === label); const w = same.filter(x => x.won).length; head = `<div class="gc-day"><b>${esc(label)}</b><span>${esc(t("{w}–{l} on this page", { w, l: same.length - w }))}</span></div>`; } }
     const tag = href ? "a" : "div", rating = r.rating != null ? gradeOf(r.rating) : null;
     return `${head}<${tag} class="gc ${r.won ? "won" : "lost"} ${brawl ? "brawl" : ""}" ${href ? `href="${href}"` : ""} style="--i:${i}">
-      <div class="gc-art">${img(thumb(art, 360, 300), hero[0] || "")}<span class="gc-res">${esc(t(r.won ? "Win" : "Loss"))}</span></div>
+      <div class="gc-art">${img(thumb(art, 300), hero[0] || "")}<span class="gc-res">${esc(t(r.won ? "Win" : "Loss"))}</span></div>
       <div class="gc-main"><div class="gc-hero"><b>${esc(hero[0] || "?")}</b>${r.mvp === 1 ? `<span class="tag">MVP</span>` : r.mvp === 2 ? `<span class="tag key">KEY</span>` : ""}</div>
         <div class="gc-meta">${hxModeTag(r)}<span>${esc(r.start ? ago(r.start) : "")}</span><span class="dot">·</span><span>${clock(r.dur)}</span></div></div>
       <div class="gc-kda"><div class="gc-line"><b>${r.k}</b><i>/</i><b class="d">${r.d}</b><i>/</i><b>${r.a}</b></div><small>${esc(t("KDA {x}", { x: kda.toFixed(1) }))}${r.souls != null ? ` · ${esc(t("{n} souls", { n: k(r.souls) }))}` : ""}</small></div>
@@ -873,15 +873,15 @@ async function tabHeroes(box, p) {
             ${nx ? `<span class="hz-next"><i style="width:${Math.round(100 * e.n / nx)}%"></i><small>${esc(t("{n} more games to mastery level {m}", { n: nx - e.n, m: (mastery(nx) || [0, "1"])[1] }))}</small></span>` : `<span class="hz-next max"><small>${esc(t("Top mastery"))}</small></span>`}</span>
         </button>`; }).join("")}</div>
       <p class="muted hz-note">${esc(t("Every hero {name} has played (Street Brawl left out). Click a hero to see those games.", { name: p.name }))}</p>
-      <div class="lgr-sheet"><div class="lgr-scroll"><table class="lgr hz"><thead><tr>${COLS.map(th).join("")}</tr></thead><tbody>${list.map(e => { const x = ext[e.id] || {}, hero = h.heroes[e.id] || [];
+      <div class="lgr-sheet"><div class="lgr-scroll"><table class="lgr hz m-flex"><thead><tr>${COLS.map(th).join("")}</tr></thead><tbody>${list.map(e => { const x = ext[e.id] || {}, hero = h.heroes[e.id] || [];
         return `<tr class="lgr-r click" data-hero="${e.id}"><td class="c-pl"><div class="lgr-who">${img(thumb(hero[1], 88, 88), hero[0], "lgr-hero")}<div class="lgr-nm"><b><span class="nmx">${esc(hero[0] || "?")}</span>${e.mvp ? `<span class="tag">${e.mvp}× MVP</span>` : ""}</b></div></div></td>
-          <td class="num"><b>${e.n}</b><i class="hb" style="width:${(100 * e.n / maxN).toFixed(1)}%"></i></td>
-          <td class="num ${e.w / e.n >= .55 ? "good" : e.w / e.n <= .45 ? "bad" : ""}"><b>${Math.round(100 * e.w / e.n)}%</b><small class="hz-rec">${e.w}–${e.n - e.w}</small></td>
-          <td class="num">${L(`${(e.k / e.n).toFixed(1)} / ${(e.d / e.n).toFixed(1)} / ${(e.a / e.n).toFixed(1)}`)}</td>
-          <td class="num">${e.sn ? k(e.souls / e.sn) : "—"}</td>
-          <td class="num">${e.rn ? `${Math.round(e.rs / e.rn)}%<small class="hz-rec">${e.rn}</small>` : "—"}</td>
-          <td class="num">${x.networth_per_min != null ? Math.round(x.networth_per_min) : "—"}</td><td class="num">${x.damage_per_min != null ? Math.round(x.damage_per_min) : "—"}</td>
-          <td class="num">${accTxt(x.accuracy)}</td><td class="num"><small>${esc(e.last ? ago(e.last) : "—")}</small></td></tr>`; }).join("")}</tbody></table></div></div>`;
+          <td class="num" data-l="${esc(t("Games"))}"><b>${e.n}</b><i class="hb" style="width:${(100 * e.n / maxN).toFixed(1)}%"></i></td>
+          <td class="num ${e.w / e.n >= .55 ? "good" : e.w / e.n <= .45 ? "bad" : ""}" data-l="${esc(t("Win rate"))}"><b>${Math.round(100 * e.w / e.n)}%</b><small class="hz-rec">${e.w}–${e.n - e.w}</small></td>
+          <td class="num" data-l="${esc(t("K / D / A"))}">${L(`${(e.k / e.n).toFixed(1)} / ${(e.d / e.n).toFixed(1)} / ${(e.a / e.n).toFixed(1)}`)}</td>
+          <td class="num" data-l="${esc(t("Avg souls"))}">${e.sn ? k(e.souls / e.sn) : "—"}</td>
+          <td class="num" data-l="${esc(t("Rating"))}">${e.rn ? `${Math.round(e.rs / e.rn)}%<small class="hz-rec">${e.rn}</small>` : "—"}</td>
+          <td class="num" data-l="${esc(t("Souls/min"))}">${x.networth_per_min != null ? Math.round(x.networth_per_min) : "—"}</td><td class="num" data-l="${esc(t("Dmg/min"))}">${x.damage_per_min != null ? Math.round(x.damage_per_min) : "—"}</td>
+          <td class="num" data-l="${esc(t("Accuracy"))}">${accTxt(x.accuracy)}</td><td class="num" data-l="${esc(t("Last played"))}"><small>${esc(e.last ? ago(e.last) : "—")}</small></td></tr>`; }).join("")}</tbody></table></div></div>`;
   };
   draw();
   box.onclick = e => {
@@ -1016,8 +1016,8 @@ async function tabStats(box, p) {
     <p class="muted st-note">${esc(t("Your average next to the squad's and everyone at {rank} over the last 30 days. Green means better than players at your rank. Best 10% is what your top games reach.", { rank: st.rank_label || t("your rank") }))}</p>
     <div class="lgr-sheet"><div class="lgr-scroll"><table class="lgr st"><thead><tr><th class="c-pl">${esc(t("Stat"))}</th><th>${esc(t("Your average"))}</th><th>${esc(t("Typical game"))}</th><th>${esc(t("Your best 10%"))}</th><th>${esc(t("Squad average"))}</th><th>${esc(t(st.rank_label ? `${st.rank_label} average` : "Rank average"))}</th></tr></thead>
       ${STAT_ROWS.map(([group, list]) => `<tbody><tr class="st-group"><td colspan="6">${esc(t(group))}</td></tr>${list.map(([key, label, kind]) => { const m = me[key] || {}, low = kind === "low";
-        return `<tr><td class="c-pl">${esc(t(label))}</td><td class="num st-me ${cmp(m.avg, rk[key]?.avg, kind)}"><b>${statFmt(m.avg, kind)}</b></td><td class="num">${statFmt(m.percentile50, kind)}</td>
-          <td class="num">${statFmt(low ? m.percentile10 : m.percentile90, kind)}</td><td class="num">${statFmt(sq[key]?.avg, kind)}</td><td class="num">${statFmt(rk[key]?.avg, kind)}</td></tr>`; }).join("")}</tbody>`).join("")}
+        return `<tr><td class="c-pl">${esc(t(label))}</td><td class="num st-me ${cmp(m.avg, rk[key]?.avg, kind)}"><b>${statFmt(m.avg, kind)}</b></td><td class="num" data-l="${esc(t("Typical"))}">${statFmt(m.percentile50, kind)}</td>
+          <td class="num" data-l="${esc(t("Best 10%"))}">${statFmt(low ? m.percentile10 : m.percentile90, kind)}</td><td class="num" data-l="${esc(t("Squad"))}">${statFmt(sq[key]?.avg, kind)}</td><td class="num" data-l="${esc(st.rank_label || t("Rank"))}">${statFmt(rk[key]?.avg, kind)}</td></tr>`; }).join("")}</tbody>`).join("")}
     </table></div></div>` : `<div class="note">${esc(t("deadlock-api didn't send the per-game numbers just now. Try again in a minute."))}</div>`}`;
 }
 
