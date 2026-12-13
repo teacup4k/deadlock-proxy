@@ -2368,9 +2368,11 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 @media (max-width:1000px){.bb-slot.empty~.bb-slot.empty{display:none}}
 
 /* slips: the art fills each panel (Gloat for a win, Critical for a loss), face in view */
-.panel img{top:0;left:-12%;width:124%;height:100%;max-width:none;object-fit:cover;object-position:50% 8%;transform:skewX(11deg) translateX(calc(var(--mx,0) * -5px))}
+/* the whole bust in view: sized by height, never zoomed past the frame */
+.panel img{top:5%;left:-6%;width:112%;height:100%;max-width:none;object-fit:contain;object-position:50% 100%;transform:skewX(11deg) translateX(calc(var(--mx,0) * -5px))}
 .panel:first-child{inset-inline-start:-26px;width:calc(var(--pw) + 22px)}
-.panel:first-child img{left:-4%;width:116%}
+.panel:first-child img{left:6%;width:100%}
+.panel{background:radial-gradient(70% 80% at 50% 45%,color-mix(in srgb,var(--res) 38%,#3A2A1C),#1E150E)}
 .slip:not(.compact){--pw:122px;--step:86px}
 .slip.loss .panel img{filter:saturate(.85) contrast(1.04)}
 /* ---- medals page: player collections ---- */
@@ -2525,4 +2527,4 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 @media (max-width:900px){.wk-top{grid-template-columns:1fr}.wk-potw{min-height:300px}.wk-fs{grid-template-columns:1fr}}
 @media (max-width:600px){.wk-tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.wk-tile{padding:8px 9px}.wk-tile b{font-size:24px}.wk-awards{grid-template-columns:1fr}}
 @media (pointer:coarse){.bb-ctl button{min-width:34px;min-height:34px}.bb-del{min-width:34px;min-height:34px}}
-@media (max-width:700px){.slip:not(.compact){grid-template-rows:124px auto}.slip:not(.compact) .panel img{object-position:50% 4%}}
+@media (max-width:700px){.slip:not(.compact){grid-template-rows:124px auto}}
