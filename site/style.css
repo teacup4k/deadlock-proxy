@@ -2570,3 +2570,4 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 .me-it.used{opacity:.55}
 @media (max-width:600px){.me-main{grid-template-columns:56px minmax(0,1fr);padding:10px}.me-st .medal-art{width:52px;height:62px}.me-act{grid-column:1/-1;justify-content:flex-end}.me-items{grid-template-columns:1fr 1fr}}
 .me-bar.dirty #me-save:not(:disabled){background:var(--ink);color:var(--paper-hi);border-color:var(--ink)}
+.ticket .hchip i{display:none}

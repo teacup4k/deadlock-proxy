@@ -1288,7 +1288,7 @@ async function viewMedalEdit() {
 
 // one medal as a ticket: the stamp large on a mount in its tier colour, the words beside it
 function medalTicket(b, { label = "", holders = "", close = null, owned = false, meta = "" } = {}) {
-  const it = medalItem(b.id), art = medalArt(b.tier, "have", owned ? label : "", b.cat, b.id);
+  const it = medalItem(b.id), art = medalArt(b.tier, "have", "", b.cat, b.id); // no postmark on tickets
   const stamp = owned ? (b.tier === "legendary" ? holo(art) : `<span class="tk-st">${art}</span>`) : `<span class="tk-st ghost">${art}</span>`;
   const pctv = close ? Math.max(0, Math.min(99.9, close.r * 100)) : 0, C = 2 * Math.PI * 16;
   return `<article class="ticket ${b.tier} ${owned ? "have" : "missing"}" style="--tc:${TIER_COLOR[b.tier]}">
