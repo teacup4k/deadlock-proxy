@@ -2528,12 +2528,13 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 @media (max-width:600px){.wk-tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.wk-tile{padding:8px 9px}.wk-tile b{font-size:24px}.wk-awards{grid-template-columns:1fr}}
 @media (pointer:coarse){.bb-ctl button{min-width:34px;min-height:34px}.bb-del{min-width:34px;min-height:34px}}
 @media (max-width:700px){.slip:not(.compact){grid-template-rows:124px auto}}
-/* straight, upright frames: no slant on the game cards */
-.panel{transform:none;inset-inline-start:calc(var(--i) * var(--pw));width:var(--pw)}
-.slip:hover .panel{transform:none}
-.panel:first-child{inset-inline-start:0;width:var(--pw)}
-.panel img,.panel:first-child img{left:0;width:100%;transform:translateX(calc(var(--mx,0) * -4px))}
-.slip{grid-template-columns:calc(var(--n) * var(--pw) + 18px) minmax(0,1fr)}
+/* slanted frames, upright heroes: the frame leans, the picture inside is turned back straight */
+.panel{--off:12px;transform:skewX(-11deg);transform-origin:50% 50%;inset-inline-start:calc(var(--i) * var(--pw) - var(--off));width:var(--pw)}
+.slip:hover .panel{transform:skewX(-11deg)}
+.panel:first-child{inset-inline-start:calc(0px - var(--off));width:var(--pw)}
+.slip[style*="--n:4"] .panel,.slip[style*="--n:5"] .panel{--off:20px}
+.panel img,.panel:first-child img{left:-14%;width:128%;transform:skewX(11deg) translateX(calc(var(--mx,0) * -4px))}
+.slip{grid-template-columns:calc(var(--n) * var(--pw) + 4px) minmax(0,1fr)}
 .slip:not(.compact){--pw:104px}
 .slip.compact{--pw:72px}
 @media (max-width:700px){.slip,.slip.compact,.slip:not(.compact){--pw:calc((100% + 2px) / var(--n));grid-template-columns:minmax(0,1fr)}.panel:last-child{border-inline-end:0}}
