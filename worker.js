@@ -9694,7 +9694,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "54";
+const SITE_BUILD = "55";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9922,7 +9922,7 @@ async function squadLiveMatches(env) {
 }
 
 const SITE_HOSTS = new Set(["fairfaxstats.com", "www.fairfaxstats.com"]);
-const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|play|about|test|p|match|site)(\/|$)/;
+const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|play|about|test|p|match|vs|site)(\/|$)/;
 
 // One match, trimmed down for the website's scoreboard (the full scoreboard JSON is over 1 MB).
 const SITE_LANES = { 1: "Yellow", 4: "Blue", 6: "Green" };
@@ -10118,6 +10118,8 @@ async function sitePreview(url, env, ctx) {
   if (top === "imposter" && parts[1]) return { ...base, title: "Imposter · Fairfax party games", desc: "Join the table: everyone gets the same secret hero except one. Give clues, vote out the faker." };
   if (top === "wavelength" && parts[1]) return { ...base, title: "Wavelength · Fairfax party games", desc: "Join the table: one of you gives a hint, everyone turns their needle to match." };
   if (top === "play") return { ...base, title: "Party games · Fairfax", desc: "Wavelength and Imposter for the squad, right in the browser." };
+  if (top === "vs") { const nm = x => Object.values(SQUAD_MAP).find(v => v.toLowerCase() === String(x || "").toLowerCase()); const a = nm(parts[1]), b = nm(parts[2]);
+    return { ...base, title: a && b ? `${a} vs ${b} · Head to head` : "Head to head · Fairfax", desc: "Tale of the tape, record together, rating duels and the heroes they both play." }; }
   if (top !== "p" && top !== "match") return null;
   let d = memoryCache.get("site_data:memo")?.body;
   if (!d) { d = await siteTimeout(buildSiteData(env, ctx), 2500, null); if (d) memoryCache.set("site_data:memo", { t: Date.now(), body: d }); }

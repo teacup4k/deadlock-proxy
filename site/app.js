@@ -165,7 +165,7 @@ const shortDay = t0 => new Date(t0 * 1000).toLocaleDateString("en-GB", { day: "n
 const periodText = w => !w ? "" : w.start && w.end ? `${shortDay(w.start)} – ${shortDay(Math.min(w.end, Date.now() / 1000) - 1)}` : (w.period || "");
 // ---------- views ----------
 async function viewHome(soft) {
-  const intro = `<div class="head"><div><h1>${esc(t("The operatives"))}</h1><p class="lede">${esc(t("Ranked by their current standing. Pick someone to open their file: match history, medals and their week."))}</p></div></div>`;
+  const intro = `<div class="head"><div><h1>${esc(t("The operatives"))}</h1><p class="lede">${esc(t("Ranked by their current standing. Pick someone to open their file: match history, medals and their week."))}</p></div><a class="btn vs-btn" href="/vs">${esc(t("Head to head"))}</a></div>`;
   if (!soft) view.innerHTML = intro + `<div class="roster">${Array.from({ length: 5 }, () => `<div><div class="skel" style="aspect-ratio:3/4"></div><div class="skel" style="height:56px;margin-top:6px"></div></div>`).join("")}</div>`;
   const d = await siteData();
   const roster = d.players.map((p, i) => `<a class="op ${i === 0 && p.rank?.name ? "first" : ""}" href="/p/${slug(p.name)}">
@@ -675,7 +675,7 @@ async function viewMatch(soft, id, who) {
 }
 
 // ---------- player file ----------
-const PTABS = [["history", "Match history"], ["rank", "Rank"], ["heroes", "Heroes"], ["stats", "Every stat"], ["album", "Stamp album"], ["week", "Their week"], ["pictures", "Pictures"]];
+const PTABS = [["history", "Match history"], ["rank", "Rank"], ["heroes", "Heroes"], ["stats", "Every stat"], ["album", "Stamp album"], ["rivals", "Rivals"], ["week", "Their week"], ["pictures", "Pictures"]];
 async function viewPlayer(soft, name, tab = "history", arg) {
   const d = await siteData();
   // /p/elyas?rank=Phantom%203 previews a rank in the real profile (from the test bench)
@@ -747,6 +747,7 @@ async function fillTab(box, p, tab, arg) {
     else if (tab === "rank") await tabRank(box, p);
     else if (tab === "stats") await tabStats(box, p);
     else if (tab === "album") await tabAlbum(box, p);
+    else if (tab === "rivals") await tabRivals(box, p);
     else if (tab === "week") await tabWeek(box, p, arg === "last" ? "last" : "current", arg == null);
     else tabPictures(box, p);
   } catch (e) { box.innerHTML = errorBox(e); }
@@ -2854,6 +2855,145 @@ async function viewTest() {
 }
 
 // ---------- router: real addresses (fairfaxstats.com/weekly, /p/teacup/medals …) ----------
+// ---------- head to head: any two of the five, face to face ----------
+// Built from both players' full match history (the same file the History tab uses), joined on match id.
+// Same result in a shared game = same team; different results = they were on opposite sides.
+const VS_COLOR = ["#C9A227", "#2B6FA8"];
+const hxAll = async name => { const h = await api(`type=history_all&player=${encodeURIComponent(name)}`, 60000); return { ...h, rows: h.games.map(hxRow) }; };
+function vsSummary(rows) {
+  const g = rows.filter(r => r.mode !== 3), w = g.filter(r => r.won).length, rated = g.filter(r => r.rating != null), sum = key => g.reduce((s, r) => s + (r[key] || 0), 0);
+  let run = 0, best = 0; [...g].sort((a, b) => a.start - b.start).forEach(r => { run = r.won ? run + 1 : 0; best = Math.max(best, run); });
+  const n0 = Math.max(1, g.length);
+  return { games: g.length, wins: w, wr: g.length ? w / g.length : 0, rating: rated.length ? rated.reduce((s, r) => s + r.rating, 0) / rated.length : 0,
+    best: rated.length ? Math.max(...rated.map(r => r.rating)) : 0, kda: (sum("k") + sum("a")) / Math.max(1, sum("d")), k: sum("k") / n0, d: sum("d") / n0, a: sum("a") / n0,
+    souls: g.filter(r => r.souls != null).reduce((s, r) => s + r.souls, 0) / Math.max(1, g.filter(r => r.souls != null).length), hours: rows.reduce((s, r) => s + r.dur, 0) / 3600,
+    mvp: g.filter(r => r.mvp === 1).length, streak: best, maxk: g.reduce((m, r) => Math.max(m, r.k), 0) };
+}
+function vsJoin(ha, hb) {
+  const byId = new Map(hb.rows.filter(r => r.mode !== 3).map(r => [r.id, r]));
+  const pairs = ha.rows.filter(r => r.mode !== 3 && byId.has(r.id)).map(r => ({ a: r, b: byId.get(r.id) })).sort((x, y) => y.a.start - x.a.start);
+  const same = pairs.filter(x => x.a.won === x.b.won), opp = pairs.filter(x => x.a.won !== x.b.won);
+  const duel = same.filter(x => x.a.rating != null && x.b.rating != null);
+  let streak = 0; for (const x of same) { if (x.a.won !== same[0].a.won) break; streak++; }
+  const bestTog = same.filter(x => x.a.won && x.a.rating != null && x.b.rating != null).sort((x, y) => (y.a.rating + y.b.rating) - (x.a.rating + x.b.rating))[0] || null;
+  const gap = dir => duel.slice().sort((x, y) => dir * ((y.a.rating - y.b.rating) - (x.a.rating - x.b.rating)))[0] || null;
+  return { pairs, same, opp, wins: same.filter(x => x.a.won).length, carryA: gap(1), carryB: gap(-1), duelA: duel.filter(x => x.a.rating > x.b.rating).length, duelB: duel.filter(x => x.b.rating > x.a.rating).length, duelN: duel.length,
+    streak, bestTog, oppA: opp.filter(x => x.a.won).length, killsTog: same.reduce((s, x) => s + x.a.k + x.b.k, 0) };
+}
+const vsFace = (p, side) => `<a class="vs-face s${side}" href="/p/${slug(p.name)}" style="--c:${VS_COLOR[side]}">
+    <div class="frame"><div class="frame-in">${img(thumb(p.photo, 420, 560), p.name)}${rankBadge(p)}</div></div>
+    <b class="vs-name">${esc(p.name)}</b><span class="vs-rank">${rankLine(p)}</span></a>`;
+function vsTape(A, B, sa, sb) {
+  const rows = [
+    ["Rank points", A.rank?.points ?? 0, B.rank?.points ?? 0, v => n(Math.round(v))],
+    ["Win rate", sa.wr, sb.wr, v => `${Math.round(v * 100)}%`],
+    ["Avg rating", sa.rating, sb.rating, v => `${v.toFixed(1)}%`],
+    ["KDA", sa.kda, sb.kda, v => v.toFixed(2)],
+    ["Kills a game", sa.k, sb.k, v => v.toFixed(1)],
+    ["Deaths a game", sa.d, sb.d, v => v.toFixed(1), true],
+    ["Assists a game", sa.a, sb.a, v => v.toFixed(1)],
+    ["Souls a game", sa.souls, sb.souls, v => k(v)],
+    ["Best rating ever", sa.best, sb.best, v => `${v.toFixed(1)}%`],
+    ["Most kills in a game", sa.maxk, sb.maxk, v => n(v)],
+    ["Longest win streak", sa.streak, sb.streak, v => n(v)],
+    ["Valve MVPs", sa.mvp, sb.mvp, v => n(v)],
+    ["Medals", A.medals?.count ?? 0, B.medals?.count ?? 0, v => n(v)],
+    ["Hours played", sa.hours, sb.hours, v => n(Math.round(v))]
+  ].filter(r => r[1] || r[2]);
+  let wa = 0, wb = 0;
+  const html = rows.map(([label, va, vb, fmt, low]) => {
+    const tot = va + vb, share = tot ? (low ? vb : va) / tot : .5, win = Math.abs(va - vb) < 1e-9 ? -1 : (low ? va < vb : va > vb) ? 0 : 1;
+    if (win === 0) wa++; else if (win === 1) wb++;
+    return `<div class="vs-row ${win === 0 ? "wa" : win === 1 ? "wb" : "tie"}"><b class="va">${fmt(va)}</b><div class="vs-mid"><small>${esc(t(label))}</small><span class="vs-tug"><i style="width:${(share * 100).toFixed(1)}%"></i></span></div><b class="vb">${fmt(vb)}</b></div>`;
+  }).join("");
+  return { html, wa, wb };
+}
+async function viewVs(soft, a, b) {
+  const d = await siteData();
+  const meName = me();
+  let A = player(a), B = player(b);
+  if (!A || !B || A === B) {
+    A = A || player(meName) || d.players[0];
+    if (!B || B === A) {
+      // the one they've played the most squad games with
+      const together = {}; d.games.forEach(g => { if (g.rows.some(r => r.name === A.name)) g.rows.forEach(r => { if (r.name !== A.name) together[r.name] = (together[r.name] || 0) + 1; }); });
+      B = player(Object.keys(together).sort((x, y) => together[y] - together[x])[0]) || d.players.find(p => p !== A);
+    }
+    return navigate(`/vs/${slug(A.name)}/${slug(B.name)}`, true);
+  }
+  const pickRow = (cur, other, side) => `<div class="vs-pick s${side}" role="group" aria-label="${esc(t(side ? "Right corner" : "Left corner"))}">${d.players.map(p => `<a href="/vs/${slug(side ? other.name : p.name)}/${slug(side ? p.name : other.name)}" class="${p === cur ? "on" : ""} ${p === other ? "off" : ""}" ${p === other ? 'aria-disabled="true" tabindex="-1"' : ""} title="${esc(p.name)}">${img(thumb(p.photo, 64, 64), p.name)}</a>`).join("")}</div>`;
+  const top = `<div class="vs-stage" style="--ca:${VS_COLOR[0]};--cb:${VS_COLOR[1]}">${vsFace(A, 0)}<div class="vs-badge"><span class="vs-word">VS</span><span class="vs-tape" id="vs-score"></span><a class="vs-swap" href="/vs/${slug(B.name)}/${slug(A.name)}" title="${esc(t("Swap corners"))}" aria-label="${esc(t("Swap corners"))}">⇄</a></div>${vsFace(B, 1)}</div>
+    <div class="vs-picks">${pickRow(A, B, 0)}${pickRow(B, A, 1)}</div>`;
+  if (!soft || !$("#vs-body")) view.innerHTML = `<div class="head vs-head"><div><h1>${esc(t("Head to head"))}</h1><p class="lede">${esc(t("Pick any two of the five. Every game on record, side by side."))}</p></div></div>${top}<div id="vs-body">${skeleton(5, 64)}</div>`;
+  else { $(".vs-stage").outerHTML = top.split('<div class="vs-picks">')[0]; $(".vs-picks").outerHTML = `<div class="vs-picks">${pickRow(A, B, 0)}${pickRow(B, A, 1)}</div>`; $("#vs-body").style.opacity = ".55"; }
+  const [ha, hb] = await Promise.all([hxAll(A.name), hxAll(B.name)]);
+  const body = $("#vs-body"); if (!body) return;
+  const sa = vsSummary(ha.rows), sb = vsSummary(hb.rows), J = vsJoin(ha, hb), tape = vsTape(A, B, sa, sb);
+  $("#vs-score").innerHTML = `<b style="color:${VS_COLOR[0]}">${tape.wa}</b><i>–</i><b style="color:${VS_COLOR[1]}">${tape.wb}</b><small>${esc(t("rounds"))}</small>`;
+  const heroOf = (h, id) => h.heroes[id] || [];
+  const tile = (h, r) => { const hero = heroOf(h, r.hero); return `<span class="vs-ht ${r.won ? "w" : "l"}">${img(thumb((r.won ? hero[2] : hero[3]) || hero[1], 120), hero[0] || "")}</span>`; };
+  const n2 = J.same.length, wrTog = n2 ? J.wins / n2 : 0;
+  const apart = (h, other) => { const ids = new Set(other.rows.map(r => r.id)); const g = h.rows.filter(r => r.mode !== 3 && !ids.has(r.id)); return g.length ? g.filter(r => r.won).length / g.length : 0; };
+  const apA = apart(ha, hb), apB = apart(hb, ha);
+  const lead = tape.wa === tape.wb ? t("Dead even on the tape") : t("{name} takes the tape", { name: (tape.wa > tape.wb ? A : B).name });
+  const together = n2 ? `<section class="vs-card vs-tog">
+      <h2>${esc(t("Together"))}</h2>
+      <div class="vs-big"><b>${J.wins}<i>–</i>${n2 - J.wins}</b><span>${esc(t("{n} games on the same side", { n: n2 }))}</span></div>
+      <div class="vs-wl"><i style="flex:${J.wins}"></i><i style="flex:${n2 - J.wins}"></i></div>
+      <div class="vs-facts">
+        <div><small>${esc(t("Win rate together"))}</small><b class="${wrTog >= Math.max(apA, apB) ? "up" : wrTog < Math.min(apA, apB) ? "down" : ""}">${Math.round(wrTog * 100)}%</b></div>
+        <div><small>${esc(t("{name} without them", { name: A.name }))}</small><b>${Math.round(apA * 100)}%</b></div>
+        <div><small>${esc(t("{name} without them", { name: B.name }))}</small><b>${Math.round(apB * 100)}%</b></div>
+        <div><small>${esc(t("Current run together"))}</small><b class="${J.same[0]?.a.won ? "up" : "down"}">${J.streak} ${esc(t(J.same[0]?.a.won ? (J.streak === 1 ? "win" : "wins") : (J.streak === 1 ? "loss" : "losses")))}</b></div>
+        <div><small>${esc(t("Kills between them"))}</small><b>${n(J.killsTog)}</b></div>
+        <div><small>${esc(t("Last game together"))}</small><b>${esc(ago(J.same[0].a.start))}</b></div>
+      </div>
+      <h3>${esc(t("Last {n} together", { n: Math.min(12, n2) }))}</h3>
+      <div class="vs-strip">${J.same.slice(0, 12).map(x => `<a href="${matchHref(x.a.id, A.name)}" class="${x.a.won ? "w" : "l"}" ${tip(`<b>${esc(t(x.a.won ? "Win" : "Loss"))}</b> · ${esc(ago(x.a.start))}<br>${esc(A.name)} ${x.a.k}/${x.a.d}/${x.a.a}${x.a.rating != null ? ` · ${x.a.rating.toFixed(1)}%` : ""}<br>${esc(B.name)} ${x.b.k}/${x.b.d}/${x.b.a}${x.b.rating != null ? ` · ${x.b.rating.toFixed(1)}%` : ""}`)}>${tile(ha, x.a)}${tile(hb, x.b)}<em>${esc(t(x.a.won ? "W" : "L"))}</em></a>`).join("")}</div>
+    </section>` : `<section class="vs-card vs-tog"><h2>${esc(t("Together"))}</h2><div class="note">${esc(t("{a} and {b} have no games together on record yet.", { a: A.name, b: B.name }))}</div></section>`;
+  const duel = J.duelN ? `<section class="vs-card vs-duel">
+      <h2>${esc(t("Rating duel"))}</h2><p class="muted">${esc(t("Same team, same game: who had the higher rating"))}</p>
+      <div class="vs-duel-score"><span style="--c:${VS_COLOR[0]}">${img(thumb(A.photo, 96, 96), A.name)}<b>${J.duelA}</b></span><i>${esc(t("of {n}", { n: J.duelN }))}</i><span style="--c:${VS_COLOR[1]}"><b>${J.duelB}</b>${img(thumb(B.photo, 96, 96), B.name)}</span></div>
+      <div class="vs-tug big"><i style="width:${(100 * J.duelA / Math.max(1, J.duelA + J.duelB)).toFixed(1)}%"></i></div>
+      ${J.bestTog ? (() => { const x = J.bestTog, ra = heroOf(ha, x.a.hero), rb = heroOf(hb, x.b.hero); return `<a class="vs-best" href="${matchHref(x.a.id, A.name)}">
+        <span class="vs-best-art">${img(thumb(ra[2] || ra[1], 240), ra[0] || "")}${img(thumb(rb[2] || rb[1], 240), rb[0] || "")}</span>
+        <span class="vs-best-txt"><small>${esc(t("Best game together"))}</small><b>${esc(ra[0] || "")} ${L(`${x.a.k}/${x.a.d}/${x.a.a}`)} · ${esc(rb[0] || "")} ${L(`${x.b.k}/${x.b.d}/${x.b.a}`)}</b><span>${esc(t("{a}% and {b}% · {when}", { a: x.a.rating.toFixed(1), b: x.b.rating.toFixed(1), when: ago(x.a.start) }))}</span></span></a>`; })() : ""}
+      ${[[J.carryA, A, B, 0], [J.carryB, B, A, 1]].filter(([x]) => x && Math.abs(x.a.rating - x.b.rating) >= 5).map(([x, P, Q, side]) => { const mine = side ? x.b : x.a, theirs = side ? x.a : x.b, hero = heroOf(side ? hb : ha, mine.hero);
+        return `<a class="vs-carry" href="${matchHref(x.a.id, P.name)}" style="--c:${VS_COLOR[side]}">${img(thumb(hero[1], 96, 96), hero[0] || "")}<span><small>${esc(t("{name}'s biggest carry", { name: P.name }))}</small><b>${esc(t("{a}% to {b}%", { a: mine.rating.toFixed(1), b: theirs.rating.toFixed(1) }))}</b><i>${esc(hero[0] || "")} ${L(`${mine.k}/${mine.d}/${mine.a}`)} · ${esc(t(mine.won ? "Win" : "Loss"))} · ${esc(ago(mine.start))}</i></span></a>`; }).join("")}
+    </section>` : "";
+  const opp = J.opp.length ? `<section class="vs-card vs-opp"><h2>${esc(t("On opposite sides"))}</h2>
+      <div class="vs-duel-score"><span style="--c:${VS_COLOR[0]}">${img(thumb(A.photo, 96, 96), A.name)}<b>${J.oppA}</b></span><i>${esc(t("wins"))}</i><span style="--c:${VS_COLOR[1]}"><b>${J.opp.length - J.oppA}</b>${img(thumb(B.photo, 96, 96), B.name)}</span></div>
+      <div class="vs-strip">${J.opp.slice(0, 12).map(x => `<a href="${matchHref(x.a.id, A.name)}" class="${x.a.won ? "w" : "l"}" ${tip(`<b>${esc((x.a.won ? A : B).name)} ${esc(t("won"))}</b> · ${esc(ago(x.a.start))}`)}>${tile(ha, x.a)}${tile(hb, x.b)}<em>${esc(x.a.won ? A.name : B.name)}</em></a>`).join("")}</div></section>` : "";
+  // heroes: each one's five most played, and the heroes they both play with who's better on them
+  const per = h => { const m = {}; h.rows.filter(r => r.mode !== 3).forEach(r => { const e = m[r.hero] || (m[r.hero] = { id: r.hero, n: 0, w: 0 }); e.n++; e.w += r.won; }); return m; };
+  const pa = per(ha), pb = per(hb);
+  const topH = (h, pm, side) => Object.values(pm).sort((x, y) => y.n - x.n).slice(0, 5).map(e => { const hero = heroOf(h, e.id); return `<span class="vs-hh" style="--c:${VS_COLOR[side]}">${img(thumb(hero[1], 160), hero[0] || "")}<b>${e.n}</b><small>${Math.round(100 * e.w / e.n)}%</small></span>`; }).join("");
+  const shared = Object.keys(pa).filter(id => pb[id] && pa[id].n >= 3 && pb[id].n >= 3).sort((x, y) => (pb[y].n + pa[y].n) - (pb[x].n + pa[x].n)).slice(0, 6);
+  const heroes = `<section class="vs-card vs-heroes"><h2>${esc(t("Their heroes"))}</h2>
+      <div class="vs-hrow"><div class="vs-hset s0">${topH(ha, pa, 0)}</div><div class="vs-hset s1">${topH(hb, pb, 1)}</div></div>
+      ${shared.length ? `<h3>${esc(t("Heroes they both play"))}</h3><div class="vs-shared">${shared.map(id => { const hero = heroOf(ha, id), x = pa[id], y = pb[id], wx = x.w / x.n, wy = y.w / y.n;
+        return `<div class="vs-sh"><b class="${wx > wy ? "lead" : ""}" style="--c:${VS_COLOR[0]}">${Math.round(wx * 100)}%<small>${x.n} ${esc(t("games"))}</small></b><span>${img(thumb(hero[1], 120), hero[0] || "")}<i>${esc(hero[0] || "")}</i></span><b class="${wy > wx ? "lead" : ""}" style="--c:${VS_COLOR[1]}">${Math.round(wy * 100)}%<small>${y.n} ${esc(t("games"))}</small></b></div>`; }).join("")}</div>` : ""}
+    </section>`;
+  body.style.opacity = "";
+  body.innerHTML = `<section class="vs-card vs-tape-card" style="--ca:${VS_COLOR[0]};--cb:${VS_COLOR[1]}"><h2>${esc(t("Tale of the tape"))}</h2><p class="vs-lead">${esc(lead)}</p><div class="vs-rows">${tape.html}</div></section>
+    <div class="vs-grid">${together}${duel}</div>${opp}${heroes}`;
+  wireTips();
+}
+// Profile tab: this player against each of the other four
+async function tabRivals(box, p) {
+  const d = await siteData();
+  const others = d.players.filter(x => x.id !== p.id);
+  const [hp, ...ho] = await Promise.all([hxAll(p.name), ...others.map(x => hxAll(x.name).catch(() => null))]);
+  const sp = vsSummary(hp.rows);
+  box.innerHTML = `<div class="rv-grid">${others.map((o, i) => { if (!ho[i]) return ""; const J = vsJoin(hp, ho[i]), so = vsSummary(ho[i].rows), tape = vsTape(p, o, sp, so), n2 = J.same.length;
+    return `<a class="rv" href="/vs/${slug(p.name)}/${slug(o.name)}" style="--ca:${VS_COLOR[0]};--cb:${VS_COLOR[1]}">
+      <span class="rv-faces">${img(thumb(p.photo, 160, 160), p.name)}<i>VS</i>${img(thumb(o.photo, 160, 160), o.name)}</span>
+      <b class="rv-name">${esc(o.name)}</b>
+      <span class="rv-tape ${tape.wa > tape.wb ? "up" : tape.wa < tape.wb ? "down" : ""}">${esc(t("Tape {a}–{b}", { a: tape.wa, b: tape.wb }))}</span>
+      <span class="rv-stats"><span><small>${esc(t("Together"))}</small><b>${n2 ? L(`${J.wins}–${n2 - J.wins}`) : "—"}</b></span><span><small>${esc(t("Rating duel"))}</small><b>${J.duelN ? L(`${J.duelA}–${J.duelB}`) : "—"}</b></span><span><small>${esc(t("Opposite sides"))}</small><b>${J.opp.length ? L(`${J.oppA}–${J.opp.length - J.oppA}`) : "—"}</b></span></span>
+    </a>`; }).join("")}</div>`;
+}
+
 let token = 0, lastSection = null;
 const sectionOf = parts => { const top = parts[0] || ""; return top === "p" ? `p:${(parts[1] || "").toLowerCase()}` : top === "match" ? `match:${parts[1]}` : top === "site" ? "" : top; };
 function navigate(href, replace) {
@@ -2867,7 +3007,7 @@ async function route(restoreY) {
   const section = sectionOf(parts);
   const soft = section === lastSection;          // same page, different tab/filter: keep the scroll position
   lastSection = section;
-  const tab = top === "match" ? "games" : top === "p" ? "home" : ["wavelength", "imposter"].includes(top) ? "play" : top || "home";
+  const tab = top === "match" ? "games" : top === "p" || top === "vs" ? "home" : ["wavelength", "imposter"].includes(top) ? "play" : top || "home";
   document.querySelectorAll(".tabs a").forEach(a => { if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   const me = ++token;
   if (!soft && restoreY == null) window.scrollTo({ top: 0 });
@@ -2884,6 +3024,7 @@ async function route(restoreY) {
     else if (top === "medals") await viewMedals(soft, parts[1]);
     else if (top === "weekly") await viewWeekly(soft, parts[1] === "current" ? "current" : "last");
     else if (top === "boards") await viewBoards(soft, parts[1]);
+    else if (top === "vs") await viewVs(soft, parts[1], parts[2]);
     else if (top === "memories") await viewMemories(soft);
     else if (top === "play" && parts[1] === "questions") viewQuestions();
     else if (top === "play" || (top === "wavelength" && !parts[1])) await viewPlay();
@@ -2895,7 +3036,7 @@ async function route(restoreY) {
     else if (top === "test") await viewTest();
     else if (top && top !== "site") view.innerHTML = `<div class="head"><div><h1>${esc(t("Page not found"))}</h1><p class="lede">${esc(t("There's nothing at this address. It may be an old link."))}</p></div></div><div class="row"><a class="btn" href="/">${esc(t("Go to the squad"))}</a><a class="btn" href="/games">${esc(t("Squad games"))}</a><a class="btn" href="/play">${esc(t("Party games"))}</a></div>`;
     else await viewHome(soft);
-    const titles = { games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", play: "Party games", about: "About", test: "Test bench", items: "Items" };
+    const titles = { vs: "Head to head", games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", play: "Party games", about: "About", test: "Test bench", items: "Items" };
     document.title = `${top === "p" && parts[1] ? parts[1] + " · " : titles[top] ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
     if (restoreY != null && me === token) window.scrollTo({ top: restoreY });
   } catch (e) {
