@@ -9674,7 +9674,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "61";
+const SITE_BUILD = "62";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10220,7 +10220,7 @@ export default {
     await ensureOfficialHeroArt(env, ctx);
     // new squad games -> badge index -> automatic Discord posts (S-tier / Rare / Legendary)
     let cronIdx = null;
-    try { const idx = await updateBadgeIndex(env, ctx, 0); cronIdx = idx; await runGamePosts(env, ctx, idx); await runWeeklyPost(env, ctx, idx); await warmHistoryForNewGames(env, ctx, idx); await prefillImageSlots(env); } catch (e) { log("GAME POST ERR", e.message); }
+    try { const idx = await updateBadgeIndex(env, ctx, 0); cronIdx = idx; await runGamePosts(env, ctx, idx); await runWeeklyPost(env, ctx, idx); try { await runMilestonePosts(env, ctx); } catch (e) { log("MILESTONE ERR", e.message); } await warmHistoryForNewGames(env, ctx, idx); await prefillImageSlots(env); } catch (e) { log("GAME POST ERR", e.message); }
     log("CRON", "Initiating master background cache refresh...");
 
     let tasksOk = 0, tasksFailed = 0, cronError = null;
@@ -10472,7 +10472,7 @@ export default {
       return await handleGamePosts(url, env, ctx, RESPONSE_HEADERS);
     }
     // Discord: new pictures, ready-made bot messages, and posting from the site
-    if (/^(vs|pulse|whose)_(image|svg)$/.test(mode)) return await handleDiscordImages(mode, url, env, ctx, RESPONSE_HEADERS);
+    if (/^(vs|pulse|whose|milestone)_(image|svg)$/.test(mode)) return await handleDiscordImages(mode, url, env, ctx, RESPONSE_HEADERS);
     if (mode === "discord_card") return await handleDiscordCard(url, env, ctx, RESPONSE_HEADERS);
     if (mode === "discord_post") return await handleDiscordPost(request, env, ctx, RESPONSE_HEADERS);
     if (mode === "badge_image" || mode === "badge_svg" || mode === "week_image" || mode === "week_svg") {
@@ -11493,7 +11493,7 @@ async function buildVsSvg(aId, bId, env, ctx) {
   const J = v.J, n2 = J.same.length, by = PH - 70 - 250, bwid = (cw - 40) / 3;
   const box = (i, title, big, sub, col) => { const x = cx0 + i * (bwid + 20);
     return `<rect x="${x}" y="${by}" width="${bwid}" height="250" rx="16" fill="${K.card}" stroke="${K.rule}" stroke-width="2"/><rect x="${x}" y="${by}" width="${bwid}" height="8" rx="4" fill="${col}"/>`
-      + T(x + bwid / 2, by + 56, title, { anchor: "middle", size: 24, fill: K.muted, ls: 3 }) + T(x + bwid / 2, by + 150, big, { anchor: "middle", size: 80, font: MONO })
+      + T(x + bwid / 2, by + 56, title, { anchor: "middle", size: 24, fill: K.muted, ls: 3 }) + T(x + bwid / 2, by + 150, big, { anchor: "middle", size: big.length > 7 ? 64 : 76, font: MONO })
       + T(x + bwid / 2, by + 206, sub, { anchor: "middle", size: 24, weight: "normal", fill: K.faint }); };
   s += box(0, "TOGETHER", n2 ? `${J.wins}–${n2 - J.wins}` : "—", n2 ? `${Math.round(100 * J.wins / n2)}% · ${n2} games` : "no games yet", K.win)
     + box(1, "RATING DUEL", J.duelN ? `${J.duelA}–${J.duelB}` : "—", "same game, higher rating", K.brass)
@@ -11503,7 +11503,7 @@ async function buildVsSvg(aId, bId, env, ctx) {
 // ---- squad pulse ----
 const DC_MILESTONES = [["games", "games", 100], ["wins", "wins", 50], ["k", "kills", 1000], ["a", "assists", 1000], ["hours", "hours", 50], ["mvp", "MVPs", 25], ["souls", "souls", 5e6]];
 const dcMsVal = (key, r) => key === "games" ? 1 : key === "wins" ? (r.mode !== 3 && r.won ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mode !== 3 && r.mvp === 1 ? 1 : 0) : key === "souls" ? (r.mode !== 3 ? r.souls || 0 : 0) : (r.mode !== 3 ? r[key] || 0 : 0);
-const dcMsFmt = (key, v) => key === "souls" ? (v >= 1e6 ? `${(v / 1e6).toFixed(v % 1e6 ? 1 : 0)}M` : fmtNum(v)) : fmtNum(Math.round(v));
+const dcMsFmt = (key, v) => key === "souls" ? (v >= 1e6 ? `${(v / 1e6).toFixed(v % 1e6 ? 1 : 0)}M` : fmtNum(v)) : Math.round(v).toLocaleString("en-US");
 async function dcPulseData(env, ctx) {
   const hs = await Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx).catch(() => null)));
   const idx = await updateBadgeIndex(env, ctx, -1).catch(() => null);
@@ -11592,7 +11592,7 @@ async function buildPulseSvg(env, ctx) {
 async function dcWhosePick(env, ctx, who, matchId) {
   let id = who ? resolveSquadIdentifier(String(who)) : null;
   if (id && !SQUAD_MAP[id]) id = null;
-  const ok = r => r.mode !== 3 && r.start && r.k + r.d + r.a > 0;
+  const ok = r => r.mode !== 3 && r.start && r.k + r.a >= 4;
   if (id && matchId) { const h = await hxRowsFor(id, env, ctx); const r = h.rows.find(x => x.id === String(matchId)); if (r) return { id, r, heroes: h.heroes }; }
   const pool = squadIds.slice().sort(() => Math.random() - 0.5);
   for (const pid of id ? [id] : pool) {
@@ -11648,6 +11648,13 @@ async function handleDiscordImages(mode, url, env, ctx, headers) {
       return mode === "vs_image" ? redirect(`type=vs_svg&a=${encodeURIComponent(SQUAD_MAP[a])}&b=${encodeURIComponent(SQUAD_MAP[b])}`) : new Response(await buildVsSvg(a, b, env, ctx), { headers: svgH });
     }
     if (mode.startsWith("pulse_")) return mode === "pulse_image" ? redirect("type=pulse_svg") : new Response(await buildPulseSvg(env, ctx), { headers: svgH });
+    if (mode.startsWith("milestone_")) {
+      const id = resolveSquadIdentifier(q.get("player") || ""), key = q.get("key"), at = num(q.get("at")), m = String(q.get("match") || "").replace(/\D/g, "");
+      if (!SQUAD_MAP[id] || !MS_UNIT[key] || !at) return new Response(JSON.stringify({ error: "Pass player=, key= (games, wins, k, a, hours, mvp, souls), at= and match=." }), { status: 400, headers });
+      const path = `type=milestone_svg&player=${encodeURIComponent(SQUAD_MAP[id])}&key=${key}&at=${at}&match=${m}`;
+      return mode === "milestone_image" ? new Response(null, { status: 302, headers: { ...CORS_HEADERS, Location: posterImageUrl(url.origin, path, 0, { bucketMs: 864e5 * 365 }), "Cache-Control": "no-store" } })
+        : new Response(await buildMilestoneSvg(id, key, at, m, env, ctx), { headers: { ...svgH, "Cache-Control": "public, max-age=86400" } });
+    }
     if (mode.startsWith("whose_")) {
       const who = q.get("player"), m = String(q.get("match") || "").replace(/\D/g, ""), reveal = q.get("reveal") === "1";
       if (mode === "whose_image") {
@@ -11659,6 +11666,69 @@ async function handleDiscordImages(mode, url, env, ctx, headers) {
     }
   } catch (e) { return new Response(errorCardSvg(`Picture failed: ${e.message}`, ""), { headers: { ...svgH, "Cache-Control": "no-store" } }); }
   return new Response(JSON.stringify({ error: "Unknown picture." }), { status: 404, headers });
+}
+// ---- milestone posts: the bot celebrates round numbers on its own (cron), with their own picture ----
+//   ?type=milestone_image&player=zes&key=wins&at=600&match=123   (+ _svg)   the card
+// Steps for posts are bigger than the site's, so the channel gets the big ones only. MILESTONE_POSTS = "off" stops them.
+const MS_POST_STEPS = { games: 100, wins: 100, k: 1000, a: 2000, hours: 100, mvp: 25, souls: 1e7 };
+const MS_UNIT = { games: "games", wins: "wins", k: "kills", a: "assists", hours: "hours", mvp: "MVPs", souls: "souls" };
+const MS_POST_KEY = "milestone_posts:v1";
+function msCrossings(rows, sinceS) {
+  const asc = rows.slice().sort((a, b) => a.start - b.start), out = [];
+  for (const [key, step] of Object.entries(MS_POST_STEPS)) {
+    let tot = 0;
+    for (const r of asc) { const before = tot; tot += dcMsVal(key, r); if (r.start >= sinceS && Math.floor(before / step) < Math.floor(tot / step)) out.push({ key, at: Math.floor(tot / step) * step, r }); }
+  }
+  return out;
+}
+async function buildMilestoneSvg(id, key, at, matchId, env, ctx) {
+  const kit = posterKit(), { K, T, cut, sunburst, photo, SERIF } = kit;
+  const h = await hxRowsFor(id, env, ctx), r = h.rows.find(x => x.id === String(matchId)) || null, hero = r ? h.heroes[r.hero] || [] : [];
+  const imgs = await posterImages(env, { p: { url: SQUAD_PHOTOS[id], w: 640 }, art: r ? { url: (r.won ? hero[2] : hero[3]) || hero[1], w: 640 } : null });
+  const name = SQUAD_MAP[id], unit = MS_UNIT[key] || key, big = key === "souls" ? `${Math.round(at / 1e6)}M` : Math.round(at).toLocaleString("en-US");
+  let s = kit.header("MILESTONE", `${name} hit ${big} ${unit}`, [r ? new Date(r.start * 1000).toUTCString().slice(5, 16) : posterDate(), "Fairfax honours"]);
+  const y = 206, hgt = PH - 70 - y;
+  // left: the player
+  s += `<rect x="${PM}" y="${y}" width="560" height="${hgt}" rx="14" fill="${K.leather}"/>` + sunburst(PM + 16, y + 16, 528, hgt - 170, "#D4A62A", 10) + photo(imgs.p, name, PM + 16, y + 16, 528, hgt - 170, 10)
+    + `<rect x="${PM}" y="${y}" width="560" height="${hgt}" rx="14" fill="none" stroke="${K.gold}" stroke-width="6"/>` + T(PM + 280, y + hgt - 62, cut(name, 12), { anchor: "middle", font: SERIF, size: 80, fill: K.white });
+  // middle: the number on a gold medallion
+  const cx = PW / 2, cy = 640, R = 330;
+  kit.addDefs(`<radialGradient id="msGold" cx="0.4" cy="0.35" r="0.75"><stop offset="0" stop-color="#FFF1BE"/><stop offset="0.5" stop-color="#E2B04A"/><stop offset="1" stop-color="#8A5A12"/></radialGradient>`);
+  let rays = ""; for (let i = 0; i < 36; i++) { const a = i * Math.PI / 18, a2 = a + Math.PI / 36; rays += `<polygon points="${cx},${cy} ${(cx + 470 * Math.cos(a)).toFixed(1)},${(cy + 470 * Math.sin(a)).toFixed(1)} ${(cx + 470 * Math.cos(a2)).toFixed(1)},${(cy + 470 * Math.sin(a2)).toFixed(1)}"/>`; }
+  s += `<g fill="#D4A62A" opacity="0.16">${rays}</g>` + kit.seal(cx, cy, R, "url(#msGold)", "#8A5A12") + `<circle cx="${cx}" cy="${cy}" r="${R * 0.78}" fill="none" stroke="#FFF6DC" stroke-width="4" opacity="0.7"/>`
+    + T(cx, cy + (big.length > 4 ? 40 : 60), big, { anchor: "middle", font: SERIF, size: big.length > 5 ? 150 : big.length > 4 ? 170 : 210, fill: "#2A1505" })
+    + T(cx, cy + 150, unit.toUpperCase(), { anchor: "middle", font: SERIF, size: 64, ls: 12, fill: "#5A3A12" });
+  // right: the game that did it
+  const rx = PW - PM - 560;
+  s += `<rect x="${rx}" y="${y}" width="560" height="${hgt}" rx="14" fill="${K.leather}"/>` + sunburst(rx + 16, y + 16, 528, hgt - 170, r?.won ? "#4E9A5B" : "#C0473B", 10)
+    + kit.bust(imgs.art, rx + 16, y + 46, 528, hgt - 200, 10) + `<rect x="${rx}" y="${y}" width="560" height="${hgt}" rx="14" fill="none" stroke="${K.brass}" stroke-width="6"/>`
+    + T(rx + 280, y + hgt - 100, "THE GAME THAT DID IT", { anchor: "middle", size: 24, fill: K.brassLt, ls: 4 })
+    + T(rx + 280, y + hgt - 50, r ? cut(`${hero[0] || "?"} · ${r.k}/${r.d}/${r.a}${r.rating != null ? ` · ${r.rating.toFixed(1)}%` : ""}`, 26) : "—", { anchor: "middle", size: 38, fill: K.white });
+  return kit.finish(s);
+}
+async function runMilestonePosts(env, ctx) {
+  const kv = env.DEADLOCK_KV || env.KV, hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL;
+  if (!kv || (!hook && !viaBotGhost(env)) || env.MILESTONE_POSTS === "off") return { skipped: true };
+  const since = Date.now() / 1000 - 2 * 86400, found = [];
+  for (const id of squadIds) { const h = await hxRowsFor(id, env, ctx).catch(() => null); if (h) for (const c of msCrossings(h.rows, since)) found.push({ id, ...c, hero: h.heroes[c.r.hero] || [] }); }
+  const keyOf = x => `${x.id}:${x.key}:${x.at}`;
+  let state = null; try { state = JSON.parse((await kv.get(MS_POST_KEY)) || "null"); } catch (e) {}
+  if (!state) { await kv.put(MS_POST_KEY, JSON.stringify({ done: found.map(keyOf) })); return { baseline: found.length }; } // first run: nothing old gets posted
+  const fresh = found.filter(x => !state.done.includes(keyOf(x))).sort((a, b) => a.r.start - b.r.start);
+  if (!fresh.length) return { posted: 0 };
+  let posted = 0;
+  for (const x of fresh.slice(0, 2)) {
+    const name = SQUAD_MAP[x.id], unit = MS_UNIT[x.key], big = x.key === "souls" ? `${Math.round(x.at / 1e6)}M` : Math.round(x.at).toLocaleString("en-US");
+    const image = posterImageUrl(PUBLIC_ORIGIN, `type=milestone_svg&player=${encodeURIComponent(name)}&key=${x.key}&at=${x.at}&match=${x.r.id}`, 0, { bucketMs: 864e5 * 365 });
+    const ok = await sendGamePost(env, "milestone", hook, { content: "", allowed_mentions: { parse: [] }, embeds: [{ title: `🎉 ${name} hit ${big} ${unit}`, url: `${SITE_ORIGIN}/match/${x.r.id}/${name.toLowerCase()}`,
+      description: `In a ${x.r.won ? "win" : "loss"} as **${x.hero[0] || "?"}** · ${x.r.k}/${x.r.d}/${x.r.a}${x.r.rating != null ? ` · ${x.r.rating.toFixed(1)}%` : ""}`, color: 0xD4A62A, image: { url: image },
+      footer: { text: "Milestones · Fairfax" }, timestamp: new Date(x.r.start * 1000).toISOString() }] });
+    if (!ok) break;
+    posted++; state.done.push(keyOf(x));
+  }
+  state.done = state.done.slice(-300);
+  if (posted) await kv.put(MS_POST_KEY, JSON.stringify(state));
+  return { posted };
 }
 // One message for any part of the site: the same fields whether the site posts it or a BotGhost command asks for it.
 async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
