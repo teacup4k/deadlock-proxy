@@ -93,7 +93,7 @@ function setStatus(d) {
   const t0 = d?.newest_game_at, s = $("#status");
   if (!t0) { s.innerHTML = `<i></i>${esc(t("No squad games found yet"))}`; return; }
   const age = Date.now() / 1000 - t0;
-  s.innerHTML = `<i class="${age < 3 * 3600 ? "live" : age > 36 * 3600 ? "stale" : ""}"></i>${esc(t("Newest squad game {t}", { t: ago(t0) }))}`;
+  s.innerHTML = `<i class="${age < 3 * 3600 ? "st-live" : age > 36 * 3600 ? "st-stale" : ""}"></i>${esc(t("Newest squad game {t}", { t: ago(t0) }))}`;
 }
 const player = name => site?.players.find(p => p.name.toLowerCase() === String(name).toLowerCase());
 const photoOf = name => player(name)?.photo;
@@ -177,26 +177,10 @@ async function viewHome(soft) {
   const wr = s && s.wins + s.losses ? Math.round(100 * s.wins / (s.wins + s.losses)) : null;
   view.innerHTML = intro + `<div id="live" hidden></div><div class="roster ${soft ? "" : "enter"}">${roster}</div>
     ${orn()}
-    <div class="split">
-      <section aria-labelledby="h-latest">
-        <div class="head" style="margin-bottom:14px"><h2 id="h-latest" style="margin:0">${esc(t("Latest squad games"))}</h2><a class="btn" href="/games">${esc(t("All {n} games", { n: d.games.length }))}</a></div>
-        <div class="slips">${d.games.length ? d.games.slice(0, 6).map(gameRow).join("") : `<div class="note">${esc(t("No squad games in the ledger yet. New games appear here within about ten minutes of ending."))}</div>`}</div>
-      </section>
-      <aside class="ledger" aria-labelledby="h-week">
-        <h2 id="h-week">${esc(t("This week so far"))}</h2>
-        <div class="muted num">${esc(periodText(w))}</div>
-        ${s ? `<div class="stats">
-          <div class="stat"><small>${esc(t("Games"))}</small><b>${n(s.games)}</b></div>
-          <div class="stat"><small>${esc(t("Record"))}</small><b>${L(`${n(s.wins)}–${n(s.losses)}`)}</b></div>
-          <div class="stat"><small>${esc(t("Win rate"))}</small><b>${wr == null ? "—" : L(wr + "%")}</b></div>
-          <div class="stat"><small>${esc(t("Hours played"))}</small><b>${(s.secs / 3600).toFixed(1)}</b></div>
-        </div>` : `<p class="muted">${esc(t("The week's numbers aren't ready yet."))}</p>`}
-        ${w?.potw ? `<div class="potw">${img(thumb(potw?.photo, 128, 128), w.potw.nickname)}<div><small>${esc(t("Leading the week"))}</small><b>${esc(w.potw.nickname)}</b><div class="muted num">${t("avg {r} over {n} games", { r: pct(w.potw.avg_rating), n: w.potw.games })}</div></div></div>` : ""}
-        <a class="btn" href="/weekly/current">${esc(t("Open the weekly report"))}</a>
-        ${(() => { const ws = d.players.filter(x => x.week?.games).sort((a, b) => (b.week.avg_rating || 0) - (a.week.avg_rating || 0)); return ws.length ? `<div class="hw-list"><h3>${esc(t("Everyone's week"))}</h3>${ws.map(x => `<a href="/p/${slug(x.name)}/week" class="hw">${img(thumb(x.photo, 64, 64), x.name)}<b>${esc(x.name)}</b><span class="wl">${x.week.wins}–${x.week.games - x.week.wins}</span><span class="bar"><i style="width:${Math.round(x.week.avg_rating || 0)}%"></i></span><span class="avg">${Number(x.week.avg_rating || 0).toFixed(0)}%</span></a>`).join("")}</div>` : ""; })()}
-        <a class="home-party" href="/play"><span><b>${esc(t("Party games"))}</b><small>${esc(t("Wavelength and Imposter for the squad, right in the browser."))}</small></span><em>${esc(t("Play"))}</em></a>
-      </aside>
-    </div>`;
+    <section aria-labelledby="h-latest" class="home-latest">
+      <div class="head" style="margin-bottom:14px"><h2 id="h-latest" style="margin:0">${esc(t("Latest squad games"))}</h2><a class="btn" href="/games">${esc(t("All {n} games", { n: d.games.length }))}</a></div>
+      <div class="slips">${d.games.length ? d.games.slice(0, 8).map(g => gameSlip(g)).join("") : `<div class="note">${esc(t("No squad games in the ledger yet. New games appear here within about ten minutes of ending."))}</div>`}</div>
+    </section>`;
   startLive();
 }
 
@@ -1217,22 +1201,31 @@ async function viewMedals(soft, tier) {
     view.innerHTML = intro + `
       <div class="cabinet" aria-label="${esc(t("Medals collected"))}">${standings.map(({ nm, all }, i) => `<a class="cab ${i === 0 ? "lead" : ""}" href="/p/${slug(nm)}/medals" aria-label="${esc(t("{n} of {m} medals", { n: all.length, m: m.total }))}">
         <span class="cab-top">${img(thumb(photoOf(nm), 96, 96), nm)}<span><b>${esc(nm)}</b><span class="cab-n">${L(`${all.length}<small> / ${m.total}</small>`)}</span></span></span>
-        <span class="cab-row">${TIERS.map(x => { const c = all.filter(b => b.tier === x).length; return `<span class="cab-m ${c ? "" : "none"}" title="${esc(t(TIER_NAME[x]))}">${medalArt(x, c ? "have" : "missing")}<b>${c}</b></span>`; }).join("")}</span>
-        <span class="cab-bar"><i style="width:${(100 * all.length / m.total).toFixed(1)}%"></i></span></a>`).join("")}</div>
+        <span class="col-bar" aria-hidden="true">${TIERS.map(x => { const c = all.filter(b => b.tier === x).length, tot = m.tiers[x].total; return `<span style="flex:${tot};--tc:${TIER_COLOR[x]}"><i style="width:${(100 * c / tot).toFixed(1)}%"></i></span>`; }).join("")}</span>
+        <span class="col-tiers">${TIERS.map(x => { const c = all.filter(b => b.tier === x).length; return `<span class="${c ? "" : "none"}" style="--tc:${TIER_COLOR[x]}" title="${esc(t("{t}: {c} of {n}", { t: t(TIER_NAME[x]), c, n: m.tiers[x].total }))}"><b>${c}</b><small>${esc(t({ legendary: "Leg", rare: "Rare", uncommon: "Unc", common: "Com" }[x]))}</small></span>`; }).join("")}</span></a>`).join("")}</div>
       ${tierTabs(tier, x => `/medals/${x}`, x => esc(t("{a} of {b} claimed", { a: claimed(x), b: m.tiers[x].total })))}
       <div class="toolbar"><div class="filters" role="group" aria-label="${esc(t("Show"))}">${[["all", "All"], ["claimed", "Claimed"], ["unclaimed", "Nobody has it"]].map(([key, l]) => `<button type="button" data-f="${key}" aria-pressed="${squadShow === key}">${esc(t(l))}</button>`).join("")}</div></div>
-      <div class="medals">${list.map(b => {
+      <div class="tickets">${list.map(b => {
         const c = b.holders ? null : closest(b);
-        return `<div class="medal ${b.holders ? "have" : "missing"} ${b.tier}" style="--tc:${TIER_COLOR[b.tier]}">${medalCase(b.tier, !!b.holders, `${b.holders}/5`, c ? { pct: c.r * 100, faces: c.names } : null, b.cat, b.id)}
-          <div class="label"><b>${esc(medalName(b.id, b.name))}</b><div class="how">${esc(medalHow(b.id, b.how))}</div>
-          ${holderRow(b, m.squad)}
-          ${c ? `<div class="meta">${L(esc(`${c.nm} · ${c.best} / ${c.goal}`))}</div>` : !b.holders ? `<div class="meta">${esc(t("Nobody has come close yet."))}</div>` : ""}</div></div>`;
+        return medalTicket(b, { label: `${b.holders}/5`, holders: holderRow(b, m.squad), close: c, owned: !!b.holders });
       }).join("") || `<div class="note">${esc(t("Nothing to show with this filter."))}</div>`}</div>`;
     view.querySelectorAll("[data-f]").forEach(btn => btn.addEventListener("click", () => { squadShow = btn.dataset.f; draw(); }));
   };
   draw();
 }
 
+// one medal as a ticket: the stamp large on a mount in its tier colour, the words beside it
+function medalTicket(b, { label = "", holders = "", close = null, owned = false, meta = "" } = {}) {
+  const it = medalItem(b.id), art = medalArt(b.tier, "have", owned ? label : "", b.cat, b.id);
+  const stamp = owned ? (b.tier === "legendary" ? holo(art) : `<span class="tk-st">${art}</span>`) : `<span class="tk-st ghost">${art}</span>`;
+  const pctv = close ? Math.max(0, Math.min(99.9, close.r * 100)) : 0, C = 2 * Math.PI * 16;
+  return `<article class="ticket ${b.tier} ${owned ? "have" : "missing"}" style="--tc:${TIER_COLOR[b.tier]}">
+    <div class="tk-mount"><i class="tape a"></i><i class="tape b"></i>${stamp}
+      ${!owned && close ? `<span class="tk-close" title="${esc(t("Closest: {n}", { n: close.names.join(", ") }))}"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" class="tr"/><circle cx="20" cy="20" r="16" class="fl" stroke-dasharray="${(C * pctv / 100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 20 20)"/></svg>${img(thumb(photoOf(close.names[0]), 64, 64), close.names[0])}<b>${Math.floor(pctv)}%</b></span>` : ""}</div>
+    <div class="tk-info"><span class="tk-tier">${esc(t(TIER_NAME[b.tier]))} · ${esc(t("{n} pts", { n: STAMP_VALUE[b.tier] }))}${it ? ` · <em>${esc(it.name)}</em>` : ""}</span>
+      <h3>${esc(medalName(b.id, b.name))}</h3><p class="tk-how">${esc(medalHow(b.id, b.how))}</p>
+      ${holders}${close ? `<p class="tk-meta">${L(esc(t("Closest: {who} · best {a} of {b}", { who: close.names.join(" & "), a: close.best, b: close.goal })))}</p>` : !owned && !meta ? `<p class="tk-meta">${esc(t("Nobody has come close yet."))}</p>` : ""}${meta}</div></article>`;
+}
 function medalTile(b, who) {
   const me = b.players[who] || { times: 0 };
   const others = b.holders - (me.times ? 1 : 0);
@@ -1323,14 +1316,9 @@ async function viewWeekly(soft, which = "last") {
   const seg = `<div class="seg" role="group" aria-label="${esc(t("Which week"))}"><button type="button" data-w="last" aria-pressed="${which === "last"}">${esc(t("Last week"))}</button><button type="button" data-w="current" aria-pressed="${which === "current"}">${esc(t("This week so far"))}</button></div>`;
   const table = (r.squad_table || []).filter(x => x.games).sort((a, b) => (b.avg_rating ?? 0) - (a.avg_rating ?? 0));
   const period = periodText(r), issue = Math.max(1, Math.floor((r.start - SEASON_FRI) / 604800) + 1);
-  const mast = `<header class="masthead">
-      <div class="ear"><b>${esc(t(which === "current" ? "Late edition" : "Friday edition"))}</b><span>${esc(period)}</span></div>
-      <h1 class="mh-title">${esc(title)}</h1>
-      <div class="ear end"><b>${esc(t("No. {n}", { n: issue }))}</b><span>${esc(t("Price: one rank point"))}</span></div>
-    </header>
-    <div class="mh-strip"><span>${esc(t("Weeks run Friday to Friday"))}${r.log_complete === false ? ` · ${esc(t("still filling in older games"))}` : ""}</span>${seg}</div>`;
+  const mast = `<header class="wk-mast"><div><h1 class="wk-title">${esc(title)}</h1><p class="wk-sub"><b>${esc(t("No. {n}", { n: issue }))}</b> · ${esc(period)} · ${esc(t(which === "current" ? "the week so far" : "Friday to Friday"))}${r.log_complete === false ? ` · ${esc(t("still filling in older games"))}` : ""}</p></div>${seg}</header>`;
   if (!s.games) {
-    view.innerHTML = `<article class="paper">${mast}<div class="note" style="margin-top:20px">${esc(t(which === "current" ? "No squad games since Friday yet. The first game of the week will show up here." : "No squad games were played that week."))}</div></article>`;
+    view.innerHTML = `<article class="wk">${mast}<div class="note" style="margin-top:20px">${esc(t(which === "current" ? "No squad games since Friday yet. The first game of the week will show up here." : "No squad games were played that week."))}</div></article>`;
     view.querySelectorAll("[data-w]").forEach(b => b.addEventListener("click", () => navigate(`/weekly/${b.dataset.w}`)));
     return;
   }
@@ -1346,30 +1334,26 @@ async function viewWeekly(soft, which = "last") {
     ["Hours", (s.secs / 3600).toFixed(1), ""], ["Kills", n(s.kills), delta("kills")], ["New medals", n(s.badges), delta("badges")]];
   const clip = (a, i) => `<div class="clip ${a.shame ? "shame" : ""}" style="--r:${[-1.4, .9, -.6, 1.3, -1, .5][i % 6]}deg">${cluster(a.who)}<div><small>${esc(tx(a.title))}</small><b>${esc(tx(a.name || (a.who || []).join(" & ")))}</b><span class="big">${L(esc(a.big ?? ""))}</span><span class="detail">${esc(tx(a.detail))}</span></div></div>`;
   const gossip = a => `<div class="gos ${a.shame ? "shame" : "fame"}">${cluster(a.who)}<div class="gos-t"><small>${esc(tx(a.title))}</small><span class="gbig">${L(esc(a.big ?? ""))}</span><span class="gwho"><b>${esc(tx(a.name))}</b> · ${esc(tx(a.detail))}</span></div><span class="gstamp" aria-hidden="true"><span>${esc(t(a.shame ? "Shame" : "Fame"))}</span></span></div>`;
-  view.innerHTML = `<article class="paper">${mast}
-    <section class="front">
-      <div class="kicker">${esc(t(which === "current" ? "Stop press · the week so far" : "The week in review"))}</div>
-      <h2 class="headline">${weeklyHeadline(s, pw ? { name: pw.nickname } : null, which)}</h2>
-      <p class="standfirst">${deck}</p>
-      <div class="front-grid">
-        ${pw ? `<figure class="press">${img(thumb(photoOf(pw.nickname), 420, 520), pw.nickname)}<i class="tape a"></i><i class="tape b"></i>
-          <figcaption><b>${esc(t("Player of the Week"))}</b>${L(`${pw.avg_rating}%`)} · ${L(`${pw.wins}–${pw.games - pw.wins}`)}</figcaption></figure>` : ""}
-        <div class="column-story"><h3 class="story-h">${esc(t("From the squad desk"))}</h3>${story || `<p>${deck}</p>`}</div>
-        <aside class="numbers" aria-label="${esc(t("By the numbers"))}"><h3>${esc(t("By the numbers"))}</h3>
-          ${nums.map(([l, v, d]) => `<div class="num-row"><small>${esc(t(l))}</small><i class="lead-dots"></i><b>${v}</b>${d}</div>`).join("")}</aside>
-      </div>
-      ${leads.length ? `<div class="briefs">${leads.map(a => `<article class="brief ${a.shame ? "shame" : ""}"><small>${esc(tx(a.title))}</small>
-        <div class="brief-body">${cluster(a.who)}<div><span class="huge">${L(esc(a.big ?? ""))}</span><b>${esc(tx(a.name))}</b><p>${esc(tx(a.detail || ""))}</p></div></div></article>`).join("")}</div>` : ""}
+  const tiles = [["Games", n(s.games), delta("games")], ["Record", L(`<span class="w">${n(s.wins)}</span>–<span class="l">${n(s.losses)}</span>`), ""], ["Win rate", wr == null ? "—" : L(wr + "%"), ""], ["Hours", (s.secs / 3600).toFixed(1), ""], ["Kills", n(s.kills), delta("kills")], ["New medals", n(s.badges), delta("badges")]];
+  const award = (a, i) => `<article class="wk-aw ${a.shame ? "shame" : ""}" style="--i:${i}" ${a.detail ? tip(esc(tx(a.detail))) : ""}>${cluster(a.who)}<div><small>${esc(tx(a.title))}</small><span class="wk-big">${L(esc(a.big ?? ""))}</span><b>${esc(tx(a.name || (a.who || []).join(" & ")))}</b></div></article>`;
+  const awards = r.awards.filter(a => a !== potw);
+  view.innerHTML = `<article class="wk">${mast}
+    <section class="wk-top">
+      ${pw ? `<a class="wk-potw" href="/p/${slug(pw.nickname)}/week/${which}">${img(thumb(photoOf(pw.nickname), 460, 560), pw.nickname)}<span class="wk-potw-t"><small>${esc(t("Player of the week"))}</small><b>${esc(pw.nickname)}</b><span><em>${L(`${pw.avg_rating}%`)}</em> ${esc(t("avg rating"))} · ${L(`${pw.wins}–${pw.games - pw.wins}`)}</span></span></a>` : ""}
+      <div class="wk-main"><p class="wk-kicker">${esc(t(which === "current" ? "The week so far" : "The week in review"))}</p><h2 class="wk-head">${weeklyHeadline(s, pw ? { name: pw.nickname } : null, which)}</h2>
+        <div class="wk-wl" aria-label="${esc(t("{w} wins, {l} losses", { w: s.wins, l: s.losses }))}"><i style="flex:${s.wins || 0}"></i><i style="flex:${s.losses || 0}"></i></div>
+        <div class="wk-tiles">${tiles.map(([l, v, d]) => `<div class="wk-tile"><small>${esc(t(l))}</small><b>${v}</b>${d}</div>`).join("")}</div></div>
     </section>
-    ${r.awards.filter(a => a !== potw && !leads.includes(a)).length ? `<section class="honours"><h2 class="sec">${esc(t("The honours list"))}</h2><div class="clips">${r.awards.filter(a => a !== potw && !leads.includes(a)).map(clip).join("")}</div></section>` : ""}
-    ${r.funny_awards.length ? `<section class="gossip"><h2>${esc(t("Hall of Fame & Shame"))}</h2><div class="gos-grid">${r.funny_awards.map(gossip).join("")}</div></section>` : ""}
-    ${table.length ? `<section><h2 class="sec">${esc(t("Box score"))}</h2><div class="scroll-x"><table class="sqtable box"><thead><tr><th>${esc(t("Player"))}</th><th>${esc(t("Games"))}</th><th>${esc(t("Record"))}</th><th>${esc(t("Avg rating"))}</th><th class="hide-s">KDA</th><th class="hide-s">${esc(t("Hours"))}</th><th>${esc(t("Rank pts"))}</th><th class="hide-s">${esc(t("Heroes"))}</th></tr></thead><tbody>
-      ${table.map(x => `<tr><td><a href="/p/${slug(x.name)}/week/${which}">${img(thumb(photoOf(x.name), 68, 68), x.name)}${esc(x.name)}</a></td><td>${x.games}</td><td>${L(`${x.wins}–${x.games - x.wins}`)}</td><td>${pct(x.avg_rating)}</td><td class="hide-s">${x.kda == null ? "—" : Number(x.kda).toFixed(2)}</td><td class="hide-s">${x.hours}</td>
-        <td style="color:${x.rank_points > 0 ? "var(--win)" : x.rank_points < 0 ? "var(--loss)" : "inherit"}">${L(signed(x.rank_points))}</td><td class="hide-s"><span class="minis">${x.top_heroes.map(h => img(thumb(h.hero_image, 52, 52), `${h.hero} ×${h.games}`)).join("")}</span></td></tr>`).join("")}
-      </tbody></table></div></section>` : ""}
-    ${orn()}<h2 class="sec">${esc(t("Pictures for Discord"))}</h2>
+    ${awards.length ? `<h2 class="wk-sec">${esc(t("Awards"))}</h2><div class="wk-awards">${awards.map(award).join("")}</div>` : ""}
+    ${r.funny_awards.length ? `<h2 class="wk-sec">${esc(t("Hall of Fame & Shame"))}</h2><div class="wk-fs">${["fame", "shame"].map(k => { const xs = r.funny_awards.filter(a => (a.shame ? "shame" : "fame") === k); return xs.length ? `<div class="wk-col ${k}"><h3>${esc(t(k === "fame" ? "Fame" : "Shame"))}</h3>${xs.map((a, i) => award(a, i)).join("")}</div>` : ""; }).join("")}</div>` : ""}
+    ${table.length ? `<h2 class="wk-sec">${esc(t("Box score"))}</h2><div class="scroll-x"><table class="sqtable box wk-box"><thead><tr><th>${esc(t("Player"))}</th><th>${esc(t("Games"))}</th><th>${esc(t("Record"))}</th><th>${esc(t("Avg rating"))}</th><th>${esc(t("Rank pts"))}</th><th class="hide-s">${esc(t("Heroes"))}</th></tr></thead><tbody>
+      ${table.map(x => `<tr><td><a href="/p/${slug(x.name)}/week/${which}">${img(thumb(photoOf(x.name), 68, 68), x.name)}${esc(x.name)}</a></td><td>${x.games}</td><td><span class="wk-rec"><i style="flex:${x.wins}"></i><i style="flex:${x.games - x.wins}"></i></span>${L(`${x.wins}–${x.games - x.wins}`)}</td><td>${pct(x.avg_rating)}</td>
+        <td style="color:${x.rank_points > 0 ? "var(--win)" : x.rank_points < 0 ? "var(--loss)" : "inherit"};font-weight:700">${L(signed(x.rank_points))}</td><td class="hide-s"><span class="minis">${x.top_heroes.map(h => img(thumb(h.hero_image, 52, 52), `${h.hero}`)).join("")}</span></td></tr>`).join("")}
+      </tbody></table></div>` : ""}
+    <h2 class="wk-sec">${esc(t("Pictures for Discord"))}</h2>
     <div class="shots">${shot(r.report_image_url, t("The weekly report"), r.report_image_url)}${shot(r.funny_image_url, t("Hall of Fame & Shame"), r.funny_image_url)}</div>
   </article>`;
+  wireTips();
   view.querySelectorAll("[data-w]").forEach(b => b.addEventListener("click", () => navigate(`/weekly/${b.dataset.w}`)));
 }
 
@@ -1692,7 +1676,7 @@ async function viewBoards(soft, key) {
   else view.innerHTML = intro + `<div class="boards"><div></div><div id="board-panel">${skeleton(5, 80)}</div></div>`;
   const [, b] = await Promise.all([siteData(), api(`type=site_board&board=${encodeURIComponent(key || "squad")}`, 60000)]);
   const [title, sub] = boardText(b.key);
-  const list = `<nav class="board-list" aria-label="${esc(t("Boards"))}">${GROUPS.map(([g, gl]) => { const items = b.boards.filter(x => x.group === g); return items.length ? `<h4>${esc(t(gl))}</h4>${items.map(x => `<a href="/boards/${x.key}" ${x.key === b.key ? 'aria-current="page"' : ""}>${esc(boardText(x.key)[0])}</a>`).join("")}` : ""; }).join("")}</nav>`;
+  const list = `<nav class="board-grid" aria-label="${esc(t("Boards"))}">${GROUPS.map(([g, gl]) => { const items = b.boards.filter(x => x.group === g); return items.length ? `<div class="bg-col ${items.some(x => x.key === b.key) ? "cur" : ""}"><h4>${esc(t(gl))}</h4>${items.map(x => `<a href="/boards/${x.key}" ${x.key === b.key ? 'aria-current="page"' : ""}>${esc(boardText(x.key)[0])}</a>`).join("")}</div>` : ""; }).join("")}</nav>`;
   const tgStart = b.key === "synergy" ? "pairs" : "lineups";
   if (b.together) TG.view = tgStart;
   const body = b.together?.games?.length ? `<div id="tg-box">${togetherView(b.together, tgStart)}</div>` : boardRows(b) || `<div class="note">${esc(t("No numbers for this board yet. They fill in as games are played."))}</div>`;
@@ -2557,74 +2541,128 @@ async function openItem(id) {
     <div class="it-hero" style="--sc:${SLOT_COLOR[x.slot]}">${itemIcon(x)}<div><h2>${esc(x.name)}</h2><p>${esc(t(ITEM_SLOTS.find(s => s[0] === x.slot)?.[1] || ""))} · ${esc(t("Tier {n}", { n: x.tier }))} · <b>${esc(t("{c} souls", { c: costTxt(x.cost) }))}</b>${x.active ? ` · <span class="it-act">${esc(t("Active"))}</span>` : ""}</p></div></div>
     ${x.desc ? `<p class="it-desc">${esc(x.desc)}</p>` : ""}
     ${x.stats.length ? `<dl class="it-stats">${x.stats.map(([l, v, innate]) => `<div class="${innate ? "innate" : ""}"><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""}
+    ${(x.from || []).length || (x.into || []).length ? `<div class="it-tree">${(x.from || []).map(c => ITEM_BY_ID[c]).filter(Boolean).map(c => `<button type="button" data-goto="${c.id}" style="--sc:${SLOT_COLOR[c.slot]}">${itemIcon(c)}<span><small>${esc(t("Built from"))}</small><b>${esc(c.name)}</b><em>${esc(t("saves {n} if you own it", { n: n(c.cost || 0) }))}</em></span></button>`).join("")}${(x.into || []).map(c => ITEM_BY_ID[c]).filter(Boolean).map(c => `<button type="button" data-goto="${c.id}" style="--sc:${SLOT_COLOR[c.slot]}">${itemIcon(c)}<span><small>${esc(t("Upgrades into"))}</small><b>${esc(c.name)}</b><em>${esc(t("Tier {n} · {c} souls", { n: c.tier, c: costTxt(c.cost) }))}</em></span></button>`).join("")}</div>` : ""}
     ${mid ? `<a class="it-onmedal" href="/medals/${TIER_MEDAL[x.tier]}">${medalArt(TIER_MEDAL[x.tier], "have", "", md?.cat || "", mid)}<span><small>${esc(t("The item on this medal"))}</small><b>${esc(medalName(mid, md?.name || mid))}</b><em>${esc(medalHow(mid, md?.how || ""))}</em></span></a>` : ""}
     <div class="row"><a class="btn wv-go" href="/items/build?add=${x.id}">${esc(t("Add to my build"))}</a></div>`;
   document.body.appendChild(dlg); dlg.showModal();
   dlg.addEventListener("close", () => dlg.remove());
-  dlg.addEventListener("click", e => { if (e.target === dlg || e.target.closest(".it-x") || e.target.closest("a")) dlg.close(); });
+  dlg.addEventListener("click", e => { const g = e.target.closest("[data-goto]"); if (g) { dlg.close(); return openItem(g.dataset.goto); } if (e.target === dlg || e.target.closest(".it-x") || e.target.closest("a")) dlg.close(); });
 }
 
-// ---- the build builder ----
-const BB_KEY = "ffx-build";
-const BB = { hero: 0, items: [], pick: { slot: "all", tier: 0, q: "", medal: false } };
+// ---- the build builder: sections like the in-game build editor, and the shop's upgrade rule ----
+// Buying an item whose component you hold consumes the component and takes its price off;
+// a component only discounts the first item it upgrades into.
+const BB_KEY = "ffx-build2";
+const BB_DEFAULT = () => [{ name: t("Early game"), note: "", items: [] }, { name: t("Mid game"), note: "", items: [] }, { name: t("Late game"), note: "", items: [] }, { name: t("Situational"), note: "", items: [], side: true }];
+const BB = { hero: 0, sections: BB_DEFAULT(), active: 0, pick: { slot: "all", tier: 0, q: "", medal: false } };
 function bbLoad() {
   const q = new URLSearchParams(location.search);
-  let saved = {}; try { saved = JSON.parse(store.get(BB_KEY) || "{}"); } catch (e) {}
-  BB.hero = Number(q.get("h") || saved.hero || 0);
-  BB.items = (q.get("i") ? q.get("i").split(",") : saved.items || []).map(String).filter(id => ITEM_BY_ID[id]).slice(0, 16);
-  const add = q.get("add"); if (add && ITEM_BY_ID[add] && !BB.items.includes(add) && BB.items.length < 16) BB.items.push(add);
-  if (q.has("add") || q.has("i") || q.has("h")) history.replaceState(history.state, "", "/items/build");
+  let saved = null; try { saved = JSON.parse(store.get(BB_KEY) || "null"); } catch (e) {}
+  if (!saved) { try { const old = JSON.parse(store.get("ffx-build") || "null"); if (old?.items?.length) saved = { hero: old.hero, sections: [{ ...BB_DEFAULT()[0], items: old.items }, ...BB_DEFAULT().slice(1)] }; } catch (e) {} }
+  if (q.get("b")) { try { const d = JSON.parse(decodeURIComponent(escape(atob(q.get("b"))))); saved = { hero: d.h, sections: d.s.map(([name, note, items, side]) => ({ name, note, items: items.map(String), side: !!side })) }; } catch (e) { toast(t("That build link couldn't be read.")); } }
+  if (saved?.sections?.length) BB.sections = saved.sections.map(s => ({ name: String(s.name || "").slice(0, 40), note: String(s.note || "").slice(0, 200), items: (s.items || []).map(String).filter(id => ITEM_BY_ID[id]), side: !!s.side }));
+  BB.hero = Number(q.get("h") || saved?.hero || 0);
+  const add = q.get("add"); if (add && ITEM_BY_ID[add]) { const sec = BB.sections.find(s => !s.side) || BB.sections[0]; if (!sec.items.includes(add)) sec.items.push(add); }
+  BB.active = Math.min(BB.active, BB.sections.length - 1);
+  if ([...q.keys()].length) history.replaceState(history.state, "", "/items/build");
 }
-const bbSave = () => store.set(BB_KEY, JSON.stringify({ hero: BB.hero, items: BB.items }));
+const bbSave = () => store.set(BB_KEY, JSON.stringify({ hero: BB.hero, sections: BB.sections }));
+const bbShare = () => btoa(unescape(encodeURIComponent(JSON.stringify({ h: BB.hero, s: BB.sections.map(s => [s.name, s.note, s.items.map(Number), s.side ? 1 : 0]) }))));
+// walk the build in buying order (situational left out) and work out what each purchase really costs
+function bbWalk() {
+  const owned = [], used = new Set(), steps = [], per = { weapon: 0, vitality: 0, spirit: 0 };
+  let paid = 0, peak = 0;
+  BB.sections.forEach((sec, si) => sec.items.forEach((id, ii) => {
+    const x = ITEM_BY_ID[id]; if (!x) return;
+    const step = { si, ii, id, x, cost: x.cost || 0, full: x.cost || 0, from: null, into: null, side: sec.side };
+    if (!sec.side) {
+      const comp = (x.from || []).map(String).find(c => owned.includes(c) && !used.has(c));
+      if (comp) { const cx = ITEM_BY_ID[comp]; step.from = cx; step.cost = Math.max(0, step.full - (cx?.cost || 0)); used.add(comp); owned.splice(owned.indexOf(comp), 1);
+        const prev = steps.find(s => s.id === comp && !s.into && !s.side); if (prev) prev.into = x; }
+      owned.push(id); paid += step.cost; per[x.slot] = (per[x.slot] || 0) + step.cost; peak = Math.max(peak, owned.length);
+      step.total = paid; step.held = owned.length;
+    }
+    steps.push(step);
+  }));
+  const side = BB.sections.filter(s => s.side).flatMap(s => s.items).reduce((a, id) => a + (ITEM_BY_ID[id]?.cost || 0), 0);
+  return { steps, paid, per, held: owned.length, peak, side };
+}
 async function viewBuilder() {
   view.innerHTML = itemsTabs("build") + `<div id="bb"><div class="skel" style="height:420px"></div></div>`;
   const lib = await itemLib(); await medalsById();
   bbLoad();
   if (!BB.hero || !lib.heroes.find(h => h.id === BB.hero)) { const mine = (await siteData().catch(() => null))?.players?.find(x => x.name === me()); BB.hero = lib.heroes.find(h => h.name === mine?.identity_hero)?.id || lib.heroes[0]?.id || 0; }
   const box = $("#bb");
-  box.innerHTML = `<div class="bb"><div class="bb-left" id="bb-left"></div><div class="bb-right">${itemFilters(BB.pick)}<div class="bb-pick" id="bb-pick"></div></div></div>`;
+  box.innerHTML = `<div class="bb"><div class="bb-left" id="bb-left"></div><div class="bb-right"><div class="bb-adding" id="bb-adding"></div>${itemFilters(BB.pick)}<div class="bb-pick" id="bb-pick"></div></div></div>`;
+  const inBuild = () => new Set(BB.sections.flatMap(s => s.items));
   const drawPick = () => {
-    const list = lib.items.filter(x => itemMatch(x, BB.pick));
-    $("#bb-pick").innerHTML = list.length ? list.map(x => `<button type="button" class="bb-it ${BB.items.includes(String(x.id)) ? "in" : ""}" data-add="${x.id}" ${tip(`<b>${esc(x.name)}</b> · ${esc(costTxt(x.cost))}<br>${esc(x.desc.slice(0, 160))}`)}>${itemIcon(x)}<span>${esc(x.name)}</span><small>${esc(costTxt(x.cost))}</small></button>`).join("") : `<p class="muted">${esc(t("No items match."))}</p>`;
+    const have = inBuild(), list = lib.items.filter(x => itemMatch(x, BB.pick));
+    $("#bb-adding").innerHTML = `${esc(t("Tap an item to add it to"))} <b>${esc(BB.sections[BB.active]?.name || "")}</b>`;
+    $("#bb-pick").innerHTML = list.length ? list.map(x => { const comp = (x.from || []).map(c => ITEM_BY_ID[c]?.name).filter(Boolean);
+      return `<button type="button" class="bb-it ${have.has(String(x.id)) ? "in" : ""}" data-add="${x.id}" ${tip(`<b>${esc(x.name)}</b> · ${esc(costTxt(x.cost))}${comp.length ? `<br>${esc(t("Upgrades from {c}", { c: comp.join(", ") }))}` : ""}<br>${esc((x.desc || "").slice(0, 160))}`)}>${itemIcon(x)}<span>${esc(x.name)}</span><small>${esc(costTxt(x.cost))}${comp.length ? " ⤴" : ""}</small></button>`; }).join("") : `<p class="muted">${esc(t("No items match."))}</p>`;
   };
-  const draw = () => { bbSave(); $("#bb-left").innerHTML = bbPanel(lib); drawPick(); };
+  const draw = () => { bbSave(); const keep = document.activeElement?.dataset?.secname; $("#bb-left").innerHTML = bbPanel(lib); drawPick(); if (keep != null) { const el = box.querySelector(`[data-secname="${keep}"]`); el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); } };
   draw(); wireTips();
   wireItemFilters(box.querySelector(".bb-right"), BB.pick, drawPick);
   box.addEventListener("click", e => {
-    const a = e.target.closest("[data-add]"); if (a) { const id = a.dataset.add; const i = BB.items.indexOf(id); if (i >= 0) BB.items.splice(i, 1); else if (BB.items.length < 16) BB.items.push(id); else toast(t("A build holds 16 items.")); draw(); return; }
-    const r = e.target.closest("[data-rm]"); if (r) { BB.items.splice(Number(r.dataset.rm), 1); draw(); return; }
-    const mv = e.target.closest("[data-mv]"); if (mv) { const i = Number(mv.dataset.i), j = i + Number(mv.dataset.mv); if (j >= 0 && j < BB.items.length) { [BB.items[i], BB.items[j]] = [BB.items[j], BB.items[i]]; draw(); } return; }
-    if (e.target.closest("[data-clear]")) { if (!BB.items.length) return; BB.items = []; draw(); return; }
-    if (e.target.closest("[data-share]")) { const url = `${location.origin}/items/build?h=${BB.hero}&i=${BB.items.join(",")}`; navigator.clipboard?.writeText(url).then(() => toast(t("Link copied. Anyone who opens it sees this build."))); return; }
+    const a = e.target.closest("[data-add]");
+    if (a) { const id = a.dataset.add, sec = BB.sections[BB.active]; const where = BB.sections.findIndex(s => s.items.includes(id));
+      if (where >= 0 && where === BB.active) { sec.items.splice(sec.items.indexOf(id), 1); } else { if (where >= 0) BB.sections[where].items.splice(BB.sections[where].items.indexOf(id), 1); sec.items.push(id); }
+      draw(); return; }
+    const act = e.target.closest("[data-active]"); if (act && !e.target.closest("input,button:not([data-active]),textarea")) { BB.active = Number(act.dataset.active); draw(); return; }
+    const rm = e.target.closest("[data-rm]"); if (rm) { const [si, ii] = rm.dataset.rm.split(":").map(Number); BB.sections[si].items.splice(ii, 1); draw(); return; }
+    const mv = e.target.closest("[data-mv]"); if (mv) { const [si, ii] = mv.dataset.at.split(":").map(Number), d = Number(mv.dataset.mv), sec = BB.sections[si];
+      const j = ii + d; if (j >= 0 && j < sec.items.length) [sec.items[ii], sec.items[j]] = [sec.items[j], sec.items[ii]];
+      else { const to = BB.sections[si + d]; if (to) { const [id] = sec.items.splice(ii, 1); d < 0 ? to.items.push(id) : to.items.unshift(id); } }
+      draw(); return; }
+    const delSec = e.target.closest("[data-delsec]"); if (delSec) { const i = Number(delSec.dataset.delsec); if (BB.sections.length <= 1) return; if (BB.sections[i].items.length && delSec.dataset.sure !== "1") { delSec.dataset.sure = "1"; delSec.textContent = t("Sure?"); return; } BB.sections.splice(i, 1); BB.active = Math.min(BB.active, BB.sections.length - 1); draw(); return; }
+    if (e.target.closest("[data-addsec]")) { const side = BB.sections.findIndex(s => s.side); const at = side >= 0 ? side : BB.sections.length; BB.sections.splice(at, 0, { name: t("New section"), note: "", items: [] }); BB.active = at; draw(); return; }
+    if (e.target.closest("[data-clear]")) { if (e.target.closest("[data-clear]").dataset.sure !== "1") { e.target.closest("[data-clear]").dataset.sure = "1"; e.target.closest("[data-clear]").textContent = t("Sure?"); return; } BB.sections = BB_DEFAULT(); BB.active = 0; draw(); return; }
+    if (e.target.closest("[data-share]")) { const url = `${location.origin}/items/build?b=${encodeURIComponent(bbShare())}`; navigator.clipboard?.writeText(url).then(() => toast(t("Link copied. Anyone who opens it sees this build."))); return; }
     if (e.target.closest("[data-hero-pick]")) return openHeroPick(lib, id => { BB.hero = id; draw(); });
     const info = e.target.closest("[data-info]"); if (info) openItem(info.dataset.info);
   });
+  box.addEventListener("input", e => {
+    const n = e.target.closest("[data-secname]"); if (n) { BB.sections[Number(n.dataset.secname)].name = n.value.slice(0, 40); bbSave(); const pick = $("#bb-adding b"); if (pick && Number(n.dataset.secname) === BB.active) pick.textContent = n.value; }
+    const no = e.target.closest("[data-secnote]"); if (no) { BB.sections[Number(no.dataset.secnote)].note = no.value.slice(0, 200); bbSave(); }
+  });
 }
 function bbPanel(lib) {
-  const hero = lib.heroes.find(h => h.id === BB.hero), items = BB.items.map(id => ITEM_BY_ID[id]).filter(Boolean);
-  const total = items.reduce((s, x) => s + (x.cost || 0), 0), per = { weapon: 0, vitality: 0, spirit: 0 };
-  items.forEach(x => { if (per[x.slot] != null) per[x.slot] += x.cost || 0; });
-  let run = 0;
-  const slots = Array.from({ length: Math.max(12, items.length) }, (_, i) => { const x = items[i]; if (!x) return `<li class="bb-slot empty"><span>${i + 1}</span></li>`; run += x.cost || 0;
-    return `<li class="bb-slot" style="--sc:${SLOT_COLOR[x.slot]}"><button type="button" class="bb-ic" data-info="${x.id}" aria-label="${esc(x.name)}">${itemIcon(x)}</button><b>${esc(x.name)}</b><small>${esc(costTxt(x.cost))} · ${esc(t("{n} total", { n: n(run) }))}</small>
-      <span class="bb-ctl"><button type="button" data-mv="-1" data-i="${i}" aria-label="${esc(t("Buy earlier"))}" ${i === 0 ? "disabled" : ""}>‹</button><button type="button" data-mv="1" data-i="${i}" aria-label="${esc(t("Buy later"))}" ${i === items.length - 1 ? "disabled" : ""}>›</button><button type="button" data-rm="${i}" aria-label="${esc(t("Remove"))}">×</button></span></li>`; }).join("");
-  // investment bonuses: each category's souls against this hero's thresholds
+  const hero = lib.heroes.find(h => h.id === BB.hero), w = bbWalk();
+  const core = w.paid;
   const spikes = ITEM_SLOTS.map(([k, l]) => {
-    const steps = (hero?.spikes?.[k] || []).slice().sort((a, b) => a[0] - b[0]), have = per[k], max = Math.max(steps.at(-1)?.[0] || 1, have, 1);
+    const steps = (hero?.spikes?.[k] || []).slice().sort((a, b) => a[0] - b[0]), have = w.per[k] || 0, max = Math.max(steps.at(-1)?.[0] || 1, have, 1);
     const got = steps.filter(s => have >= s[0]).at(-1), next = steps.find(s => have < s[0]);
     return `<div class="bb-sp" style="--sc:${SLOT_COLOR[k]}"><div class="bb-sp-h"><b>${esc(t(l))}</b><span>${esc(t("{n} souls", { n: n(have) }))}</span><em>${got ? `+${got[1]}${esc(t(SPIKE_WORD[k]))}` : esc(t("no bonus yet"))}</em></div>
       <div class="bb-sp-bar"><i style="width:${Math.min(100, 100 * have / max).toFixed(1)}%"></i>${steps.map(s => `<s class="${have >= s[0] ? "on" : ""}" style="left:${(100 * s[0] / max).toFixed(2)}%" ${tip(`<b>${esc(t("{g} souls in {c}", { g: n(s[0]), c: t(l) }))}</b><br>+${s[1]}${esc(t(SPIKE_WORD[k]))}`)}></s>`).join("")}</div>
       <small>${next ? esc(t("Next: +{b}{w} at {g} souls ({m} more)", { b: next[1], w: t(SPIKE_WORD[k]), g: n(next[0]), m: n(next[0] - have) })) : steps.length ? esc(t("Every bonus in this category reached")) : esc(t("No investment bonus data for this hero"))}</small></div>`;
   }).join("");
-  const medals = items.map(x => ITEM_MEDAL[x.name]).filter(Boolean);
+  const secs = BB.sections.map((sec, si) => {
+    const st = w.steps.filter(s => s.si === si), sub = st.reduce((a, s) => a + s.cost, 0), endTotal = st.filter(s => !s.side).at(-1)?.total;
+    return `<section class="bb-sec ${si === BB.active ? "active" : ""} ${sec.side ? "side" : ""}" data-active="${si}">
+      <header><input class="bb-secname" data-secname="${si}" value="${esc(sec.name)}" aria-label="${esc(t("Section name"))}" maxlength="40">
+        <span class="bb-sub">${esc(t(st.length === 1 ? "{n} item" : "{n} items", { n: st.length }))} · ${esc(t("{c} souls", { c: n(sub) }))}${endTotal != null ? ` · <b>${esc(t("{t} by the end", { t: n(endTotal) }))}</b>` : sec.side ? ` · ${esc(t("not counted"))}` : ""}</span>
+        ${si === BB.active ? `<em class="bb-here">${esc(t("Adding here"))}</em>` : `<button type="button" class="bb-pickhere" data-active="${si}">${esc(t("Add here"))}</button>`}
+        <button type="button" class="bb-del" data-delsec="${si}" aria-label="${esc(t("Delete section"))}" ${BB.sections.length <= 1 ? "disabled" : ""}>×</button></header>
+      <textarea class="bb-note" data-secnote="${si}" rows="1" maxlength="200" placeholder="${esc(t("Note for this section (optional)"))}">${esc(sec.note)}</textarea>
+      <ol class="bb-row">${st.length ? st.map(s => `<li class="bb-item ${s.into ? "consumed" : ""} ${s.from ? "upgrade" : ""}" style="--sc:${SLOT_COLOR[s.x.slot]}">
+          <button type="button" class="bb-ic" data-info="${s.x.id}" aria-label="${esc(s.x.name)}">${itemIcon(s.x)}</button>
+          <span class="bb-nm"><b>${esc(s.x.name)}</b><small>${s.from ? `<s>${n(s.full)}</s> ${n(s.cost)}` : n(s.cost)}${s.total != null ? ` · ${esc(t("{n} total", { n: n(s.total) }))}` : ""}</small>
+            ${s.from ? `<em class="up">${esc(t("upgrades {c}", { c: s.from.name }))}</em>` : s.into ? `<em class="into">${esc(t("becomes {c}", { c: s.into.name }))}</em>` : ""}</span>
+          <span class="bb-ctl"><button type="button" data-mv="-1" data-at="${si}:${s.ii}" aria-label="${esc(t("Buy earlier"))}" ${si === 0 && s.ii === 0 ? "disabled" : ""}>‹</button><button type="button" data-mv="1" data-at="${si}:${s.ii}" aria-label="${esc(t("Buy later"))}" ${si === BB.sections.length - 1 && s.ii === sec.items.length - 1 ? "disabled" : ""}>›</button><button type="button" data-rm="${si}:${s.ii}" aria-label="${esc(t("Remove"))}">×</button></span></li>`).join("")
+        : `<li class="bb-empty">${esc(si === BB.active ? t("Pick items on the right to add them here.") : t("Empty. Tap “Add here”, then pick items."))}</li>`}</ol></section>`;
+  }).join("");
+  const medals = BB.sections.flatMap(s => s.items).map(id => ITEM_MEDAL[ITEM_BY_ID[id]?.name]).filter(Boolean);
   return `<div class="bb-head"><button type="button" class="bb-hero" data-hero-pick>${hero ? img(thumb(hero.card || hero.image, 200, 250), hero.name) : ""}<span><small>${esc(t("Hero"))}</small><b>${esc(hero?.name || t("Pick a hero"))}</b><em>${esc(t("Change"))}</em></span></button>
-      <div class="bb-tot"><small>${esc(t("Build cost"))}</small><b>${n(total)}</b><span>${esc(t("souls · {n} items", { n: items.length }))}</span>
-        <div class="bb-mix">${ITEM_SLOTS.map(([k]) => `<i style="flex:${per[k] || 0};background:${SLOT_COLOR[k]}"></i>`).join("")}</div>
-        <div class="bb-mixl">${ITEM_SLOTS.map(([k, l]) => `<span style="--sc:${SLOT_COLOR[k]}">${esc(t(l))} ${total ? Math.round(100 * per[k] / total) : 0}%</span>`).join("")}</div></div></div>
+      <div class="bb-tot"><small>${esc(t("Core build"))}</small><b>${n(core)}</b><span>${esc(t("souls · {h} items held at the end", { h: w.held }))}${w.side ? ` · ${esc(t("+{n} situational", { n: n(w.side) }))}` : ""}</span>
+        ${w.peak > 12 ? `<span class="bb-warn">${esc(t("Holds {n} items at once; you only have 12 slots plus flex slots.", { n: w.peak }))}</span>` : ""}
+        <div class="bb-mix">${ITEM_SLOTS.map(([k]) => `<i style="flex:${w.per[k] || 0};background:${SLOT_COLOR[k]}"></i>`).join("")}</div>
+        <div class="bb-mixl">${ITEM_SLOTS.map(([k, l]) => `<span style="--sc:${SLOT_COLOR[k]}">${esc(t(l))} ${core ? Math.round(100 * (w.per[k] || 0) / core) : 0}%</span>`).join("")}</div></div></div>
     <div class="bb-spikes">${spikes}</div>
-    <h3 class="bb-h3">${esc(t("Buy order"))}<span class="bb-acts"><button type="button" class="btn" data-share ${items.length ? "" : "disabled"}>${esc(t("Copy link"))}</button><button type="button" class="btn link" data-clear>${esc(t("Clear"))}</button></span></h3>
-    <ol class="bb-slots">${slots}</ol>
-    ${medals.length ? `<p class="bb-medals">${esc(t("Medal items in this build:"))} ${medals.map(m => `<span>${medalArt(MEDAL_TIER_OF(m), "have", "", "", m)}${esc(medalName(m, MEDALS_BY_ID?.[m]?.name || m))}</span>`).join("")}</p>` : ""}`;
+    <h3 class="bb-h3">${esc(t("The build"))}<span class="bb-acts"><button type="button" class="btn" data-addsec>${esc(t("Add a section"))}</button><button type="button" class="btn" data-share ${w.steps.length ? "" : "disabled"}>${esc(t("Copy link"))}</button><button type="button" class="btn link" data-clear>${esc(t("Start over"))}</button></span></h3>
+    <p class="bb-rule">${esc(t("Upgrades follow the shop: buying an item whose component you already have takes the component's price off and uses it up. Situational items aren't counted in the total."))}</p>
+    <div class="bb-secs">${secs}</div>
+    ${medals.length ? `<p class="bb-medals">${esc(t("Medal items in this build:"))} ${[...new Set(medals)].map(m => `<span>${medalArt(MEDAL_TIER_OF(m), "have", "", "", m)}${esc(medalName(m, MEDALS_BY_ID?.[m]?.name || m))}</span>`).join("")}</p>` : ""}`;
 }
 const MEDAL_TIER_OF = mid => MEDALS_BY_ID?.[mid]?.tier || TIER_MEDAL[ITEM_BY_NAME[MEDAL_ITEM[mid]]?.tier] || "common";
 function openHeroPick(lib, done) {
@@ -2762,7 +2800,7 @@ async function route(restoreY) {
   const me = ++token;
   if (!soft && restoreY == null) window.scrollTo({ top: 0 });
   if (!soft) { delete view.dataset.file; }
-  view.classList.toggle("news", top === "weekly");
+  view.classList.remove("news");
   if (!((top === "wavelength" || top === "imposter") && parts[1]) && WV.ws) wvClose();
   try {
     // medal stamps show their item, so have the item list ready (but never wait long for it)

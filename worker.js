@@ -9576,7 +9576,7 @@ function siteGameEntry(e, modes = {}) {
     mode: modeKind(e.mm ?? modes[e.match_id] ?? null),
     image: img.image, page: img.page,
     rows: rows.map(r => ({
-      id: String(r.id), name: SQUAD_MAP[r.id] || String(r.id), hero_id: r.hero_id, hero: heroName(r.hero_id), hero_image: heroArt(r.hero_id, "card"),
+      id: String(r.id), name: SQUAD_MAP[r.id] || String(r.id), hero_id: r.hero_id, hero: heroName(r.hero_id), hero_image: heroArt(r.hero_id, r.won === 1 ? "won" : "lost") || heroArt(r.hero_id, "card"), hero_card: heroArt(r.hero_id, "card"),
       k: num(r.k), d: num(r.d), a: num(r.a), rating: Math.round(num(r.rating) * 10) / 10, grade: gradeFor(num(r.rating)).grade, grade_color: gradeFor(num(r.rating)).grade_color, won: r.won === 1,
       souls: r.nw != null ? num(r.nw) : null,
       new_badges: (r.new || []).map(id => BADGES_V2.find(b => b.id === id)).filter(Boolean).map(b => ({ id: b.id, name: b.name, tier: b.tier, cat: b.l }))
@@ -9638,7 +9638,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "45";
+const SITE_BUILD = "46";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
