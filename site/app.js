@@ -2620,8 +2620,7 @@ async function viewItems() {
     const html = `<div class="it-list">${tiers.length ? tiers.map(tr => { const xs = list.filter(x => x.tier === tr), cost = xs[0]?.cost;
       return `<section class="it-tier"><header><h2>${esc(t("Tier {n}", { n: tr }))}</h2><span>${esc(t("{c} souls", { c: costTxt(cost) }))}${TIER_MEDAL[tr] ? ` · ${esc(t("matches {m} medals", { m: t(TIER_NAME[TIER_MEDAL[tr]]) }))}` : ""}</span></header>
         <div class="it-grid">${xs.map(x => { const mid = ITEM_MEDAL[x.name], md = mid && MEDALS_BY_ID?.[mid];
-          return `<button type="button" class="it-card ${mid ? "medal" : ""}" data-item="${x.id}" style="--sc:${SLOT_COLOR[x.slot] || "#8C7A5B"}">${itemIcon(x)}<span class="it-txt"><b>${esc(x.name)}</b><small>${esc(t(ITEM_SLOTS.find(s => s[0] === x.slot)?.[1] || ""))}${x.active ? ` · ${esc(t("Active"))}` : ""}</small><em>${esc(x.desc || x.stats.slice(0, 2).map(s => `${s[1]} ${s[0]}`).join(", "))}</em></span>
-            ${mid ? `<span class="it-medal">${medalArt(TIER_MEDAL[x.tier] || "common", "have", "", md?.cat || "", mid)}<span>${esc(medalName(mid, md?.name || mid))}</span></span>` : ""}</button>`; }).join("")}</div></section>`; }).join("") : `<div class="note">${esc(t("No items match."))}</div>`}</div>`;
+          return `<button type="button" class="it-card" data-item="${x.id}" style="--sc:${SLOT_COLOR[x.slot] || "#8C7A5B"}">${itemIcon(x)}<span class="it-txt"><b>${esc(x.name)}</b><small>${esc(t(ITEM_SLOTS.find(s => s[0] === x.slot)?.[1] || ""))}${x.active ? ` · ${esc(t("Active"))}` : ""}</small><em>${esc(x.desc || x.stats.slice(0, 2).map(s => `${s[1]} ${s[0]}`).join(", "))}</em></span></button>`; }).join("")}</div></section>`; }).join("") : `<div class="note">${esc(t("No items match."))}</div>`}</div>`;
     body.insertAdjacentHTML("beforeend", html);
   };
   body.innerHTML = itemFilters(IT, `<label class="it-check"><input type="checkbox" data-f="medal" ${IT.medal ? "checked" : ""}> ${esc(t("Only items on a medal"))}</label>`) + `<p class="muted it-count"></p>`;
@@ -2777,23 +2776,6 @@ function openHeroPick(lib, done) {
   dlg.addEventListener("click", e => { const b = e.target.closest("[data-h]"); if (b) { done(Number(b.dataset.h)); dlg.close(); } else if (e.target === dlg || e.target.closest(".it-x")) dlg.close(); });
 }
 
-// ---------- about and privacy ----------
-function viewAbout() {
-  view.innerHTML = `<div class="head"><div><h1>${esc(t("About & privacy"))}</h1><p class="lede">${esc(t("What this site is, where its numbers come from, and what it keeps."))}</p></div></div>
-    <div class="about">
-      <h2>${esc(t("What this is"))}</h2><p>${esc(t("Fairfax is a private fan site for a group of five friends who play Deadlock together. It isn't affiliated with, endorsed by or sponsored by Valve. Deadlock, its heroes, items and artwork are trademarks and copyright of Valve Corporation, and are shown here only to make the squad's own stats readable."))}</p>
-      <h2>${esc(t("Where the numbers come from"))}</h2><p>${esc(t("Match and rank data comes from deadlock-api.com, a community API. Whether someone is in a game right now comes from Steam's public profile status (Steam Web API). Ratings, medals, the Weekly and the boards are worked out by this site from that data and are just for fun."))}</p>
-      <h2>${esc(t("What the site keeps"))}</h2><ul>
-        <li>${esc(t("On your device: who you picked yourself as, and an upload password if you typed one. You can clear these in your browser at any time."))}</li>
-        <li>${esc(t("If you sign in with Discord: a cookie with your Discord user id, signed so it can't be faked, for up to 90 days. The site only asks Discord who you are (the “identify” permission): no email, no messages, no servers. Only the squad's five Discord accounts can sign in."))}</li>
-        <li>${esc(t("Memories: the clips and pictures the squad uploads, with a title, date, who posted and who's in it. Anyone with the link to the site can view them."))}</li>
-        <li>${esc(t("Party games: the names you play under and the round results, while a table is open. Questions the squad adds to Wavelength, with who added them."))}</li>
-        <li>${esc(t("Your chosen site picture (a hero and art style)."))}</li>
-        <li>${esc(t("No ads, no tracking, no analytics cookies. Nothing is sold or shared."))}</li></ul>
-      <h2>${esc(t("Posting rules"))}</h2><p>${esc(t("Only post clips and pictures you made or have the right to share, and nothing of people outside the squad who didn't agree to it. teacup removes anything that breaks this."))}</p>
-      <h2>${esc(t("Questions or removal"))}</h2><p>${esc(t("Ask teacup to remove a memory, reset your picture, or delete anything else about you."))}</p>
-    </div>`;
-}
 
 async function viewWavelength(soft, room) {
   const intro = `<div class="head"><div><h1>${esc(t("Wavelength"))}</h1><p class="lede">${esc(t("One of you sees where the target is between two ideas and gives a hint. Everyone else turns their own needle to where they think it points. The closer you land, the more points you get."))}</p></div></div>`;
@@ -3184,13 +3166,12 @@ async function route(restoreY) {
     else if (top === "play" || (top === "wavelength" && !parts[1])) await viewPlay();
     else if (top === "wavelength") await viewWavelength(soft, parts[1]);
     else if (top === "imposter" && parts[1]) await viewImposter(parts[1]);
-    else if (top === "about") viewAbout();
     else if (top === "items" && parts[1] === "build") await viewBuilder();
     else if (top === "items") await viewItems();
     else if (top === "test") await viewTest();
     else if (top && top !== "site") view.innerHTML = `<div class="head"><div><h1>${esc(t("Page not found"))}</h1><p class="lede">${esc(t("There's nothing at this address. It may be an old link."))}</p></div></div><div class="row"><a class="btn" href="/">${esc(t("Go to the squad"))}</a><a class="btn" href="/games">${esc(t("Squad games"))}</a><a class="btn" href="/play">${esc(t("Party games"))}</a></div>`;
     else await viewHome(soft);
-    const titles = { vs: "Head to head", games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", play: "Party games", about: "About", test: "Test bench", items: "Items" };
+    const titles = { vs: "Head to head", games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", play: "Party games", test: "Test bench", items: "Items" };
     document.title = `${top === "p" && parts[1] ? parts[1] + " · " : titles[top] ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
     if (restoreY != null && me === token) window.scrollTo({ top: restoreY });
   } catch (e) {

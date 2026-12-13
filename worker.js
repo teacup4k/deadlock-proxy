@@ -7702,7 +7702,7 @@ async function buildPosterSvg(board, env, ctx, opts = {}) {
     const d = (await getCachedLeaderboard("movement", env, ctx)) || [];
     const max = Math.max(...d.map(r => Math.abs(r.points_delta || 0)), 1);
     sub = "Rank points gained or lost · last 7 days";
-    rows = d.map(r => ({ account_id: r.account_id, name: r.nickname, label: "Rank points", value: r.points_delta == null ? "—" : `${r.points_delta > 0 ? "+" : ""}${fmtNum(r.points_delta)}`,
+    rows = d.map(r => ({ account_id: r.account_id, name: r.nickname, label: r.ranked_games == null ? "Rank points" : r.ranked_games ? `${r.ranked_games} ranked · ${r.ranked_wins ?? 0}–${r.ranked_games - (r.ranked_wins ?? 0)}` : "No ranked games", value: r.points_delta == null ? "—" : `${r.points_delta > 0 ? "+" : ""}${fmtNum(r.points_delta)}`,
       valueColor: r.points_delta > 0 ? K.win : r.points_delta < 0 ? K.loss : null, pct: Math.abs(r.points_delta || 0) / max,
       chips: [[r.placed_this_week ? "Placed at" : "From", cutStr(r.baseline_rank_name || "—", 13)], ["Now", cutStr(r.current_rank_name || "—", 13)]] }));
   } else if (board === "stats" || board === "commends") {
@@ -9224,67 +9224,45 @@ async function buildSeasonPeakLeaderboard(env, ctx) {
 const WEEKLY_MOVEMENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 async function buildWeeklyMovementLeaderboard(env, ctx) {
+  // Rank points gained or lost in the last 7 days = the sum of every ranked game's own ranked_delta in
+  // that window (the same source the weekly report uses). The old version diffed rank snapshots, which
+  // picked up deadlock-api refreshing a rank late (e.g. +1,400 for someone with no ranked games that week).
+  // From = the badge shown in the first ranked game of the window; Now = the current rank.
   const kvBinding = env.DEADLOCK_KV || env.KV;
-  const histories = await Promise.all(squadIds.map(async id => {
-    if (!kvBinding) return [];
-    try {
-      const raw = await kvBinding.get(`rank_history:${id}`);
-      const history = raw ? JSON.parse(raw) : [];
-      return Array.isArray(history) ? history : [];
-    } catch (e) { return []; }
-  }));
-
-  const cutoff = Date.now() - WEEKLY_MOVEMENT_WINDOW_MS;
-
+  const startS = Math.floor((Date.now() - WEEKLY_MOVEMENT_WINDOW_MS) / 1000);
+  const [histories, rankHistories, rankLb] = await Promise.all([
+    Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, historyUrl(id), CONFIG.TTL.HISTORY, env, ctx, false).catch(() => ({})))),
+    Promise.all(squadIds.map(async id => {
+      if (!kvBinding) return [];
+      try { const raw = await kvBinding.get(`rank_history:${id}`); const h = raw ? JSON.parse(raw) : []; return Array.isArray(h) ? h : []; } catch (e) { return []; }
+    })),
+    getCachedLeaderboard("rank", env, ctx).catch(() => [])
+  ]);
   const board = squadIds.map((id, index) => {
-    const history = histories[index];
-    if (history.length === 0) {
-      return {
-        account_id: id, nickname: SQUAD_MAP[id], photo_url: SQUAD_PHOTOS[id] || DEFAULT_PHOTO_URL,
-        has_data: false, current_rank_name: null, points_delta: null, direction: null
-      };
+    const base = { account_id: id, nickname: SQUAD_MAP[id], photo_url: SQUAD_PHOTOS[id] || DEFAULT_PHOTO_URL };
+    const rk = (Array.isArray(rankLb) ? rankLb : []).find(r => String(r.account_id) === String(id)) || null;
+    const rh = rankHistories[index] || [];
+    const currentName = rk?.rank_name || rh[rh.length - 1]?.rank_name || null;
+    const ranked = extractMatchList(histories[index]?.data).filter(m => num(m.start_time) >= startS && isRankedMatch(m)).sort((a, b) => num(a.start_time) - num(b.start_time));
+    if (!ranked.length) {
+      return { ...base, has_data: !!currentName, current_rank_name: currentName || "Unranked", baseline_rank_name: currentName, placed_this_week: false,
+        points_delta: currentName && num(rk?.ranked_rank ?? 1) > 0 ? 0 : null, direction: "same", ranked_games: 0, ranked_wins: 0 };
     }
-
-    // Baseline = oldest snapshot still within the trailing 7-day window. If
-    // every snapshot we have is younger than 7 days (e.g. this feature just
-    // launched), fall back to the very first snapshot we have and note that
-    // it's a shorter window than a full week.
-    // Obscurus (rank 0) just means "not placed yet", so it is never the starting point:
-    // someone who placed this week is measured from the rank they placed at.
-    const ranked = history.filter(h => num(h.rank) > 0);
-    const current = history[history.length - 1];
-    if (!ranked.length || !(num(current.rank) > 0)) {
-      return { account_id: id, nickname: SQUAD_MAP[id], photo_url: SQUAD_PHOTOS[id] || DEFAULT_PHOTO_URL,
-        has_data: false, current_rank_name: current.rank_name || "Unranked", baseline_rank_name: null, points_delta: null, direction: null };
-    }
-    const inWindow = ranked.filter(h => h.ts >= cutoff);
-    const baseline = inWindow.length > 0 ? inWindow[0] : ranked[0];
-    const placed = history.some(h => h.ts < baseline.ts && !(num(h.rank) > 0));
-
-    // NEW: uses the shared computeRankSortScore() helper (see its comment
-    // near computeRankTrend) instead of hand-rolling this same fallback
-    // inline - same formula this function already had, just centralized.
-    const baselineScore = computeRankSortScore(baseline.rank, baseline.subrank, baseline.rank_points);
-    const currentScore = computeRankSortScore(current.rank, current.subrank, current.rank_points);
-    const delta = currentScore - baselineScore;
-
+    let delta = 0;
+    for (const m of ranked) if (Number.isFinite(m.ranked_delta)) delta += m.ranked_delta;
+    const calib = ranked.filter(m => m.ranked_calibration_match);
+    const firstReal = ranked.find(m => !m.ranked_calibration_match && m.ranked_display_badge);
+    const placed = calib.length > 0;
+    const baselineName = placed ? (badgeName(firstReal?.ranked_display_badge) || currentName)
+      : (badgeName(ranked[0].ranked_display_badge) || rankNameAt(rh, startS * 1000)?.rank_name || currentName);
     return {
-      account_id: id,
-      nickname: SQUAD_MAP[id],
-      photo_url: SQUAD_PHOTOS[id] || DEFAULT_PHOTO_URL,
-      has_data: true,
-      current_rank_name: current.rank_name,
-      baseline_rank_name: baseline.rank_name,
-      placed_this_week: placed && baseline.ts >= cutoff,
-      points_delta: delta,
-      direction: delta > 0 ? "up" : delta < 0 ? "down" : "same",
-      window_is_full_week: inWindow.length > 0 && baseline.ts <= cutoff + (24 * 60 * 60 * 1000), // rough sanity check
-                             baseline_ts: baseline.ts,
-                             current_ts: current.ts
+      ...base, has_data: true, current_rank_name: currentName || badgeName(ranked[ranked.length - 1].ranked_display_badge), baseline_rank_name: baselineName,
+      placed_this_week: placed, points_delta: delta, direction: delta > 0 ? "up" : delta < 0 ? "down" : "same",
+      ranked_games: ranked.length, ranked_wins: ranked.filter(m => matchWon(m)).length,
+      window_is_full_week: true, baseline_ts: startS * 1000, current_ts: Date.now()
     };
   });
-
-  board.sort((a, b) => (b.points_delta ?? -Infinity) - (a.points_delta ?? -Infinity));
+  board.sort((a, b) => (b.points_delta ?? -Infinity) - (a.points_delta ?? -Infinity) || (b.ranked_games || 0) - (a.ranked_games || 0));
   board.forEach((member, idx) => member.position = idx + 1);
   return board;
 }
@@ -9694,7 +9672,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "59";
+const SITE_BUILD = "60";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9922,7 +9900,7 @@ async function squadLiveMatches(env) {
 }
 
 const SITE_HOSTS = new Set(["fairfaxstats.com", "www.fairfaxstats.com"]);
-const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|play|about|test|p|match|vs|site)(\/|$)/;
+const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|play|test|p|match|vs|site)(\/|$)/;
 
 // One match, trimmed down for the website's scoreboard (the full scoreboard JSON is over 1 MB).
 const SITE_LANES = { 1: "Yellow", 4: "Blue", 6: "Green" };
@@ -10032,7 +10010,8 @@ async function buildSiteBoard(board, env, ctx) {
   } else if (board === "movement") {
     const d = (await getCachedLeaderboard("movement", env, ctx)) || [];
     const max = Math.max(...d.map(r => Math.abs(r.points_delta || 0)), 1);
-    out.rows = d.map(r => pr(r.account_id, { label: "Rank points", value: sign(r.points_delta), tone: r.points_delta > 0 ? "win" : r.points_delta < 0 ? "loss" : null, pct: Math.abs(r.points_delta || 0) / max,
+    const gl = r => r.ranked_games == null ? "Rank points" : r.ranked_games ? `${r.ranked_games} ranked game${r.ranked_games === 1 ? "" : "s"} · ${r.ranked_wins ?? 0}–${r.ranked_games - (r.ranked_wins ?? 0)}` : "No ranked games";
+    out.rows = d.map(r => pr(r.account_id, { label: gl(r), value: sign(r.points_delta), tone: r.points_delta > 0 ? "win" : r.points_delta < 0 ? "loss" : null, pct: Math.abs(r.points_delta || 0) / max,
       chips: [[r.placed_this_week ? "Placed at" : "From", r.baseline_rank_name || "—"], ["Now", r.current_rank_name || "—"]] }));
   } else if (board === "stats" || board === "commends") {
     const d = (await getCachedLeaderboard(board, env, ctx)) || [];
