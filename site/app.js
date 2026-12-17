@@ -875,7 +875,7 @@ const HZ = { sort: "games", dir: -1 };
 async function tabHeroes(box, p) {
   const [h, st] = await Promise.all([playerHistory(p), api(`type=player_stats&player=${encodeURIComponent(p.name)}`, 1800000).catch(() => ({ heroes: [] }))]);
   const per = {}, ext = Object.fromEntries((st.heroes || []).map(x => [x.hero_id, x]));
-  for (const r of h.rows.filter(r => r.mode !== 3)) {
+  for (const r of h.rows.filter(onRecord)) {   // like the in-game hero page: Street Brawl games count too
     const e = per[r.hero] || (per[r.hero] = { id: r.hero, n: 0, w: 0, k: 0, d: 0, a: 0, souls: 0, sn: 0, rs: 0, rn: 0, last: 0, mvp: 0 });
     e.n++; e.w += r.won; e.k += r.k; e.d += r.d; e.a += r.a; if (r.souls != null) { e.souls += r.souls; e.sn++; } if (r.rating != null) { e.rs += r.rating; e.rn++; } e.last = Math.max(e.last, r.start); e.mvp += r.mvp === 1;
   }
@@ -1060,12 +1060,14 @@ function rankChart(games, h, p, width = 1000) {
 }
 async function tabStats(box, p) {
   const [h, st] = await Promise.all([playerHistory(p), api(`type=player_stats&player=${encodeURIComponent(p.name)}`, 1800000)]);
-  const rows = h.rows, normal = rows.filter(r => r.mode !== 3), w = normal.filter(r => r.won).length, rated = normal.filter(r => r.rating != null);
+  // career totals match the in-game profile: every matchmade game, Street Brawl included, custom lobbies left out
+  const rows = h.rows, normal = rows.filter(onRecord), w = normal.filter(r => r.won).length, rated = normal.filter(r => r.rating != null);
   let streak = 0, best = 0; [...normal].sort((a, b) => a.start - b.start).forEach(r => { streak = r.won ? streak + 1 : 0; best = Math.max(best, streak); });
   const top = (key, fn = r => r[key]) => normal.reduce((b, r) => (fn(r) ?? -1) > (fn(b) ?? -1) ? r : b, normal[0] || {});
   const hs = st.heroes || [], hsum = key => hs.reduce((s, x) => s + (Number(x[key]) || 0), 0);
   const career = [
-    ["Games on record", n(rows.length)], ["Wins", n(w)], ["Win rate", normal.length ? `${Math.round(100 * w / normal.length)}%` : "—"], ["Hours played", n(Math.round(rows.reduce((s, r) => s + r.dur, 0) / 3600))],
+    ["Games played", n(normal.length)], ["Wins", n(w)], ["Win rate", normal.length ? `${Math.round(100 * w / normal.length)}%` : "—"], ["Hours played", n(Math.round(normal.reduce((s, r) => s + r.dur, 0) / 3600))],
+    ["Street Brawls", n(rows.filter(r => r.mode === 3).length)], ["Custom games (not counted)", n(rows.filter(r => r.mode === 2).length)],
     ["Ranked games", n(rows.filter(r => r.mode === 1).length)], ["Rank points won and lost", signed(rows.reduce((s, r) => s + (r.rp || 0), 0))],
     ["Kills", n(normal.reduce((s, r) => s + r.k, 0))], ["Deaths", n(normal.reduce((s, r) => s + r.d, 0))], ["Assists", n(normal.reduce((s, r) => s + r.a, 0))],
     ["Souls earned", k(normal.reduce((s, r) => s + (r.souls || 0), 0))], ["MVPs", n(normal.filter(r => r.mvp === 1).length)], ["Longest win streak", n(best)],
@@ -3005,7 +3007,11 @@ async function viewWhose() {
 // ---------- home: the squad pulse - who's hot, who's cold, milestones coming up and just reached ----------
 const MILESTONES = [["games", "games", 100], ["wins", "wins", 50], ["k", "kills", 1000], ["a", "assists", 1000], ["hours", "hours", 50], ["mvp", "MVPs", 25], ["souls", "souls", 5e6]];
 const msFmt = (key, v) => key === "souls" ? (v >= 1e6 ? `${(v / 1e6).toFixed(v % 1e6 ? 1 : 0)}M` : k(v)) : n(Math.round(v));
-const msVal = (key, r) => key === "games" ? 1 : key === "wins" ? (r.mode !== 3 && r.won ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mode !== 3 && r.mvp === 1 ? 1 : 0) : key === "souls" ? (r.mode !== 3 ? r.souls || 0 : 0) : (r.mode !== 3 ? r[key] || 0 : 0);
+// Totals count what the game's own profile counts: every matchmade game (normal, ranked AND Street Brawl).
+// Custom lobbies don't count in game, so they don't count here. (Leaving Street Brawl out made zes
+// "hit 14,000 assists" when her profile already said 15,100.)
+const onRecord = r => r.mode !== 2;
+const msVal = (key, r) => !onRecord(r) ? 0 : key === "games" ? 1 : key === "wins" ? (r.won ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mvp === 1 ? 1 : 0) : key === "souls" ? r.souls || 0 : r[key] || 0;
 function pulseOf(p, h) {
   // streaks and form count real games only: no Street Brawl, no custom lobbies
   const asc = h.rows.slice().sort((a, b) => a.start - b.start), normal = asc.filter(r => r.mode === 0 || r.mode === 1), desc = normal.slice().reverse();
@@ -3158,7 +3164,7 @@ function almPlayer(A, p, d) {
           ${bd ? `<div><small>${esc(t("Busiest day"))}</small><b>${bd.games}</b><span>${esc(t("games on {d} ({w}–{l})", { d: almIsoDay(bd.day), w: bd.wins, l: bd.games - bd.wins }))}</span></div>` : ""}
           ${bm ? `<div><small>${esc(t("Best month"))}</small><b>${esc(ALM_MON[bm.m])}</b><span>${esc(t("{p} wins in {n} games", { p: almPct(bm.w / bm.g), n: bm.g }))}</span></div>` : ""}
           ${p.ranked.games ? `<div><small>${esc(t("Ranked"))}</small><b class="${p.ranked.points >= 0 ? "up" : "down"}">${L(`${p.ranked.points > 0 ? "+" : ""}${n(p.ranked.points)}`)}</b><span>${esc(t("points · {w}–{l} in ranked", { w: p.ranked.wins, l: p.ranked.games - p.ranked.wins }))}</span></div>` : ""}
-          ${p.brawls || p.customs ? `<div><small>${esc(t("On the side"))}</small><b>${p.brawls}</b><span>${esc(t(p.customs === 1 ? "Street Brawls · {c} custom game" : "Street Brawls · {c} custom games", { c: p.customs }))}</span></div>` : ""}
+          ${p.brawls || p.customs ? `<div><small>${esc(t("Street Brawls"))}</small><b>${p.brawls}</b><span>${esc(t(p.customs ? "in the totals, like in game · {c} custom not counted" : "in the totals, like in game", { c: p.customs }))}</span></div>` : ""}
         </div>
       </div>
     </section>
