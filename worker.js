@@ -6737,7 +6737,7 @@ async function handleGapFillStatus(env, ctx, headers) {
     next_up: todo.slice(0, 10).map(c => ({ match_id: c.match_id, start: c.start, players: c.players.map(id => SQUAD_MAP[id] || id) })),
     added_so_far: state.added.length, added: state.added.slice(-30),
     gave_up: Object.entries(state.dead).filter(([, v]) => v === -1 || v >= GAP_FILL_MAX_TRIES).map(([k]) => k),
-    retrying: Object.entries(state.dead).filter(([, v]) => v > 0 && v < GAP_FILL_MAX_TRIES).map(([k, v]) => ({ match_id: k, tries: v, next_try: state.next?.[k] || null })),
+    retrying: Object.entries(state.dead).filter(([k, v]) => v > 0 && v < GAP_FILL_MAX_TRIES && !state.added.includes(num(k))).map(([k, v]) => ({ match_id: k, tries: v, next_try: state.next?.[k] || null })),
     runs: state.runs, last_run: state.last_run || null,
     note: `Checks the last ${GAP_FILL_DAYS} days. Every cron run (10 min) adds up to ${GAP_FILL_PER_RUN} missing games, newest first.`
   }), { headers: { ...headers, "Cache-Control": "no-store" } });
@@ -9703,7 +9703,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "64";
+const SITE_BUILD = "66";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -11540,7 +11540,10 @@ async function buildVsSvg(aId, bId, env, ctx) {
 }
 // ---- squad pulse ----
 const DC_MILESTONES = [["games", "games", 100], ["wins", "wins", 50], ["k", "kills", 1000], ["a", "assists", 1000], ["hours", "hours", 50], ["mvp", "MVPs", 25], ["souls", "souls", 5e6]];
-const dcMsVal = (key, r) => key === "games" ? 1 : key === "wins" ? (r.mode !== 3 && r.won ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mode !== 3 && r.mvp === 1 ? 1 : 0) : key === "souls" ? (r.mode !== 3 ? r.souls || 0 : 0) : (r.mode !== 3 ? r[key] || 0 : 0);
+// Milestone totals count what the in-game profile counts: every matchmade game, Street Brawl included;
+// custom lobbies don't count (checked against deadlock-api's hero-stats totals for all five).
+const onRecord = r => r.mode !== 2;
+const dcMsVal = (key, r) => !onRecord(r) ? 0 : key === "games" ? 1 : key === "wins" ? (r.won ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mvp === 1 ? 1 : 0) : key === "souls" ? r.souls || 0 : r[key] || 0;
 const dcMsFmt = (key, v) => key === "souls" ? (v >= 1e6 ? `${(v / 1e6).toFixed(v % 1e6 ? 1 : 0)}M` : fmtNum(v)) : Math.round(v).toLocaleString("en-US");
 async function dcPulseData(env, ctx) {
   const hs = await Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx).catch(() => null)));
@@ -11813,7 +11816,7 @@ const ALMANAC_TTL = 600000;
 function almanacPlayer(id, h, y0, y1, mc) {
   const name = SQUAD_MAP[id];
   const all = h.rows.filter(r => r.start >= y0 && r.start < y1).sort((a, b) => a.start - b.start);
-  const real = all.filter(r => r.mode === 0 || r.mode === 1); // brawls and custom lobbies are counted on their own
+  const real = all.filter(onRecord); // every game the in-game profile counts (Street Brawl too); custom lobbies are left out
   const sum = k => real.reduce((s, r) => s + (r[k] || 0), 0);
   const wins = real.filter(r => r.won).length, rated = real.filter(r => r.rating != null);
   const art = hid => { const x = h.heroes[hid] || []; return { hero: x[0] || heroName(hid), card: x[1] || null, gloat: x[2] || x[1] || null, crit: x[3] || x[1] || null }; };
@@ -11828,7 +11831,7 @@ function almanacPlayer(id, h, y0, y1, mc) {
   // days, months, hours of the day
   const days = new Map(), months = Array.from({ length: 12 }, () => [0, 0, 0]), clock = Array(24).fill(0), week = Array(7).fill(0);
   for (const r of real) { const L = almanacLocal(r.start); const d = days.get(L.day) || { day: L.day, games: 0, wins: 0 }; d.games++; d.wins += r.won ? 1 : 0; days.set(L.day, d); months[L.m][0]++; months[L.m][1] += r.won ? 1 : 0; clock[L.h]++; week[L.dow]++; }
-  for (const r of all) months[almanacLocal(r.start).m][2] += r.dur / 3600;
+  for (const r of real) months[almanacLocal(r.start).m][2] += r.dur / 3600;
   const busiest = [...days.values()].sort((a, b) => b.games - a.games || b.wins - a.wins)[0] || null;
   const bestMonth = months.map((m, i) => ({ m: i, g: m[0], w: m[1] })).filter(x => x.g >= 10).sort((a, b) => b.w / b.g - a.w / a.g)[0] || null;
   const night = real.length ? real.filter(r => almanacLocal(r.start).h < 5).length / real.length : 0;
@@ -11840,7 +11843,7 @@ function almanacPlayer(id, h, y0, y1, mc) {
   return {
     id, name, photo: SQUAD_PHOTOS[id] || DEFAULT_PHOTO_URL, color: ALMANAC_COLORS[id] || "#9C8763",
     games: real.length, wins, losses: real.length - wins, wr: real.length ? wins / real.length : 0, brawls: all.filter(r => r.mode === 3).length, customs: all.filter(r => r.mode === 2).length,
-    hours: Math.round(all.reduce((s, r) => s + r.dur, 0) / 360) / 10, k: sum("k"), d: sum("d"), a: sum("a"), souls: sum("souls"),
+    hours: Math.round(real.reduce((s, r) => s + r.dur, 0) / 360) / 10, k: sum("k"), d: sum("d"), a: sum("a"), souls: sum("souls"),
     kda: Math.round((sum("k") + sum("a")) / Math.max(1, sum("d")) * 100) / 100, mvps: real.filter(r => r.mvp === 1).length, keys: real.filter(r => r.mvp === 2).length,
     rating: rated.length ? Math.round(rated.reduce((s, r) => s + r.rating, 0) / rated.length * 10) / 10 : null,
     heroes_played: heroes.length, heroes: heroes.slice(0, 12), one_trick: heroes[0] && real.length ? heroes[0].games / real.length : 0,
@@ -11854,7 +11857,7 @@ function almanacPlayer(id, h, y0, y1, mc) {
 }
 
 async function buildAlmanac(year, env, ctx) {
-  const key = `almanac:v1:${year}`, hit = memoryCache.get(key);
+  const key = `almanac:v2:${year}`, hit = memoryCache.get(key);
   if (hit && Date.now() - hit.t < ALMANAC_TTL) return hit.v;
   // a finished year never changes; this year's is kept for 10 minutes
   const edge = await edgeGet(key), maxAge = year < almanacYear() ? 86400 : ALMANAC_TTL / 1000;
@@ -12013,7 +12016,7 @@ async function buildAlmanacSvg(year, playerId, env, ctx) {
   const maxG = Math.max(1, ...p.months.map(m => m[0])), bw = (mw - 48) / 12, bh = mh - 110;
   p.months.forEach(([g, w], i) => {
     const bx = rx + 24 + i * bw, h0 = g ? Math.max(6, bh * g / maxG) : 0, wr = g ? w / g : 0;
-    s += `<rect x="${(bx + 6).toFixed(1)}" y="${(my + 64 + bh - h0).toFixed(1)}" width="${(bw - 12).toFixed(1)}" height="${h0.toFixed(1)}" rx="4" fill="${wr >= 0.5 ? K.win : K.loss}" opacity="${(0.45 + Math.abs(wr - 0.5)).toFixed(2)}"/>`
+    s += `<rect x="${(bx + 6).toFixed(1)}" y="${(my + 64 + bh - h0).toFixed(1)}" width="${(bw - 12).toFixed(1)}" height="${h0.toFixed(1)}" rx="4" fill="${wr >= 0.52 ? K.win : wr <= 0.48 ? K.loss : K.brass}" opacity="0.85"/>`
       + (g ? T(bx + bw / 2, my + 58 + bh - h0, String(g), { anchor: "middle", size: 18, fill: K.muted }) : "")
       + T(bx + bw / 2, my + mh - 18, MONTHS3[i], { anchor: "middle", size: 18, weight: "normal", fill: K.faint });
   });

@@ -875,7 +875,7 @@ const HZ = { sort: "games", dir: -1 };
 async function tabHeroes(box, p) {
   const [h, st] = await Promise.all([playerHistory(p), api(`type=player_stats&player=${encodeURIComponent(p.name)}`, 1800000).catch(() => ({ heroes: [] }))]);
   const per = {}, ext = Object.fromEntries((st.heroes || []).map(x => [x.hero_id, x]));
-  for (const r of h.rows.filter(r => r.mode !== 3)) {
+  for (const r of h.rows.filter(onRecord)) {   // like the in-game hero page: Street Brawl games count too
     const e = per[r.hero] || (per[r.hero] = { id: r.hero, n: 0, w: 0, k: 0, d: 0, a: 0, souls: 0, sn: 0, rs: 0, rn: 0, last: 0, mvp: 0 });
     e.n++; e.w += r.won; e.k += r.k; e.d += r.d; e.a += r.a; if (r.souls != null) { e.souls += r.souls; e.sn++; } if (r.rating != null) { e.rs += r.rating; e.rn++; } e.last = Math.max(e.last, r.start); e.mvp += r.mvp === 1;
   }
@@ -987,7 +987,7 @@ async function tabRank(box, p) {
     </div>
     ${climb.length >= 2 ? `<div class="rk-chart-head"><h3>${esc(t("The climb"))}</h3><div class="seg">${[[25, "Last 25"], [50, "Last 50"], [100, "Last 100"], [0, "Whole season"]].map(([v, l]) => `<button type="button" data-rk="${v}" aria-pressed="${RK.span === v}">${esc(t(l))}</button>`).join("")}</div></div><div class="rk-chart" id="rk-chart"></div>` : `<div class="note">${esc(t("Not enough ranked games with point changes yet to draw the climb."))}</div>`}
     <div class="rk-cards">
-      <div class="rk-card"><h4>${esc(t("Climbing heroes"))}</h4>${heroes.length ? `<ul>${heroes.slice(0, 3).map(x => `<li>${img(thumb(heroArt(x.id)[1], 64, 64), heroArt(x.id)[0] || "")}<b>${esc(heroArt(x.id)[0] || "?")}</b><span>${x.w}–${x.n - x.w}</span><em class="${x.net >= 0 ? "up" : "down"}">${signed(x.net)}</em></li>`).join("")}</ul>` : `<p class="muted">${esc(t("Play a hero twice in ranked to see it here."))}</p>`}</div>
+      <div class="rk-card"><h4>${esc(t("Climbing heroes"))}</h4>${heroes.filter(x => x.net > 0).length ? `<ul>${heroes.filter(x => x.net > 0).slice(0, 3).map(x => `<li>${img(thumb(heroArt(x.id)[1], 64, 64), heroArt(x.id)[0] || "")}<b>${esc(heroArt(x.id)[0] || "?")}</b><span>${x.w}–${x.n - x.w}</span><em class="${x.net >= 0 ? "up" : "down"}">${signed(x.net)}</em></li>`).join("")}</ul>` : `<p class="muted">${esc(t("Play a hero twice in ranked to see it here."))}</p>`}</div>
       <div class="rk-card"><h4>${esc(t("Sinking heroes"))}</h4>${heroes.filter(x => x.net < 0).length ? `<ul>${heroes.filter(x => x.net < 0).slice(-3).reverse().map(x => `<li>${img(thumb(heroArt(x.id)[1], 64, 64), heroArt(x.id)[0] || "")}<b>${esc(heroArt(x.id)[0] || "?")}</b><span>${x.w}–${x.n - x.w}</span><em class="down">${signed(x.net)}</em></li>`).join("")}</ul>` : `<p class="muted">${esc(t("No hero is costing points. Nice."))}</p>`}</div>
       <div class="rk-card"><h4>${esc(t("Best and worst days"))}</h4>${bestDay ? `<ul class="rk-days"><li><b>${esc(new Date(bestDay.t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" }))}</b><span>${esc(t(bestDay.n === 1 ? "{n} game" : "{n} games", { n: bestDay.n }))}</span><em class="up">${signed(bestDay.net)}</em></li><li><b>${esc(new Date(worstDay.t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" }))}</b><span>${esc(t(worstDay.n === 1 ? "{n} game" : "{n} games", { n: worstDay.n }))}</span><em class="${worstDay.net >= 0 ? "up" : "down"}">${signed(worstDay.net)}</em></li></ul>` : ""}</div>
       <div class="rk-card"><h4>${esc(t("Rank luck"))}</h4><ul class="rk-days"><li><b>${esc(t("Unlucky losses"))}</b><span>${esc(t("rated 60%+ and still lost"))}</span><em class="down">${unlucky}</em></li><li><b>${esc(t("Carried wins"))}</b><span>${esc(t("rated under 40% and won"))}</span><em class="up">${carried}</em></li></ul></div>
@@ -1060,12 +1060,14 @@ function rankChart(games, h, p, width = 1000) {
 }
 async function tabStats(box, p) {
   const [h, st] = await Promise.all([playerHistory(p), api(`type=player_stats&player=${encodeURIComponent(p.name)}`, 1800000)]);
-  const rows = h.rows, normal = rows.filter(r => r.mode !== 3), w = normal.filter(r => r.won).length, rated = normal.filter(r => r.rating != null);
+  // career totals match the in-game profile: every matchmade game, Street Brawl included, custom lobbies left out
+  const rows = h.rows, normal = rows.filter(onRecord), w = normal.filter(r => r.won).length, rated = normal.filter(r => r.rating != null);
   let streak = 0, best = 0; [...normal].sort((a, b) => a.start - b.start).forEach(r => { streak = r.won ? streak + 1 : 0; best = Math.max(best, streak); });
   const top = (key, fn = r => r[key]) => normal.reduce((b, r) => (fn(r) ?? -1) > (fn(b) ?? -1) ? r : b, normal[0] || {});
   const hs = st.heroes || [], hsum = key => hs.reduce((s, x) => s + (Number(x[key]) || 0), 0);
   const career = [
-    ["Games on record", n(rows.length)], ["Wins", n(w)], ["Win rate", normal.length ? `${Math.round(100 * w / normal.length)}%` : "—"], ["Hours played", n(Math.round(rows.reduce((s, r) => s + r.dur, 0) / 3600))],
+    ["Games played", n(normal.length)], ["Wins", n(w)], ["Win rate", normal.length ? `${Math.round(100 * w / normal.length)}%` : "—"], ["Hours played", n(Math.round(normal.reduce((s, r) => s + r.dur, 0) / 3600))],
+    ["Street Brawls", n(rows.filter(r => r.mode === 3).length)], ["Custom games (not counted)", n(rows.filter(r => r.mode === 2).length)],
     ["Ranked games", n(rows.filter(r => r.mode === 1).length)], ["Rank points won and lost", signed(rows.reduce((s, r) => s + (r.rp || 0), 0))],
     ["Kills", n(normal.reduce((s, r) => s + r.k, 0))], ["Deaths", n(normal.reduce((s, r) => s + r.d, 0))], ["Assists", n(normal.reduce((s, r) => s + r.a, 0))],
     ["Souls earned", k(normal.reduce((s, r) => s + (r.souls || 0), 0))], ["MVPs", n(normal.filter(r => r.mvp === 1).length)], ["Longest win streak", n(best)],
@@ -3005,7 +3007,11 @@ async function viewWhose() {
 // ---------- home: the squad pulse - who's hot, who's cold, milestones coming up and just reached ----------
 const MILESTONES = [["games", "games", 100], ["wins", "wins", 50], ["k", "kills", 1000], ["a", "assists", 1000], ["hours", "hours", 50], ["mvp", "MVPs", 25], ["souls", "souls", 5e6]];
 const msFmt = (key, v) => key === "souls" ? (v >= 1e6 ? `${(v / 1e6).toFixed(v % 1e6 ? 1 : 0)}M` : k(v)) : n(Math.round(v));
-const msVal = (key, r) => key === "games" ? 1 : key === "wins" ? (r.mode !== 3 && r.won ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mode !== 3 && r.mvp === 1 ? 1 : 0) : key === "souls" ? (r.mode !== 3 ? r.souls || 0 : 0) : (r.mode !== 3 ? r[key] || 0 : 0);
+// Totals count what the game's own profile counts: every matchmade game (normal, ranked AND Street Brawl).
+// Custom lobbies don't count in game, so they don't count here. (Leaving Street Brawl out made zes
+// "hit 14,000 assists" when her profile already said 15,100.)
+const onRecord = r => r.mode !== 2;
+const msVal = (key, r) => !onRecord(r) ? 0 : key === "games" ? 1 : key === "wins" ? (r.won ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mvp === 1 ? 1 : 0) : key === "souls" ? r.souls || 0 : r[key] || 0;
 function pulseOf(p, h) {
   // streaks and form count real games only: no Street Brawl, no custom lobbies
   const asc = h.rows.slice().sort((a, b) => a.start - b.start), normal = asc.filter(r => r.mode === 0 || r.mode === 1), desc = normal.slice().reverse();
@@ -3158,7 +3164,7 @@ function almPlayer(A, p, d) {
           ${bd ? `<div><small>${esc(t("Busiest day"))}</small><b>${bd.games}</b><span>${esc(t("games on {d} ({w}–{l})", { d: almIsoDay(bd.day), w: bd.wins, l: bd.games - bd.wins }))}</span></div>` : ""}
           ${bm ? `<div><small>${esc(t("Best month"))}</small><b>${esc(ALM_MON[bm.m])}</b><span>${esc(t("{p} wins in {n} games", { p: almPct(bm.w / bm.g), n: bm.g }))}</span></div>` : ""}
           ${p.ranked.games ? `<div><small>${esc(t("Ranked"))}</small><b class="${p.ranked.points >= 0 ? "up" : "down"}">${L(`${p.ranked.points > 0 ? "+" : ""}${n(p.ranked.points)}`)}</b><span>${esc(t("points · {w}–{l} in ranked", { w: p.ranked.wins, l: p.ranked.games - p.ranked.wins }))}</span></div>` : ""}
-          ${p.brawls || p.customs ? `<div><small>${esc(t("On the side"))}</small><b>${p.brawls}</b><span>${esc(t(p.customs === 1 ? "Street Brawls · {c} custom game" : "Street Brawls · {c} custom games", { c: p.customs }))}</span></div>` : ""}
+          ${p.brawls || p.customs ? `<div><small>${esc(t("Street Brawls"))}</small><b>${p.brawls}</b><span>${esc(t(p.customs ? "in the totals, like in game · {c} custom not counted" : "in the totals, like in game", { c: p.customs }))}</span></div>` : ""}
         </div>
       </div>
     </section>
