@@ -3246,3 +3246,6 @@ a.wk-aw2{text-decoration:none;color:inherit}
 .alm-bar i.w{background:var(--win)}.alm-bar i.l{background:var(--loss)}.alm-bar i.e{background:var(--brass)}
 .alm-tile.kda b .muted{margin:0 3px;font-weight:500}
 @media (max-width:600px){.alm-tile.kda b{font-size:19px;padding-top:6px}.alm-tile.kda b .muted{margin:0 1px}}
+
+/* match page: the squad's loss was forgiven (a teammate left) */
+.mx-ns{display:inline-block;margin:4px auto 2px;padding:3px 10px 2px;border-radius:5px;background:var(--void);color:#FFFDF7;font:400 15px/1.2 var(--display);letter-spacing:.05em;transform:rotate(-3deg);border:1.5px solid rgba(255,253,247,.5)}

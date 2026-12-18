@@ -9770,7 +9770,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "68";
+const SITE_BUILD = "69";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10278,6 +10278,10 @@ async function handleSite(mode, url, env, ctx, headers, request) {
         body = siteMatchData(sb);
         memoryCache.set(memoKey, body);
       }
+      // squad players whose game Valve didn't score (a teammate left): the team still lost the match,
+      // but it didn't count as their loss
+      const nsSet = await notScoredSet(env, ctx).catch(() => null), nsOf = p => p.squad && nsSet?.has(`${p.id}:${mid}`);
+      if ((body.players || []).some(nsOf)) body = { ...body, players: body.players.map(p => nsOf(p) ? { ...p, ns: true } : p) };
       return json(body, 200, 600);
     }
     if (mode === "wave_ref") return json(await buildWaveReference(env, ctx), 200, 21600);
