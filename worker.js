@@ -693,7 +693,7 @@ async function lastRealRank(id, r, env, ctx) {
   if (hit && Date.now() - hit.t < 600000) return hit.v;
   let snap = null, streak = 0;
   // the ranked win streak, from the games that counted (newest first)
-  try { const rows = (await hxRowsFor(id, env, ctx)).rows.filter(g => g.mode === 1 && !g.ns).sort((a, b) => b.start - a.start); for (const g of rows) { if (!g.won) break; streak++; } } catch (e) {}
+  try { const rows = (await hxRowsFor(id, env, ctx, false)).rows.filter(g => g.mode === 1 && !g.ns).sort((a, b) => b.start - a.start); for (const g of rows) { if (!g.won) break; streak++; } } catch (e) {}
   try { const h = JSON.parse((await (env.DEADLOCK_KV || env.KV)?.get(`rank_history:${id}`)) || "[]"); snap = (Array.isArray(h) ? h : []).filter(e => realRankSnap(e) && num(e.rank) > 0 && e.rank_points != null).at(-1) || null; } catch (e) {}
   const v = snap ? { ...r, badge: snap.rank * 10 + snap.subrank, rank: snap.rank, subrank: snap.subrank, kept_from_snapshot: snap.ts,
     last_match: { ...r.last_match, player_rank_initial_display_rank: snap.rank * 10 + snap.subrank, player_rank_initial_flat_progress: snap.rank_points, player_rank_final_flat_progress: snap.rank_points, player_rank_desired_progress_change: 0, player_rank_initial_win_streak: streak } } : r;
@@ -8183,7 +8183,7 @@ async function computeWeeklyReport(env, ctx, which = "last") {
       if (notScored(m.player_match_outcome)) nsRows.add(`${id}:${m.match_id}`);
       if (st < S || st >= E) continue;
       if (isStreetBrawlMatch(m)) { brawls[id] = (brawls[id] || 0) + 1; brawlIds.add(String(m.match_id)); }
-      if (isRankedMatch(m)) { rankedN[id] = (rankedN[id] || 0) + 1; if (Number.isFinite(m.ranked_delta)) rp[id] = (rp[id] || 0) + m.ranked_delta; }
+      if (isRankedMatch(m) && !notScored(m.player_match_outcome)) { rankedN[id] = (rankedN[id] || 0) + 1; if (Number.isFinite(m.ranked_delta)) rp[id] = (rp[id] || 0) + m.ranked_delta; }
     }
   });
   // A game Valve didn't score (someone on their team left, so the loss was forgiven) counts for nothing
@@ -8565,8 +8565,11 @@ async function buildHistoryPage(accountId, page, env, ctx, origin = PUBLIC_ORIGI
 // games: [match_id, start, hero_id, won, k, d, a, souls, duration_s, mode (1 ranked, 0 normal, 2 other, 3 street brawl), rating|null, rank_change|null, mvp (1 MVP, 2 key player),
 //         rank badge shown in that ranked game (rank*10+subrank, e.g. 71 = Emissary 1)|null,
 //         not scored (1 = Valve didn't count it: neither a win nor a loss; "won" still says whether their team won)]
-async function buildHistoryAll(accountId, env, ctx) {
-  const [idx, histRes] = await Promise.all([updateBadgeIndex(env, ctx, -1), freshHistory(accountId, env, ctx).catch(() => ({}))]);
+// live = false: use the stored match list, never ask deadlock-api for a new one (the cron's boards use this;
+// a live list per player per run would blow through deadlock-api's hourly limit)
+async function buildHistoryAll(accountId, env, ctx, live = true) {
+  const [idx, histRes] = await Promise.all([updateBadgeIndex(env, ctx, -1),
+    (live ? freshHistory(accountId, env, ctx) : getEndpointData(`history:${accountId}`, historyUrl(accountId), CONFIG.TTL.HISTORY, env, ctx, false, null, { staleOk: true })).catch(() => ({}))]);
   const rmap = await getRatingMap(env, idx);
   const all = withFreshSquadGames(extractMatchList(histRes?.data), accountId, idx), mine = rmap.m?.[accountId] || {}, heroes = {};
   const games = all.map(m => {
@@ -9767,7 +9770,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "67";
+const SITE_BUILD = "68";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10275,6 +10278,10 @@ async function handleSite(mode, url, env, ctx, headers, request) {
         body = siteMatchData(sb);
         memoryCache.set(memoKey, body);
       }
+      // squad players whose game Valve didn't score (a teammate left): the team still lost the match,
+      // but it didn't count as their loss
+      const nsSet = await notScoredSet(env, ctx).catch(() => null), nsOf = p => p.squad && nsSet?.has(`${p.id}:${mid}`);
+      if ((body.players || []).some(nsOf)) body = { ...body, players: body.players.map(p => nsOf(p) ? { ...p, ns: true } : p) };
       return json(body, 200, 600);
     }
     if (mode === "wave_ref") return json(await buildWaveReference(env, ctx), 200, 21600);
@@ -11520,10 +11527,10 @@ async function buildItemLibrary(env, ctx) {
 // From the site: POST ?type=discord_post {card, ...}  - signed-in squad members only; the bot posts it to the channel.
 const SITE_ORIGIN = "https://fairfaxstats.com";
 const DC_GOLD = "#C9A227", DC_BLUE = "#2B6FA8";
-async function hxRowsFor(id, env, ctx) {
-  const key = `hxrows:${id}`, hit = memoryCache.get(key);
+async function hxRowsFor(id, env, ctx, live = true) {
+  const key = `hxrows${live ? "" : "0"}:${id}`, hit = memoryCache.get(key);
   if (hit && Date.now() - hit.t < 60000) return hit.v;
-  const h = await buildHistoryAll(id, env, ctx);
+  const h = await buildHistoryAll(id, env, ctx, live);
   const v = { heroes: h.heroes || {}, rows: (h.games || []).map(g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1 })) };
   memoryCache.set(key, { t: Date.now(), v });
   return v;
@@ -11619,7 +11626,7 @@ function careerOf(rows) {
     k: sum("k"), d: sum("d"), a: sum("a"), secs: sum("dur"), mvp: g.filter(r => r.mvp === 1).length, kda: (sum("k") + sum("a")) / Math.max(1, sum("d")) };
 }
 async function careersOf(env, ctx) {
-  const hs = await Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx).catch(() => null)));
+  const hs = await Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx, false).catch(() => null)));
   return Object.fromEntries(squadIds.map((id, i) => [id, hs[i]?.rows?.length ? careerOf(hs[i].rows) : null]));
 }
 const dcMsVal = (key, r) => !onRecord(r) ? 0 : key === "games" ? 1 : key === "wins" ? (r.won && !r.ns ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mvp === 1 ? 1 : 0) : key === "souls" ? r.souls || 0 : r[key] || 0;
@@ -11853,7 +11860,9 @@ async function runMilestonePosts(env, ctx) {
   const kv = env.DEADLOCK_KV || env.KV, hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL;
   if (!kv || (!hook && !viaBotGhost(env)) || env.MILESTONE_POSTS === "off") return { skipped: true };
   const since = Date.now() / 1000 - 2 * 86400, found = [];
-  for (const id of squadIds) { const h = await hxRowsFor(id, env, ctx).catch(() => null); if (h) for (const c of msCrossings(h.rows, since)) found.push({ id, ...c, hero: h.heroes[c.r.hero] || [] }); }
+  // stored lists (with the scanned games merged in): a live list for all five every 10 minutes would use up
+  // deadlock-api's hourly limit and leave nothing for people opening a "last game"
+  for (const id of squadIds) { const h = await hxRowsFor(id, env, ctx, false).catch(() => null); if (h) for (const c of msCrossings(h.rows, since)) found.push({ id, ...c, hero: h.heroes[c.r.hero] || [] }); }
   const keyOf = x => `${x.id}:${x.key}:${x.at}`;
   let state = null; try { state = JSON.parse((await kv.get(MS_POST_KEY)) || "null"); } catch (e) {}
   if (!state) { await kv.put(MS_POST_KEY, JSON.stringify({ done: found.map(keyOf) })); return { baseline: found.length }; } // first run: nothing old gets posted

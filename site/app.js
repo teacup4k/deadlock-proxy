@@ -340,10 +340,12 @@ function mxBanner(m, fp) {
       <div class="mx-tot"><span><b>${k(x.souls)}</b> ${esc(t("souls"))}</span><span><b>${n(x.objectives)}</b> ${esc(t("objectives"))}</span></div></div>`;
   };
   const verdict = fp ? t(fp.won ? "Victory" : "Defeat") : t("{team} won", { team: m.teams.find(x => x.won)?.name || "" });
+  // a teammate left: the team lost, but Valve didn't count it against the squad players on it
+  const nsWho = m.players.filter(p => p.squad && p.ns).map(p => p.name);
   return `<section class="mx-banner ${fp ? (fp.won ? "is-win" : "is-loss") : ""}">
     ${side(0)}
     <div class="mx-mid">
-      <h1 class="mx-verdict">${esc(verdict)}</h1>
+      <h1 class="mx-verdict">${esc(verdict)}</h1>${nsWho.length ? `<span class="mx-ns" ${tip(esc(t("Someone on the team left, so Valve didn't count this game as a loss for {who}. It isn't in their record or win rate.", { who: nsWho.join(", ") })))}>${esc(t("Not scored"))}</span>` : ""}
       <div class="mx-score"><b style="color:${TEAM_COLOR[0]}">${m.teams[0].kills}</b><i></i><b style="color:${TEAM_COLOR[1]}">${m.teams[1].kills}</b></div>
       <span class="mx-sub">${esc(t("kills"))}</span>
       <div class="mx-meta"><span>${esc(m.duration)}</span><span>${modeTag(modeOf(m.mode)) || esc(m.mode || t("Match"))}</span>${m.start ? `<span>${esc(day(m.start))}</span>` : ""}${m.avg_rank ? `<span>${esc(t("Lobby avg {r}", { r: m.avg_rank }))}</span>` : ""}</div>
@@ -819,9 +821,10 @@ async function playerHistory(p) {
   if (HS.who !== p.name) Object.assign(HS, { who: p.name, mode: "all", result: "all", hero: 0, sort: "date", dir: -1 });
   return { ...h, rows: h.games.map(hxRow) };
 }
-function hxFilter(h) {
-  return h.rows.filter(r => (HS.mode === "all" || (HS.mode === "ranked" ? r.mode === 1 : HS.mode === "unranked" ? r.mode === 0 : HS.mode === "brawl" ? r.mode === 3 : HS.mode === "custom" ? r.mode === 2 : onRecord(r)))
-    && (HS.result === "all" || (HS.result === "win" ? r.won && !r.ns : HS.result === "ns" ? r.ns : !r.won && !r.ns)) && (!HS.hero || r.hero === HS.hero));
+// "All" is every game on record, like the career numbers; custom lobbies have their own chip
+const hxModeOk = r => HS.mode === "ranked" ? r.mode === 1 : HS.mode === "unranked" ? r.mode === 0 : HS.mode === "brawl" ? r.mode === 3 : HS.mode === "custom" ? r.mode === 2 : onRecord(r);
+function hxFilter(h, modeOnly = false) {
+  return h.rows.filter(r => hxModeOk(r) && (modeOnly || ((HS.result === "all" || (HS.result === "win" ? r.won && !r.ns : HS.result === "ns" ? r.ns : !r.won && !r.ns)) && (!HS.hero || r.hero === HS.hero))));
 }
 const hxVal = (r, k) => k === "date" ? r.start : k === "hero" ? 0 : k === "kda" ? (r.k + r.a) / Math.max(1, r.d) : k === "rating" ? (r.rating ?? -1) : k === "rp" ? (r.rp ?? -1e9) : k === "dur" ? r.dur : (r[k] ?? -1);
 function hxSummary(list) {
@@ -838,7 +841,9 @@ async function tabHistory(box, p, page) {
   const draw = () => {
     const list = hxFilter(h).sort((a, b) => HS.sort === "hero" ? (h.heroes[a.hero]?.[0] || "").localeCompare(h.heroes[b.hero]?.[0] || "") * -HS.dir : (hxVal(a, HS.sort) - hxVal(b, HS.sort)) * HS.dir || b.start - a.start);
     const pages = Math.max(1, Math.ceil(list.length / HS.per)), pg = Math.min(Math.max(1, page), pages), rows = list.slice((pg - 1) * HS.per, pg * HS.per);
-    const heroCounts = {}; h.rows.forEach(r => heroCounts[r.hero] = (heroCounts[r.hero] || 0) + 1);
+    // games per hero in the chosen mode, so the numbers in the menu match the list
+    const heroCounts = {}; hxFilter({ rows: h.rows }, true).forEach(r => heroCounts[r.hero] = (heroCounts[r.hero] || 0) + 1);
+    if (HS.hero && !heroCounts[HS.hero]) heroCounts[HS.hero] = 0;
     const seg = (k, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-hs="${k}" data-v="${v}" aria-pressed="${HS[k] === v}">${esc(t(l))}</button>`).join("")}</div>`;
     const th = ([k, l]) => `<th class="h-${k} ${HS.sort === k ? "on" : ""}" aria-sort="${HS.sort === k ? (HS.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-sort="${k}">${esc(t(l))}${HS.sort === k ? `<i class="${HS.dir > 0 ? "up" : "dn"}"></i>` : ""}</button></th>`;
     const go = num => `/p/${slug(p.name)}/history/${num}`, off = 'disabled aria-disabled="true" tabindex="-1"';
