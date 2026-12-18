@@ -4,7 +4,7 @@
   --paper:#E8DBC0; --paper-hi:#F4ECDA; --paper-lo:#D8C6A3; --rule:#9C8763;
   --ink:#1C140D; --ink-2:#3A2E21; --ink-3:#5E4F3B;
   --brass:#B08A3E; --brass-lt:#D9B866; --gold:#D4A62A; --gold-dk:#8A5A12;
-  --win:#2F6B3F; --loss:#9A2B22; --split:#6B5A3E;
+  --win:#2F6B3F; --loss:#9A2B22; --split:#6B5A3E; --void:#6A5E4C;
   --display:"Limelight", Georgia, serif;
   --cond:"Barlow Condensed", "Arial Narrow", sans-serif;
   --body:"Barlow", "Segoe UI", sans-serif;
@@ -89,7 +89,7 @@ h3{font:600 20px/1.25 var(--cond);letter-spacing:.3px}
 .seg button[aria-pressed="true"]{background:var(--leather);color:var(--paper-hi)}
 .chip{display:inline-flex;align-items:center;gap:6px;font:600 14px/1.1 var(--cond);padding:5px 9px;border-radius:5px;background:var(--paper-lo);color:var(--ink-2);white-space:nowrap}
 .res{display:inline-block;font:700 14px/1 var(--cond);letter-spacing:.6px;padding:6px 9px;border-radius:4px;color:#FFFDF7;min-width:46px;text-align:center}
-.res.win{background:var(--win)} .res.loss{background:var(--loss)} .res.split{background:var(--split)}
+.res.win{background:var(--win)} .res.loss{background:var(--loss)} .res.split{background:var(--split)} .res.ns{background:var(--void)}
 .grade{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;font:700 14px/1 var(--cond);color:#FFFDF7;background:var(--ink-2);border:2px solid var(--paper-hi);box-shadow:0 0 0 1.5px var(--ink-2);flex:none}
 .card{background:var(--paper-hi);border:1px solid var(--line);border-radius:9px;box-shadow:inset 0 0 0 3px var(--paper-hi),inset 0 0 0 4px rgba(176,138,62,.18)}
 
@@ -129,7 +129,9 @@ h3{font:600 20px/1.25 var(--cond);letter-spacing:.3px}
 .slip{--res:var(--split);--step:74px;--pw:104px;position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:calc(34px + var(--n) * var(--step) + 26px) minmax(0,1fr);
   min-height:112px;text-decoration:none;color:var(--ink);background:var(--paper-hi);border:1px solid var(--line);border-radius:12px;
   box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 2px 0 rgba(94,79,59,.12);transition:box-shadow .25s,transform .25s,border-color .25s}
-.slip.win{--res:#23753F} .slip.loss{--res:#B02A20}
+.slip.win{--res:#23753F} .slip.loss{--res:#B02A20} .slip.not_scored{--res:var(--void)}
+/* a game Valve didn't score: neither a win nor a loss, so it reads in plain brown ink */
+.slip.not_scored .panel img{filter:grayscale(.45) brightness(.92)}
 .slip::before{content:"";position:absolute;inset-block:0;inset-inline-start:0;width:6px;background:var(--res);z-index:30}
 .slip:hover{border-color:rgba(58,46,33,.55);box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 10px 24px rgba(58,40,24,.18);transform:translateY(-1px)}
 .fan{position:relative;display:block;align-self:stretch;overflow:hidden}
@@ -2060,6 +2062,8 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
   background:linear-gradient(90deg,color-mix(in srgb,var(--res) 16%,var(--paper-hi)) 0,var(--paper-hi) 42%);border:1px solid color-mix(in srgb,var(--res) 30%,var(--line));box-shadow:inset 5px 0 0 var(--res),0 1px 0 rgba(255,255,255,.6) inset;
   color:var(--ink);text-decoration:none;overflow:hidden;transition:transform .16s,box-shadow .16s;animation:gcIn .35s calc(min(var(--i),12) * 30ms) both}
 .gc.lost{--res:var(--loss)}
+.gc.ns{--res:var(--void)}
+.gc.ns .gc-art img{filter:grayscale(.5) brightness(.9)}
 a.gc:hover,a.gc:focus-visible{transform:translateY(-2px);box-shadow:inset 5px 0 0 var(--res),0 10px 22px rgba(42,28,19,.18);outline:none}
 a.gc:focus-visible{box-shadow:inset 5px 0 0 var(--res),0 0 0 3px var(--brass-lt)}
 @keyframes gcIn{from{opacity:0;transform:translateY(8px)}}
@@ -2138,6 +2142,7 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 .pf-strip a.l img{filter:grayscale(.55) brightness(.8)}
 .pf-strip i{position:absolute;left:0;right:0;bottom:0;text-align:center;font:700 11px/15px var(--cond);font-style:normal;color:#fff;background:var(--win)}
 .pf-strip a.l i{background:var(--loss)}
+.pf-strip a.v{border-color:var(--void)} .pf-strip a.v i{background:var(--void)} .pf-strip a.v img{filter:grayscale(.7) brightness(.85)}
 @media (max-width:600px){.pf-strip{grid-template-columns:repeat(6,minmax(0,1fr))}
   .file{grid-template-columns:118px minmax(0,1fr)}
   .file>.ident>.rank-show{zoom:.84;max-width:none}

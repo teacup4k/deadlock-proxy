@@ -65,7 +65,12 @@ const slug = name => encodeURIComponent(String(name).toLowerCase());
 const img = (src, alt, cls = "") => src ? `<img src="${esc(src)}" alt="${esc(alt)}" ${cls ? `class="${cls}"` : ""} loading="lazy" decoding="async" onload="this.classList.add('ready')" onerror="this.style.visibility='hidden'">` : `<span class="blank" aria-hidden="true"></span>`;
 const pct = v => v == null ? "—" : L(`${Number(v).toFixed(1)}%`);
 const seal = (g, c) => g ? `<span class="grade" dir="ltr" style="background:${esc(c || "#3A2E21")};color:${LIGHT_SEALS.includes(c) ? "#1C140D" : "#FFFDF7"}">${esc(g)}</span>` : "";
-const resWord = r => t(r === "win" ? "Win" : r === "loss" ? "Loss" : "Squad vs squad");
+const resWord = r => t(r === "win" ? "Win" : r === "loss" ? "Loss" : r === "not_scored" ? "Not scored" : "Squad vs squad");
+// A game Valve didn't score (someone on the team left, so the loss was forgiven) was played, but it is
+// neither a win nor a loss: it stays out of every record, win rate and streak, like in game.
+const scored = r => !r.ns;
+const resOf = r => r.ns ? "ns" : r.won ? "win" : "loss";
+const resTxt = r => t(r.ns ? "Not scored" : r.won ? "Win" : "Loss");
 
 // fetch with a short memory, so going back and forth is instant
 const memo = new Map();
@@ -175,7 +180,7 @@ async function viewHome(soft) {
       <div class="frame"><div class="frame-in">${img(thumb(p.photo, 480, 640), p.name)}<span class="place">${p.rank?.name ? i + 1 : ""}</span>${rankBadge(p)}</div></div>
       <div class="plaque"><div class="op-name">${esc(p.name)}</div><div class="op-rank">${rankLine(p)}</div></div>
       ${p.week?.games ? `<div class="op-week" ${tip(esc(t("This week: {w} wins, {l} losses, average rating {r}%", { w: p.week.wins, l: p.week.games - p.week.wins, r: Number(p.week.avg_rating).toFixed(1) })))}><span class="wl">${p.week.wins}<i>–</i>${p.week.games - p.week.wins}</span><span class="bar"><i style="width:${Math.round(100 * p.week.wins / p.week.games)}%"></i></span>${p.week.rank_points ? `<b class="${p.week.rank_points > 0 ? "up" : "down"}">${p.week.rank_points > 0 ? "▲" : "▼"}${Math.abs(p.week.rank_points)}</b>` : ""}</div>` : `<div class="op-week quiet">${esc(t("No games this week"))}</div>`}
-      <div class="op-last">${p.last_game ? `${img(thumb(p.last_game.hero_image, 56, 56), p.last_game.hero)}<span><span class="res ${p.last_game.won ? "win" : "loss"}" style="min-width:0;padding:3px 6px;font-size:12px">${esc(t(p.last_game.won ? "W" : "L"))}</span> ${esc(p.last_game.hero)} · ${esc(ago(p.last_game.start))}</span>` : `<span>${esc(t("No recent squad game"))}</span>`}</div>
+      <div class="op-last">${p.last_game ? `${img(thumb(p.last_game.hero_image, 56, 56), p.last_game.hero)}<span><span class="res ${p.last_game.ns ? "ns" : p.last_game.won ? "win" : "loss"}" style="min-width:0;padding:3px 6px;font-size:12px" ${p.last_game.ns ? `title="${esc(t("Not scored"))}"` : ""}>${esc(t(p.last_game.ns ? "Void" : p.last_game.won ? "W" : "L"))}</span> ${esc(p.last_game.hero)} · ${esc(ago(p.last_game.start))}</span>` : `<span>${esc(t("No recent squad game"))}</span>`}</div>
     </a>`).join("");
   const w = d.week, s = w?.summary, potw = w?.potw ? player(w.potw.nickname) : null;
   const wr = s && s.wins + s.losses ? Math.round(100 * s.wins / (s.wins + s.losses)) : null;
@@ -733,7 +738,7 @@ async function viewPlayer(soft, name, tab = "history", arg) {
           <div class="fact"><small>${esc(t("Legendary"))}</small><b style="color:var(--gold-dk)">${p.medals.legendary}</b></div>
           <div class="fact"><small>${esc(t("This week"))}</small><b>${wk?.games ? L(`${wk.wins}–${wk.games - wk.wins}`) : "—"}</b></div>
           <div class="fact"><small>${esc(t("Week avg rating"))}</small><b>${wk?.games ? pct(wk.avg_rating) : "—"}</b></div>
-          ${p.last_game ? `<div class="fact"><small>${esc(t("Last squad game"))}</small><b><a class="btn" style="padding:3px 10px;font-size:16px" href="${matchHref(p.last_game.match_id, p.name)}">${esc(t(p.last_game.won ? "Win" : "Loss"))} · ${esc(p.last_game.hero)} · ${esc(ago(p.last_game.start))}</a></b></div>` : ""}
+          ${p.last_game ? `<div class="fact"><small>${esc(t("Last squad game"))}</small><b><a class="btn" style="padding:3px 10px;font-size:16px" href="${matchHref(p.last_game.match_id, p.name)}">${esc(resTxt(p.last_game))} · ${esc(p.last_game.hero)} · ${esc(ago(p.last_game.start))}</a></b></div>` : ""}
         </div>
         <div class="dc-row pf-dc">${dcBtn("player", { player: p.name }, "Post {name}'s card".replace("{name}", p.name))}${dcBtn("week", { player: p.name, week: "current" }, "Post their week")}<a class="btn alm-btn" href="/almanac/${slug(p.name)}">${esc(t("Their year"))}</a></div>
         <div class="pf-form" id="pf-form" aria-label="${esc(t("Recent games"))}"></div>
@@ -756,11 +761,11 @@ async function pfForm(p) {
   try {
     const h = await playerHistory(p), last = h.rows.filter(r => r.mode === 0 || r.mode === 1).sort((a, b) => b.start - a.start).slice(0, 12);
     if (!last.length || !$("#pf-form")) return;
-    const w = last.filter(r => r.won).length;
-    let streak = 0; for (const r of last) { if (r.won !== last[0].won) break; streak++; }
-    el.innerHTML = `<div class="pf-head"><b>${esc(t("Last {n} games", { n: last.length }))}</b><span>${w}–${last.length - w}</span>${streak >= 3 ? `<em class="${last[0].won ? "up" : "down"}">${esc(t(last[0].won ? "{n} wins in a row" : "{n} losses in a row", { n: streak }))}</em>` : ""}</div>
+    const sc = last.filter(scored), w = sc.filter(r => r.won).length;
+    let streak = 0; for (const r of sc) { if (r.won !== sc[0].won) break; streak++; }
+    el.innerHTML = `<div class="pf-head"><b>${esc(t("Last {n} games", { n: last.length }))}</b><span>${w}–${sc.length - w}</span>${streak >= 3 ? `<em class="${sc[0].won ? "up" : "down"}">${esc(t(sc[0].won ? "{n} wins in a row" : "{n} losses in a row", { n: streak }))}</em>` : ""}</div>
       <div class="pf-strip">${last.slice().reverse().map((r, i) => { const hero = h.heroes[r.hero] || [];
-        return `<a href="${matchHref(r.id, p.name)}" class="${r.won ? "w" : "l"}" style="--i:${i}" ${tip(`<b>${esc(t(r.won ? "Win" : "Loss"))}</b> · ${esc(hero[0] || "")}<br>${r.k}/${r.d}/${r.a}${r.rating != null ? ` · ${r.rating.toFixed(1)}%` : ""} · ${esc(ago(r.start))}`)}>${img(thumb(hero[1], 80, 80), hero[0] || "")}<i>${esc(t(r.won ? "W" : "L"))}</i></a>`; }).join("")}</div>`;
+        return `<a href="${matchHref(r.id, p.name)}" class="${r.ns ? "v" : r.won ? "w" : "l"}" style="--i:${i}" ${tip(`<b>${esc(resTxt(r))}</b>${r.ns ? ` · ${esc(t("a teammate left, so it didn't count"))}` : ""} · ${esc(hero[0] || "")}<br>${r.k}/${r.d}/${r.a}${r.rating != null ? ` · ${r.rating.toFixed(1)}%` : ""} · ${esc(ago(r.start))}`)}>${img(thumb(hero[1], 80, 80), hero[0] || "")}<i>${esc(t(r.ns ? "–" : r.won ? "W" : "L"))}</i></a>`; }).join("")}</div>`;
     wireTips();
   } catch (e) { el.remove(); }
 }
@@ -784,7 +789,7 @@ async function fillTab(box, p, tab, arg) {
 const HS = { who: null, mode: "all", result: "all", hero: 0, sort: "date", dir: -1, per: 20 };
 const HX_ITEMS = new Map(); // "player:match" -> items in buy order
 const HX_COLS = [["date", "Game"], ["hero", "Hero"], ["k", "K"], ["d", "D"], ["a", "A"], ["kda", "KDA"], ["souls", "Souls"], ["dur", "Time"], ["rating", "Rating"], ["rp", "Rank"]];
-const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null });
+const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1 });
 const hxModeOf = { 1: "ranked", 0: "unranked", 2: "other", 3: "brawl" };
 const HX_SORTS = [["date", "Date"], ["rating", "Rating"], ["k", "Kills"], ["d", "Deaths"], ["a", "Assists"], ["kda", "KDA"], ["souls", "Souls"], ["dur", "Game length"], ["rp", "Rank points"], ["hero", "Hero"]];
 const hxItems = it => it?.length ? itemSlots({ items: it }) : `<span class="gc-noitems">${esc(t("No build recorded"))}</span>`;
@@ -792,14 +797,14 @@ const hxItems = it => it?.length ? itemSlots({ items: it }) : `<span class="gc-n
 function hxCards(rows, h, p) {
   let day = "";
   return rows.map((r, i) => {
-    const hero = h.heroes[r.hero] || [], art = (r.won ? hero[2] : hero[3]) || hero[1], brawl = r.mode === 3, href = brawl ? "" : matchHref(r.id, p.name);
+    const hero = h.heroes[r.hero] || [], art = (r.ns ? hero[1] : r.won ? hero[2] : hero[3]) || hero[1], brawl = r.mode === 3, href = brawl ? "" : matchHref(r.id, p.name);
     const kda = (r.k + r.a) / Math.max(1, r.d), dt = r.start ? new Date(r.start * 1000) : null;
     // a day heading whenever the date changes (only when the list is in date order)
     let head = "";
     if (HS.sort === "date" && dt) { const label = dt.toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }); if (label !== day) { day = label; const same = rows.filter(x => x.start && new Date(x.start * 1000).toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }) === label); const w = same.filter(x => x.won).length; head = `<div class="gc-day"><b>${esc(label)}</b><span>${esc(t("{w}–{l} on this page", { w, l: same.length - w }))}</span></div>`; } }
     const tag = href ? "a" : "div", rating = r.rating != null ? gradeOf(r.rating) : null;
-    return `${head}<${tag} class="gc ${r.won ? "won" : "lost"} ${brawl ? "brawl" : ""}" ${href ? `href="${href}"` : ""} style="--i:${i}">
-      <div class="gc-art">${img(thumb(art, 300), hero[0] || "")}<span class="gc-res">${esc(t(r.won ? "Win" : "Loss"))}</span></div>
+    return `${head}<${tag} class="gc ${r.ns ? "ns" : r.won ? "won" : "lost"} ${brawl ? "brawl" : ""}" ${href ? `href="${href}"` : ""} style="--i:${i}" ${r.ns ? `title="${esc(t("Not scored: someone on the team left, so the game didn't count"))}"` : ""}>
+      <div class="gc-art">${img(thumb(art, 300), hero[0] || "")}<span class="gc-res">${esc(resTxt(r))}</span></div>
       <div class="gc-main"><div class="gc-hero"><b>${esc(hero[0] || "?")}</b>${r.mvp === 1 ? `<span class="tag">MVP</span>` : r.mvp === 2 ? `<span class="tag key">KEY</span>` : ""}</div>
         <div class="gc-meta">${hxModeTag(r)}<span>${esc(r.start ? ago(r.start) : "")}</span><span class="dot">·</span><span>${clock(r.dur)}</span></div></div>
       <div class="gc-kda"><div class="gc-line"><b>${r.k}</b><i>/</i><b class="d">${r.d}</b><i>/</i><b>${r.a}</b></div><small>${esc(t("KDA {x}", { x: kda.toFixed(1) }))}${r.souls != null ? ` · ${esc(t("{n} souls", { n: k(r.souls) }))}` : ""}</small></div>
@@ -815,15 +820,15 @@ async function playerHistory(p) {
   return { ...h, rows: h.games.map(hxRow) };
 }
 function hxFilter(h) {
-  return h.rows.filter(r => (HS.mode === "all" || (HS.mode === "ranked" ? r.mode === 1 : HS.mode === "unranked" ? r.mode === 0 : HS.mode === "brawl" ? r.mode === 3 : HS.mode === "custom" ? r.mode === 2 : r.mode !== 3))
-    && (HS.result === "all" || (HS.result === "win" ? r.won : !r.won)) && (!HS.hero || r.hero === HS.hero));
+  return h.rows.filter(r => (HS.mode === "all" || (HS.mode === "ranked" ? r.mode === 1 : HS.mode === "unranked" ? r.mode === 0 : HS.mode === "brawl" ? r.mode === 3 : HS.mode === "custom" ? r.mode === 2 : onRecord(r)))
+    && (HS.result === "all" || (HS.result === "win" ? r.won && !r.ns : HS.result === "ns" ? r.ns : !r.won && !r.ns)) && (!HS.hero || r.hero === HS.hero));
 }
 const hxVal = (r, k) => k === "date" ? r.start : k === "hero" ? 0 : k === "kda" ? (r.k + r.a) / Math.max(1, r.d) : k === "rating" ? (r.rating ?? -1) : k === "rp" ? (r.rp ?? -1e9) : k === "dur" ? r.dur : (r[k] ?? -1);
 function hxSummary(list) {
   if (!list.length) return "";
-  const w = list.filter(r => r.won).length, rated = list.filter(r => r.rating != null), sum = k => list.reduce((s, r) => s + (r[k] || 0), 0);
+  const sc = list.filter(scored), w = sc.filter(r => r.won).length, rated = list.filter(r => r.rating != null), sum = k => list.reduce((s, r) => s + (r[k] || 0), 0);
   const cell = (l, v) => `<div><small>${esc(t(l))}</small><b>${v}</b></div>`;
-  return `<div class="hx-sum">${cell("Games", n(list.length))}${cell("Record", L(`${w}–${list.length - w}`))}${cell("Win rate", `${Math.round(100 * w / list.length)}%`)}
+  return `<div class="hx-sum">${cell("Games", n(list.length))}${cell("Record", L(`${w}–${sc.length - w}`))}${cell("Win rate", sc.length ? `${Math.round(100 * w / sc.length)}%` : "—")}
     ${cell("Avg K / D / A", L(`${(sum("k") / list.length).toFixed(1)} / ${(sum("d") / list.length).toFixed(1)} / ${(sum("a") / list.length).toFixed(1)}`))}
     ${cell("KDA", ((sum("k") + sum("a")) / Math.max(1, sum("d"))).toFixed(2))}${cell("Avg rating", rated.length ? Math.round(rated.reduce((s, r) => s + r.rating, 0) / rated.length) + "%" : "—")}
     ${cell("Hours", Math.round(sum("dur") / 3600))}</div>`;
@@ -837,7 +842,7 @@ async function tabHistory(box, p, page) {
     const seg = (k, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-hs="${k}" data-v="${v}" aria-pressed="${HS[k] === v}">${esc(t(l))}</button>`).join("")}</div>`;
     const th = ([k, l]) => `<th class="h-${k} ${HS.sort === k ? "on" : ""}" aria-sort="${HS.sort === k ? (HS.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-sort="${k}">${esc(t(l))}${HS.sort === k ? `<i class="${HS.dir > 0 ? "up" : "dn"}"></i>` : ""}</button></th>`;
     const go = num => `/p/${slug(p.name)}/history/${num}`, off = 'disabled aria-disabled="true" tabindex="-1"';
-    box.innerHTML = `<div class="hx-bar">${seg("mode", [["all", "All"], ["ranked", "Ranked"], ["unranked", "Unranked"], ["custom", "Custom"], ["brawl", "Street Brawl"]])}${seg("result", [["all", "All"], ["win", "Wins"], ["loss", "Losses"]])}
+    box.innerHTML = `<div class="hx-bar">${seg("mode", [["all", "All"], ["ranked", "Ranked"], ["unranked", "Unranked"], ["custom", "Custom"], ["brawl", "Street Brawl"]])}${seg("result", [["all", "All"], ["win", "Wins"], ["loss", "Losses"], ...(h.rows.some(r => r.ns) ? [["ns", "Not scored"]] : [])])}
         <select data-hs="hero" aria-label="${esc(t("Hero"))}"><option value="0">${esc(t("Every hero"))}</option>${Object.keys(heroCounts).sort((a, b) => heroCounts[b] - heroCounts[a]).map(id => `<option value="${id}" ${HS.hero === Number(id) ? "selected" : ""}>${esc(h.heroes[id]?.[0] || id)} (${heroCounts[id]})</option>`).join("")}</select>
         <div class="hx-sort"><label><span>${esc(t("Sort"))}</span><select data-sortsel aria-label="${esc(t("Sort by"))}">${HX_SORTS.map(([k2, l]) => `<option value="${k2}" ${HS.sort === k2 ? "selected" : ""}>${esc(t(l))}</option>`).join("")}</select></label>
           <button type="button" class="btn" data-sortdir aria-label="${esc(t("Flip the order"))}">${esc(HS.sort === "date" ? t(HS.dir < 0 ? "Newest first" : "Oldest first") : HS.sort === "hero" ? t(HS.dir > 0 ? "A to Z" : "Z to A") : t(HS.dir < 0 ? "Highest first" : "Lowest first"))}</button></div></div>
@@ -876,11 +881,11 @@ async function tabHeroes(box, p) {
   const [h, st] = await Promise.all([playerHistory(p), api(`type=player_stats&player=${encodeURIComponent(p.name)}`, 1800000).catch(() => ({ heroes: [] }))]);
   const per = {}, ext = Object.fromEntries((st.heroes || []).map(x => [x.hero_id, x]));
   for (const r of h.rows.filter(onRecord)) {   // like the in-game hero page: Street Brawl games count too
-    const e = per[r.hero] || (per[r.hero] = { id: r.hero, n: 0, w: 0, k: 0, d: 0, a: 0, souls: 0, sn: 0, rs: 0, rn: 0, last: 0, mvp: 0 });
-    e.n++; e.w += r.won; e.k += r.k; e.d += r.d; e.a += r.a; if (r.souls != null) { e.souls += r.souls; e.sn++; } if (r.rating != null) { e.rs += r.rating; e.rn++; } e.last = Math.max(e.last, r.start); e.mvp += r.mvp === 1;
+    const e = per[r.hero] || (per[r.hero] = { id: r.hero, n: 0, w: 0, sc: 0, k: 0, d: 0, a: 0, souls: 0, sn: 0, rs: 0, rn: 0, last: 0, mvp: 0 });
+    e.n++; if (!r.ns) { e.sc++; e.w += r.won; } e.k += r.k; e.d += r.d; e.a += r.a; if (r.souls != null) { e.souls += r.souls; e.sn++; } if (r.rating != null) { e.rs += r.rating; e.rn++; } e.last = Math.max(e.last, r.start); e.mvp += r.mvp === 1;
   }
   const COLS = [["hero", "Hero"], ["games", "Games"], ["wr", "Win rate"], ["kda", "K / D / A"], ["souls", "Avg souls"], ["rating", "Avg rating"], ["spm", "Souls / min"], ["dpm", "Damage / min"], ["acc", "Accuracy"], ["last", "Last played"]];
-  const val = (e, k) => { const x = ext[e.id] || {}; return k === "games" ? e.n : k === "wr" ? e.w / e.n : k === "kda" ? (e.k + e.a) / Math.max(1, e.d) : k === "souls" ? (e.sn ? e.souls / e.sn : -1) : k === "rating" ? (e.rn ? e.rs / e.rn : -1) : k === "spm" ? x.networth_per_min ?? -1 : k === "dpm" ? x.damage_per_min ?? -1 : k === "acc" ? x.accuracy ?? -1 : k === "last" ? e.last : 0; };
+  const val = (e, k) => { const x = ext[e.id] || {}; return k === "games" ? e.n : k === "wr" ? e.w / Math.max(1, e.sc) : k === "kda" ? (e.k + e.a) / Math.max(1, e.d) : k === "souls" ? (e.sn ? e.souls / e.sn : -1) : k === "rating" ? (e.rn ? e.rs / e.rn : -1) : k === "spm" ? x.networth_per_min ?? -1 : k === "dpm" ? x.damage_per_min ?? -1 : k === "acc" ? x.accuracy ?? -1 : k === "last" ? e.last : 0; };
   const draw = () => {
     const list = Object.values(per).sort((a, b) => HZ.sort === "hero" ? (h.heroes[a.id]?.[0] || "").localeCompare(h.heroes[b.id]?.[0] || "") * -HZ.dir : (val(a, HZ.sort) - val(b, HZ.sort)) * HZ.dir);
     const maxN = Math.max(1, ...list.map(e => e.n));
@@ -890,19 +895,19 @@ async function tabHeroes(box, p) {
     const top3 = Object.values(per).sort((a, b) => b.n - a.n).slice(0, 3);
     const mastery = n => [[200, "5"], [100, "4"], [50, "3"], [25, "2"], [10, "1"]].find(([x]) => n >= x) || null;
     const nextM = n => [10, 25, 50, 100, 200].find(x => n < x);
-    box.innerHTML = `<div class="hz-top">${top3.map((e, i) => { const hero = h.heroes[e.id] || [], m = mastery(e.n), nx = nextM(e.n), wr = e.w / e.n, art = (wr >= .5 ? hero[2] : hero[3]) || hero[1];
+    box.innerHTML = `<div class="hz-top">${top3.map((e, i) => { const hero = h.heroes[e.id] || [], m = mastery(e.n), nx = nextM(e.n), wr = e.w / Math.max(1, e.sc), art = (wr >= .5 ? hero[2] : hero[3]) || hero[1];
         return `<button type="button" class="hz-card ${i === 0 ? "first" : ""}" data-hero="${e.id}" style="--i:${i}">
           <span class="hz-art">${img(thumb(art, 420), hero[0] || "")}</span>
           <span class="hz-rank">#${i + 1}</span>${m ? `<span class="hz-m" title="${esc(t("Mastery level {m}: {n} games", { m: m[1], n: e.n }))}"><small>${esc(t("Mastery"))}</small><b>${esc(t("Lv {m}", { m: m[1] }))}</b></span>` : ""}
           <span class="hz-body"><b class="hz-name">${esc(hero[0] || "?")}</b>
-            <span class="hz-stats"><span><b>${e.n}</b><small>${esc(t("games"))}</small></span><span><b class="${wr >= .55 ? "up" : wr <= .45 ? "down" : ""}">${Math.round(100 * wr)}%</b><small>${e.w}–${e.n - e.w}</small></span><span><b>${((e.k + e.a) / Math.max(1, e.d)).toFixed(1)}</b><small>KDA</small></span><span><b>${e.rn ? Math.round(e.rs / e.rn) + "%" : "—"}</b><small>${esc(t("rating"))}</small></span></span>
+            <span class="hz-stats"><span><b>${e.n}</b><small>${esc(t("games"))}</small></span><span><b class="${wr >= .55 ? "up" : wr <= .45 ? "down" : ""}">${Math.round(100 * wr)}%</b><small>${e.w}–${e.sc - e.w}</small></span><span><b>${((e.k + e.a) / Math.max(1, e.d)).toFixed(1)}</b><small>KDA</small></span><span><b>${e.rn ? Math.round(e.rs / e.rn) + "%" : "—"}</b><small>${esc(t("rating"))}</small></span></span>
             ${nx ? `<span class="hz-next"><i style="width:${Math.round(100 * e.n / nx)}%"></i><small>${esc(t("{n} more games to mastery level {m}", { n: nx - e.n, m: (mastery(nx) || [0, "1"])[1] }))}</small></span>` : `<span class="hz-next max"><small>${esc(t("Top mastery"))}</small></span>`}</span>
         </button>`; }).join("")}</div>
       <p class="muted hz-note">${esc(t("Every hero {name} has played (Street Brawl left out). Click a hero to see those games.", { name: p.name }))}</p>
       <div class="lgr-sheet"><div class="lgr-scroll"><table class="lgr hz m-flex"><thead><tr>${COLS.map(th).join("")}</tr></thead><tbody>${list.map(e => { const x = ext[e.id] || {}, hero = h.heroes[e.id] || [];
         return `<tr class="lgr-r click" data-hero="${e.id}"><td class="c-pl"><div class="lgr-who">${img(thumb(hero[1], 88, 88), hero[0], "lgr-hero")}<div class="lgr-nm"><b><span class="nmx">${esc(hero[0] || "?")}</span>${e.mvp ? `<span class="tag">${e.mvp}× MVP</span>` : ""}</b></div></div></td>
           <td class="num" data-l="${esc(t("Games"))}"><b>${e.n}</b><i class="hb" style="width:${(100 * e.n / maxN).toFixed(1)}%"></i></td>
-          <td class="num ${e.w / e.n >= .55 ? "good" : e.w / e.n <= .45 ? "bad" : ""}" data-l="${esc(t("Win rate"))}"><b>${Math.round(100 * e.w / e.n)}%</b><small class="hz-rec">${e.w}–${e.n - e.w}</small></td>
+          <td class="num ${e.w / Math.max(1, e.sc) >= .55 ? "good" : e.w / Math.max(1, e.sc) <= .45 ? "bad" : ""}" data-l="${esc(t("Win rate"))}"><b>${e.sc ? Math.round(100 * e.w / e.sc) : 0}%</b><small class="hz-rec">${e.w}–${e.sc - e.w}</small></td>
           <td class="num" data-l="${esc(t("K / D / A"))}">${L(`${(e.k / e.n).toFixed(1)} / ${(e.d / e.n).toFixed(1)} / ${(e.a / e.n).toFixed(1)}`)}</td>
           <td class="num" data-l="${esc(t("Avg souls"))}">${e.sn ? k(e.souls / e.sn) : "—"}</td>
           <td class="num" data-l="${esc(t("Rating"))}">${e.rn ? `${Math.round(e.rs / e.rn)}%<small class="hz-rec">${e.rn}</small>` : "—"}</td>
@@ -944,7 +949,7 @@ async function tabRank(box, p) {
   const now = p.rank?.points, tierNow = rankTier(p.rank?.name), cur = badgeOf(tierNow, p.rank?.subrank);
   if (now == null || !p.rank?.subrank || !tierNow) { box.innerHTML = `<div class="note">${esc(t("{name} has no ranked points yet this season. Play a ranked game and the climb shows up here.", { name: p.name }))}</div>`; return; }
   // walk back from today's total through every ranked game with a known point change
-  const ranked = h.rows.filter(r => r.mode === 1).sort((a, b) => b.start - a.start), climb = [];
+  const ranked = h.rows.filter(r => r.mode === 1 && !r.ns).sort((a, b) => b.start - a.start), climb = [];
   let pts = now;
   for (const r of ranked) { if (r.rp == null) break; const before = pts - r.rp; if (before < 0) break; climb.push({ ...r, after: pts, before }); pts = before; }
   climb.reverse();
@@ -1061,13 +1066,14 @@ function rankChart(games, h, p, width = 1000) {
 async function tabStats(box, p) {
   const [h, st] = await Promise.all([playerHistory(p), api(`type=player_stats&player=${encodeURIComponent(p.name)}`, 1800000)]);
   // career totals match the in-game profile: every matchmade game, Street Brawl included, custom lobbies left out
-  const rows = h.rows, normal = rows.filter(onRecord), w = normal.filter(r => r.won).length, rated = normal.filter(r => r.rating != null);
-  let streak = 0, best = 0; [...normal].sort((a, b) => a.start - b.start).forEach(r => { streak = r.won ? streak + 1 : 0; best = Math.max(best, streak); });
+  const rows = h.rows, normal = rows.filter(onRecord), sc = normal.filter(scored), w = sc.filter(r => r.won).length, rated = normal.filter(r => r.rating != null);
+  let streak = 0, best = 0; [...sc].sort((a, b) => a.start - b.start).forEach(r => { streak = r.won ? streak + 1 : 0; best = Math.max(best, streak); });
+  const nsN = normal.length - sc.length;
   const top = (key, fn = r => r[key]) => normal.reduce((b, r) => (fn(r) ?? -1) > (fn(b) ?? -1) ? r : b, normal[0] || {});
   const hs = st.heroes || [], hsum = key => hs.reduce((s, x) => s + (Number(x[key]) || 0), 0);
   const career = [
-    ["Games played", n(normal.length)], ["Wins", n(w)], ["Win rate", normal.length ? `${Math.round(100 * w / normal.length)}%` : "—"], ["Hours played", n(Math.round(normal.reduce((s, r) => s + r.dur, 0) / 3600))],
-    ["Street Brawls", n(rows.filter(r => r.mode === 3).length)], ["Custom games (not counted)", n(rows.filter(r => r.mode === 2).length)],
+    ["Games played", n(normal.length)], ["Wins", n(w)], ["Losses", n(sc.length - w)], ["Win rate", sc.length ? `${Math.round(100 * w / sc.length)}%` : "—"], ["Hours played", n(Math.round(normal.reduce((s, r) => s + r.dur, 0) / 3600))],
+    ["Street Brawls", n(rows.filter(r => r.mode === 3).length)], ...(nsN ? [["Not scored (a teammate left)", n(nsN)]] : []), ["Custom games (not counted)", n(rows.filter(r => r.mode === 2).length)],
     ["Ranked games", n(rows.filter(r => r.mode === 1).length)], ["Rank points won and lost", signed(rows.reduce((s, r) => s + (r.rp || 0), 0))],
     ["Kills", n(normal.reduce((s, r) => s + r.k, 0))], ["Deaths", n(normal.reduce((s, r) => s + r.d, 0))], ["Assists", n(normal.reduce((s, r) => s + r.a, 0))],
     ["Souls earned", k(normal.reduce((s, r) => s + (r.souls || 0), 0))], ["MVPs", n(normal.filter(r => r.mvp === 1).length)], ["Longest win streak", n(best)],
@@ -1464,7 +1470,8 @@ async function viewWeekly(soft, which = "last") {
   // deck: HTML - names escaped
   const deck = [pw ? t("{name} averaged {avg} over {n} games ({rec}).", { name: esc(pw.nickname), avg: L(`${pw.avg_rating}%`), n: pw.games, rec: L(`${pw.wins}–${pw.games - pw.wins}`) }) : "",
     climber && climber.who[0] !== pw?.nickname ? t("{name} climbed {rp} rank points.", { name: esc(tx(climber.name)), rp: L(esc(climber.big)) }) : "",
-    t("The squad logged {n} games and {h} hours, {k} kills in all.", { n: s.games, h: (s.secs / 3600).toFixed(1), k: n(s.kills) })].filter(Boolean).join(" ");
+    t("The squad logged {n} games and {h} hours, {k} kills in all.", { n: s.games, h: (s.secs / 3600).toFixed(1), k: n(s.kills) }),
+    s.not_scored ? t(s.not_scored === 1 ? "One game didn't count: someone left, so Valve scored it as neither a win nor a loss." : "{n} games didn't count: someone left, so Valve scored them as neither a win nor a loss.", { n: s.not_scored }) : ""].filter(Boolean).join(" ");
   const LEAD_KEYS = ["gotw", "climber", "hot", "duo", "mvp", "grind"];
   const leads = LEAD_KEYS.map(A).filter(Boolean).slice(0, 3);
   const story = r.awards.filter(a => a.key !== "potw" && STORY[a.key]).map(a => `<p>${t(STORY[a.key], { name: `<b>${esc(tx(a.name))}</b>`, big: `<b>${L(esc(a.big))}</b>`, num: `<b>${esc(String(a.big).replace(/\D/g, ""))}</b>`, detail: esc(tx(a.detail)) })}</p>`).join("");
@@ -2032,7 +2039,7 @@ function memCard(p, i) {
 // the squad's recent games as choices: "11 Dec · Win · teacup Drifter, zes Vyper"
 function memGameOptions(d, cur) {
   const games = (d.games || []).slice(0, 25);
-  const label = g => `${day(g.start)} · ${t(g.result === "win" ? "Win" : g.result === "loss" ? "Loss" : "Split")} · ${g.rows.map(r => `${r.name} ${r.hero}`).join(", ")}`;
+  const label = g => `${day(g.start)} · ${t(g.result === "win" ? "Win" : g.result === "loss" ? "Loss" : g.result === "not_scored" ? "Not scored" : "Split")} · ${g.rows.map(r => `${r.name} ${r.hero}`).join(", ")}`;
   return `<option value="">${esc(t("Not from a game"))}</option>` + games.map(g => `<option value="${esc(g.match_id)}" ${g.match_id === cur ? "selected" : ""}>${esc(label(g))}</option>`).join("")
     + (cur && !games.some(g => g.match_id === cur) ? `<option value="${esc(cur)}" selected>${esc(t("Game {id}", { id: cur }))}</option>` : "");
 }
@@ -2939,7 +2946,7 @@ let WG_POOL = null;
 async function wgPool(d) {
   if (WG_POOL) return WG_POOL;
   const hs = await Promise.all(d.players.map(p => hxAll(p.name).catch(() => null)));
-  WG_POOL = d.players.map((p, i) => ({ p, h: hs[i], ids: new Set(hs[i] ? hs[i].rows.map(r => r.id) : []), rows: hs[i] ? hs[i].rows.filter(r => r.mode !== 3 && r.start && r.k + r.d + r.a > 0) : [] })).filter(x => x.rows.length);
+  WG_POOL = d.players.map((p, i) => ({ p, h: hs[i], ids: new Set(hs[i] ? hs[i].rows.map(r => r.id) : []), rows: hs[i] ? hs[i].rows.filter(r => (r.mode === 0 || r.mode === 1) && !r.ns && r.start && r.k + r.d + r.a > 0) : [] })).filter(x => x.rows.length);
   return WG_POOL;
 }
 function wgPick(pool) {
@@ -3011,10 +3018,10 @@ const msFmt = (key, v) => key === "souls" ? (v >= 1e6 ? `${(v / 1e6).toFixed(v %
 // Custom lobbies don't count in game, so they don't count here. (Leaving Street Brawl out made zes
 // "hit 14,000 assists" when her profile already said 15,100.)
 const onRecord = r => r.mode !== 2;
-const msVal = (key, r) => !onRecord(r) ? 0 : key === "games" ? 1 : key === "wins" ? (r.won ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mvp === 1 ? 1 : 0) : key === "souls" ? r.souls || 0 : r[key] || 0;
+const msVal = (key, r) => !onRecord(r) ? 0 : key === "games" ? 1 : key === "wins" ? (r.won && !r.ns ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mvp === 1 ? 1 : 0) : key === "souls" ? r.souls || 0 : r[key] || 0;
 function pulseOf(p, h) {
-  // streaks and form count real games only: no Street Brawl, no custom lobbies
-  const asc = h.rows.slice().sort((a, b) => a.start - b.start), normal = asc.filter(r => r.mode === 0 || r.mode === 1), desc = normal.slice().reverse();
+  // streaks and form count real, scored games only: no Street Brawl, no custom lobbies, nothing Valve forgave
+  const asc = h.rows.slice().sort((a, b) => a.start - b.start), normal = asc.filter(r => (r.mode === 0 || r.mode === 1) && !r.ns), desc = normal.slice().reverse();
   let streak = 0; for (const r of desc) { if (r.won !== desc[0].won) break; streak++; }
   const weekAgo = Date.now() / 1000 - 7 * 86400, ahead = [], hits = [];
   for (const [key, unit, step] of MILESTONES) {
@@ -3142,12 +3149,12 @@ async function viewAlmanac(soft, who) {
 function almPlayer(A, p, d) {
   const mates = A.squad.pairs.filter(x => x.a === p.name || x.b === p.name).map(x => ({ name: x.a === p.name ? x.b : x.a, games: x.games, wr: x.wr })).sort((a, b) => b.games - a.games);
   const maxMate = Math.max(1, ...mates.map(m => m.games));
-  const months = p.months.map(([g, w, h]) => ({ total: g, wr: g ? w / g : 0, hours: h }));
+  const months = p.months.map(([g, w, h, sc = g]) => ({ total: g, wr: sc ? w / sc : 0, hours: h }));
   const maxClock = Math.max(1, ...p.clock), maxWeek = Math.max(1, ...p.week);
   const top3 = p.heroes.slice(0, 3), pool = p.heroes.slice(3);
   // the big number is what the card is about: the rating, the kills or the assists
-  const gameCard = (g, label, kind, big) => g ? `<a class="alm-game ${kind}" href="${matchHref(g.id, p.name)}"><span class="alm-gart">${img(thumb(g.won ? g.gloat : g.crit, 320), g.hero)}</span>
-    <span class="alm-gtxt"><small>${esc(t(label))}</small><b>${big(g)}</b><span>${esc(g.hero)} · ${L(`${g.k}/${g.d}/${g.a}`)} · ${esc(t(g.won ? "Win" : "Loss"))}${kind !== "best" && kind !== "worst" && g.rating != null ? ` · ${g.rating.toFixed(1)}%` : ""}</span><i>${esc(almDay(g.start))}</i></span></a>` : "";
+  const gameCard = (g, label, kind, big) => g ? `<a class="alm-game ${kind}" href="${matchHref(g.id, p.name)}"><span class="alm-gart">${img(thumb(g.ns ? g.card || g.crit : g.won ? g.gloat : g.crit, 320), g.hero)}</span>
+    <span class="alm-gtxt"><small>${esc(t(label))}</small><b>${big(g)}</b><span>${esc(g.hero)} · ${L(`${g.k}/${g.d}/${g.a}`)} · ${esc(resTxt(g))}${kind !== "best" && kind !== "worst" && g.rating != null ? ` · ${g.rating.toFixed(1)}%` : ""}</span><i>${esc(almDay(g.start))}</i></span></a>` : "";
   const rate = g => g.rating != null ? `${g.rating.toFixed(1)}%` : `${g.k}/${g.d}/${g.a}`;
   const ws = p.win_streak, ls = p.loss_streak, bd = p.busiest_day, bm = p.best_month;
   const headline = p.games ? t("{name} played {g} games, won {w} and spent {h} hours in the Cursed Apple.", { name: p.name, g: n(p.games), w: almPct(p.wr), h: n(Math.round(p.hours)) }) : t("No games yet this year.");
@@ -3161,9 +3168,9 @@ function almPlayer(A, p, d) {
         <div class="alm-facts">
           ${ws.n ? `<div><small>${esc(t("Longest win streak"))}</small><b class="up">${ws.n}W</b><span>${esc(almDay(ws.from))} – ${esc(almDay(ws.to))}</span></div>` : ""}
           ${ls.n ? `<div><small>${esc(t("Longest losing streak"))}</small><b class="down">${ls.n}L</b><span>${esc(almDay(ls.from))} – ${esc(almDay(ls.to))}</span></div>` : ""}
-          ${bd ? `<div><small>${esc(t("Busiest day"))}</small><b>${bd.games}</b><span>${esc(t("games on {d} ({w}–{l})", { d: almIsoDay(bd.day), w: bd.wins, l: bd.games - bd.wins }))}</span></div>` : ""}
+          ${bd ? `<div><small>${esc(t("Busiest day"))}</small><b>${bd.games}</b><span>${esc(t("games on {d} ({w}–{l})", { d: almIsoDay(bd.day), w: bd.wins, l: bd.losses ?? bd.games - bd.wins }))}</span></div>` : ""}
           ${bm ? `<div><small>${esc(t("Best month"))}</small><b>${esc(ALM_MON[bm.m])}</b><span>${esc(t("{p} wins in {n} games", { p: almPct(bm.w / bm.g), n: bm.g }))}</span></div>` : ""}
-          ${p.ranked.games ? `<div><small>${esc(t("Ranked"))}</small><b class="${p.ranked.points >= 0 ? "up" : "down"}">${L(`${p.ranked.points > 0 ? "+" : ""}${n(p.ranked.points)}`)}</b><span>${esc(t("points · {w}–{l} in ranked", { w: p.ranked.wins, l: p.ranked.games - p.ranked.wins }))}</span></div>` : ""}
+          ${p.ranked.games ? `<div><small>${esc(t("Ranked"))}</small><b class="${p.ranked.points >= 0 ? "up" : "down"}">${L(`${p.ranked.points > 0 ? "+" : ""}${n(p.ranked.points)}`)}</b><span>${esc(t("points · {w}–{l} in ranked", { w: p.ranked.wins, l: p.ranked.losses ?? p.ranked.games - p.ranked.wins }))}</span></div>` : ""}
           ${p.brawls || p.customs ? `<div><small>${esc(t("Street Brawls"))}</small><b>${p.brawls}</b><span>${esc(t(p.customs ? "in the totals, like in game · {c} custom not counted" : "in the totals, like in game", { c: p.customs }))}</span></div>` : ""}
         </div>
       </div>
@@ -3197,18 +3204,20 @@ function almPlayer(A, p, d) {
 // Same result in a shared game = same team; different results = they were on opposite sides.
 const VS_COLOR = ["#C9A227", "#2B6FA8"];
 const hxAll = async name => { const h = await api(`type=history_all&player=${encodeURIComponent(name)}`, 60000); return { ...h, rows: h.games.map(hxRow) }; };
+// head to head compares regular matchmade games: no Street Brawl, no custom lobbies; forgiven games are neither won nor lost
+const vsReal = r => r.mode === 0 || r.mode === 1;
 function vsSummary(rows) {
-  const g = rows.filter(r => r.mode !== 3), w = g.filter(r => r.won).length, rated = g.filter(r => r.rating != null), sum = key => g.reduce((s, r) => s + (r[key] || 0), 0);
-  let run = 0, best = 0; [...g].sort((a, b) => a.start - b.start).forEach(r => { run = r.won ? run + 1 : 0; best = Math.max(best, run); });
+  const g = rows.filter(vsReal), sc = g.filter(scored), w = sc.filter(r => r.won).length, rated = g.filter(r => r.rating != null), sum = key => g.reduce((s, r) => s + (r[key] || 0), 0);
+  let run = 0, best = 0; [...sc].sort((a, b) => a.start - b.start).forEach(r => { run = r.won ? run + 1 : 0; best = Math.max(best, run); });
   const n0 = Math.max(1, g.length);
-  return { games: g.length, wins: w, wr: g.length ? w / g.length : 0, rating: rated.length ? rated.reduce((s, r) => s + r.rating, 0) / rated.length : 0,
+  return { games: g.length, wins: w, wr: sc.length ? w / sc.length : 0, rating: rated.length ? rated.reduce((s, r) => s + r.rating, 0) / rated.length : 0,
     best: rated.length ? Math.max(...rated.map(r => r.rating)) : 0, kda: (sum("k") + sum("a")) / Math.max(1, sum("d")), k: sum("k") / n0, d: sum("d") / n0, a: sum("a") / n0,
-    souls: g.filter(r => r.souls != null).reduce((s, r) => s + r.souls, 0) / Math.max(1, g.filter(r => r.souls != null).length), hours: rows.reduce((s, r) => s + r.dur, 0) / 3600,
+    souls: g.filter(r => r.souls != null).reduce((s, r) => s + r.souls, 0) / Math.max(1, g.filter(r => r.souls != null).length), hours: rows.filter(onRecord).reduce((s, r) => s + r.dur, 0) / 3600,
     mvp: g.filter(r => r.mvp === 1).length, streak: best, maxk: g.reduce((m, r) => Math.max(m, r.k), 0) };
 }
 function vsJoin(ha, hb) {
-  const byId = new Map(hb.rows.filter(r => r.mode !== 3).map(r => [r.id, r]));
-  const pairs = ha.rows.filter(r => r.mode !== 3 && byId.has(r.id)).map(r => ({ a: r, b: byId.get(r.id) })).sort((x, y) => y.a.start - x.a.start);
+  const byId = new Map(hb.rows.filter(r => vsReal(r) && scored(r)).map(r => [r.id, r]));
+  const pairs = ha.rows.filter(r => vsReal(r) && scored(r) && byId.has(r.id)).map(r => ({ a: r, b: byId.get(r.id) })).sort((x, y) => y.a.start - x.a.start);
   const same = pairs.filter(x => x.a.won === x.b.won), opp = pairs.filter(x => x.a.won !== x.b.won);
   const duel = same.filter(x => x.a.rating != null && x.b.rating != null);
   let streak = 0; for (const x of same) { if (x.a.won !== same[0].a.won) break; streak++; }
@@ -3271,7 +3280,7 @@ async function viewVs(soft, a, b) {
   const heroOf = (h, id) => h.heroes[id] || [];
   const tile = (h, r) => { const hero = heroOf(h, r.hero); return `<span class="vs-ht ${r.won ? "w" : "l"}">${img(thumb((r.won ? hero[2] : hero[3]) || hero[1], 120), hero[0] || "")}</span>`; };
   const n2 = J.same.length, wrTog = n2 ? J.wins / n2 : 0;
-  const apart = (h, other) => { const ids = new Set(other.rows.map(r => r.id)); const g = h.rows.filter(r => r.mode !== 3 && !ids.has(r.id)); return g.length ? g.filter(r => r.won).length / g.length : 0; };
+  const apart = (h, other) => { const ids = new Set(other.rows.map(r => r.id)); const g = h.rows.filter(r => vsReal(r) && scored(r) && !ids.has(r.id)); return g.length ? g.filter(r => r.won).length / g.length : 0; };
   const apA = apart(ha, hb), apB = apart(hb, ha);
   const lead = tape.wa === tape.wb ? t("Dead even on the tape") : t("{name} takes the tape", { name: (tape.wa > tape.wb ? A : B).name });
   const together = n2 ? `<section class="vs-card vs-tog">
@@ -3303,7 +3312,7 @@ async function viewVs(soft, a, b) {
       <div class="vs-duel-score"><span style="--c:${VS_COLOR[0]}">${img(thumb(A.photo, 96, 96), A.name)}<b>${J.oppA}</b></span><i>${esc(t("wins"))}</i><span style="--c:${VS_COLOR[1]}"><b>${J.opp.length - J.oppA}</b>${img(thumb(B.photo, 96, 96), B.name)}</span></div>
       <div class="vs-strip">${J.opp.slice(0, 12).map(x => `<a href="${matchHref(x.a.id, A.name)}" class="${x.a.won ? "w" : "l"}" ${tip(`<b>${esc((x.a.won ? A : B).name)} ${esc(t("won"))}</b> · ${esc(ago(x.a.start))}`)}>${tile(ha, x.a)}${tile(hb, x.b)}<em>${esc(x.a.won ? A.name : B.name)}</em></a>`).join("")}</div></section>` : "";
   // heroes: each one's five most played, and the heroes they both play with who's better on them
-  const per = h => { const m = {}; h.rows.filter(r => r.mode !== 3).forEach(r => { const e = m[r.hero] || (m[r.hero] = { id: r.hero, n: 0, w: 0 }); e.n++; e.w += r.won; }); return m; };
+  const per = h => { const m = {}; h.rows.filter(r => vsReal(r) && scored(r)).forEach(r => { const e = m[r.hero] || (m[r.hero] = { id: r.hero, n: 0, w: 0 }); e.n++; e.w += r.won; }); return m; };
   const pa = per(ha), pb = per(hb);
   const topH = (h, pm, side) => Object.values(pm).sort((x, y) => y.n - x.n).slice(0, 5).map(e => { const hero = heroOf(h, e.id); return `<span class="vs-hh" style="--c:${VS_COLOR[side]}">${img(thumb(hero[1], 160), hero[0] || "")}<b>${e.n}</b><small>${Math.round(100 * e.w / e.n)}%</small></span>`; }).join("");
   const shared = Object.keys(pa).filter(id => pb[id] && pa[id].n >= 3 && pb[id].n >= 3).sort((x, y) => (pb[y].n + pa[y].n) - (pb[x].n + pa[x].n)).slice(0, 6);

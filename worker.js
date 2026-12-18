@@ -144,6 +144,13 @@ function isStreetBrawlMatch(m) {
   return m?.game_mode === 4 || (m?.brawl_avg_round_time_s > 0) || (m?.brawl_score_team0 > 0) || (m?.brawl_score_team1 > 0);
 }
 function isStandardMatch(m) { return m?.match_mode === 1 && !isStreetBrawlMatch(m); } // what the ranked unlock counts
+// Valve's own per-player outcome (deadlock-api docs): 0 invalid (old games), 1 win, 2 loss, 3 penalized
+// (they left), 4 penalized party (a party member left), 5 not scored. "Not scored" is a forgiven game,
+// usually because someone on their team abandoned: it is neither a win nor a loss in game, so the
+// ledger never counts it in a record, a win rate or a streak. (Bulk metadata spells it "NotScored".)
+const notScored = o => o === 5 || o === "NotScored";
+// on record: what the in-game profile counts - matchmade games and Street Brawl, not custom lobbies or bot games
+const onRecordMatch = m => isStreetBrawlMatch(m) || isRankedMatch(m) || m?.match_mode === 1 || m?.match_mode == null;
 function matchWon(m) {
   if (m?.player_match_outcome === 1) return true;
   if (m?.player_match_outcome === 2) return false;
@@ -672,10 +679,31 @@ function computeMatchRecords(matches) {
 }
 
 // Squad ranks in ONE call. Returns { "<account_id>": rankPayload }.
+// deadlock-api reads a player's rank from their newest match. When that match was one Valve didn't
+// score (a teammate left), it carries no rank data at all - rank 0, no points, no calibration count -
+// and the player suddenly looked "Obscurus" (zes, 18 Dec). Real placement games still carry points
+// (0 -> 0) and a calibration count, so they are left alone. For a no-data answer, keep the last real
+// rank from the snapshot log.
+const rankHasNoData = r => !!r && !(num(r.rank) > 0) && !!r.last_match && r.last_match.player_rank_initial_flat_progress == null
+  && r.last_match.player_rank_final_flat_progress == null && r.last_match.player_rank_initial_calibration_games == null;
+// a snapshot written from such an answer (rank 0, no points) is noise, never a real rank
+const realRankSnap = e => !!e && !(num(e.rank) === 0 && e.rank_points == null);
+async function lastRealRank(id, r, env, ctx) {
+  const key = `rank:kept:${id}`, hit = memoryCache.get(key);
+  if (hit && Date.now() - hit.t < 600000) return hit.v;
+  let snap = null, streak = 0;
+  // the ranked win streak, from the games that counted (newest first)
+  try { const rows = (await hxRowsFor(id, env, ctx)).rows.filter(g => g.mode === 1 && !g.ns).sort((a, b) => b.start - a.start); for (const g of rows) { if (!g.won) break; streak++; } } catch (e) {}
+  try { const h = JSON.parse((await (env.DEADLOCK_KV || env.KV)?.get(`rank_history:${id}`)) || "[]"); snap = (Array.isArray(h) ? h : []).filter(e => realRankSnap(e) && num(e.rank) > 0 && e.rank_points != null).at(-1) || null; } catch (e) {}
+  const v = snap ? { ...r, badge: snap.rank * 10 + snap.subrank, rank: snap.rank, subrank: snap.subrank, kept_from_snapshot: snap.ts,
+    last_match: { ...r.last_match, player_rank_initial_display_rank: snap.rank * 10 + snap.subrank, player_rank_initial_flat_progress: snap.rank_points, player_rank_final_flat_progress: snap.rank_points, player_rank_desired_progress_change: 0, player_rank_initial_win_streak: streak } } : r;
+  memoryCache.set(key, { t: Date.now(), v });
+  return v;
+}
 async function getSquadRankMap(env, ctx, force = false) {
   const res = await getEndpointData("rank:squad", SQUAD_RANK_URL, CONFIG.TTL.RANK, env, ctx, force);
   const map = {};
-  for (const r of (Array.isArray(res.data) ? res.data : [])) map[String(r.account_id)] = r;
+  for (const r of (Array.isArray(res.data) ? res.data : [])) map[String(r.account_id)] = rankHasNoData(r) ? await lastRealRank(String(r.account_id), r, env, ctx) : r;
   return { map, error: res.error };
 }
 
@@ -1073,7 +1101,7 @@ function summarizeMatch(m, accountId = null, workerOrigin = "https://api.fairfax
   const durationS = m.match_duration_s ?? 0;
   const durationMin = Math.floor(durationS / 60);
   const durationSec = durationS % 60;
-  const won = matchWon(m);
+  const won = matchWon(m), ns = notScored(m.player_match_outcome);
   const hlParam = accountId ? `&highlight=${accountId}` : "";
   const svgUrl = `${workerOrigin}/?type=bento_svg&match_id=${m.match_id}${hlParam}&v=${CONFIG.CACHE_VERSION}`;
 
@@ -1092,20 +1120,21 @@ function summarizeMatch(m, accountId = null, workerOrigin = "https://api.fairfax
     // Discord's own classic role-color palette so it sits naturally on dark
     // theme instead of looking neon/clashing. Given as both hex (for a text
     // field) and decimal (in case BotGhost's embed color picker wants an int).
-    result_color: won ? "#3BA55D" : "#992D22",
-    result_color_int: won ? 3908957 : 10038562,
+    result_color: ns ? "#95A5A6" : won ? "#3BA55D" : "#992D22",
+    result_color_int: ns ? 9807270 : won ? 3908957 : 10038562,
     // NEW: confirmed directly from BotGhost's own docs - the "Custom Button
     // Style" field on a button action accepts exactly these keywords:
     // PRIMARY (blue), SECONDARY (grey), SUCCESS (green), DANGER (red).
     // Drop this straight into that field so each "Game N" button under a
     // player's profile turns green on a win / red on a loss.
-    button_style: won ? "SUCCESS" : "DANGER",
+    button_style: ns ? "SECONDARY" : won ? "SUCCESS" : "DANGER",
     kills, deaths, assists,
     kd_ratio: Number((deaths > 0 ? (kills / deaths) : kills).toFixed(2)),
     kda_ratio: Number((deaths > 0 ? ((kills + assists) / deaths) : (kills + assists)).toFixed(2)),
     kda_line: `${kills} / ${deaths} / ${assists}`,
-    outcome: won ? "Victory" : "Defeat",
+    outcome: ns ? "Not scored" : won ? "Victory" : "Defeat",   // Valve forgave it: neither a win nor a loss
     won,
+    not_scored: ns,
     net_worth: Number(m.net_worth ?? m.total_souls ?? 0).toLocaleString(),
     duration_formatted: `${durationMin}:${String(durationSec).padStart(2, "0")}`,
     was_ranked: isRankedMatch(m), // FIX: was true for every match (see isRankedMatch)
@@ -1350,6 +1379,7 @@ async function appendRankHistorySnapshot(id, normalized, env) {
     const existing = await kvBinding.get(key);
     if (existing) history = JSON.parse(existing);
     if (!Array.isArray(history)) history = [];
+    history = history.filter(realRankSnap);
   } catch (e) { log("RANK HISTORY ERR", `read ${key}: ${e.message}`); }
 
   const last = history[history.length - 1];
@@ -1663,7 +1693,7 @@ async function buildWindowBoard(env, ctx, startS, endS, ttlMs) {
     Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, historyUrl(id), CONFIG.TTL.HISTORY, env, ctx, false))),
     Promise.all(squadIds.map(async id => {
       if (!kvBinding) return [];
-      try { const raw = await kvBinding.get(`rank_history:${id}`); const h = raw ? JSON.parse(raw) : []; return Array.isArray(h) ? h : []; }
+      try { const raw = await kvBinding.get(`rank_history:${id}`); const h = raw ? JSON.parse(raw) : []; return Array.isArray(h) ? h.filter(realRankSnap) : []; }
       catch (e) { return []; }
     }))
   ]);
@@ -1889,6 +1919,8 @@ async function fetchAllTimeSharedMatches(env, ctx) {
     const matches = extractMatchList(raw);
     const nickname = SQUAD_MAP[id];
     for (const m of matches) {
+      // custom lobbies aren't on record, and a game Valve didn't score is neither a win nor a loss
+      if (!onRecordMatch(m) || notScored(m.player_match_outcome)) continue;
       const matchId = m.match_id;
       if (!matchRecords[matchId]) matchRecords[matchId] = { participants: [] };
       matchRecords[matchId].participants.push({
@@ -1927,12 +1959,13 @@ const LINEUP_MIN_GAMES = 3; // filters out noise from a single lucky/unlucky gam
 // histories as the lineup/pair leaderboards, kept in memory for 10 minutes.
 // games: [start, mode (1 ranked, 0 unranked, 2 other, 3 street brawl), won (1/0), [squad index...], [hero id...], match_id]
 async function buildTogetherData(env, ctx) {
-  const key = "site:together:v1", hit = memoryCache.get(key);
+  const key = "site:together:v2", hit = memoryCache.get(key);
   if (hit && hit.at > Date.now() - 600000) return hit.data;
   const hist = await Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, `https://api.deadlock-api.com/v1/players/${id}/match-history`, CONFIG.TTL.HISTORY, env, ctx, false).catch(() => ({ data: null }))));
   const byMatch = new Map();
   squadIds.forEach((id, i) => {
     for (const m of extractMatchList(hist[i]?.data)) {
+      if (notScored(m.player_match_outcome)) continue;   // forgiven: neither a win nor a loss together
       const k = `${m.match_id}:${m.player_team}`;
       let e = byMatch.get(k);
       if (!e) byMatch.set(k, e = { id: num(m.match_id), s: num(m.start_time), won: m.match_result === m.player_team ? 1 : 0,
@@ -5788,7 +5821,7 @@ const LAB_PAGE = 60, LAB_PAGES_PER_CALL = 3;
 const LAB_FIELDS = ["kills", "deaths", "assists", "nw", "lh", "denies", "dmg", "obj", "heal", "mitig", "rating", "lobby_rank",
   "mvp", "key", "won", "dur_s", "multikill", "rejuv_mine", "rejuv_enemy", "rejuv_stolen", "min_lead", "max_lead", "end_lead",
   "lane_margin", "spike_w", "spike_v", "spike_s", "squad_n", "nemesis", "level", "hero_id", "start", "team_kills",
-  "team_rank", "first_blood", "enemy_left", "mb_total"];
+  "team_rank", "first_blood", "enemy_left", "mb_total", "ns"];
 const LI = Object.fromEntries(LAB_FIELDS.map((f, i) => [f, i]));
 
 function labUrl(minMatchId) {
@@ -5895,7 +5928,7 @@ function labRowsForMatch(m, itemMap) {
     set("hero_id", e.raw.hero_id); set("start", unixTime(m.start_time)); set("team_kills", teamKills[e.team]);
     set("team_rank", teamRank.get(i)); set("first_blood", fb && fb.slot === e.slot ? 1 : 0);
     set("enemy_left", entries.filter(o => o.team === en && num(o.raw.abandon_match_time_s) > 0).length);
-    set("mb_total", mb.length);
+    set("mb_total", mb.length); set("ns", notScored(e.raw.player_match_outcome) ? 1 : 0);
     out.push({ id, row, match_id: String(m.match_id) });
   });
   return out;
@@ -6238,7 +6271,8 @@ function rawMatchToBulk(mi) {
     const st = Array.isArray(p.stats) ? [...p.stats].sort((a, b) => num(a.time_stamp_s) - num(b.time_stamp_s)) : [];
     const o = { player_slot: p.player_slot, items: p.items, death_details: p.death_details, last_hits: p.last_hits, denies: p.denies,
       player_level: p.level ?? p.player_level, account_id: p.account_id, hero_id: p.hero_id, team: p.team, kills: p.kills, deaths: p.deaths,
-      assists: p.assists, net_worth: p.net_worth, assigned_lane: p.assigned_lane, mvp_rank: p.mvp_rank, abandon_match_time_s: p.abandon_match_time_s };
+      assists: p.assists, net_worth: p.net_worth, assigned_lane: p.assigned_lane, mvp_rank: p.mvp_rank, abandon_match_time_s: p.abandon_match_time_s,
+      player_match_outcome: p.player_match_outcome };
     for (const c of BEST_STATS_COLS) o[`stats_${c}`] = st.map(s => s[c] ?? 0);
     return o;
   });
@@ -6315,7 +6349,7 @@ function withFreshSquadGames(list, accountId, idx) {
     if (!r) continue;
     add.push({ match_id: e.match_id, hero_id: r.hero_id, start_time: e.start || null, match_duration_s: e.dur_s || 0,
       player_kills: num(r.k), player_deaths: num(r.d), player_assists: num(r.a), player_match_outcome: r.won === 1 ? 1 : 2,
-      game_mode: 1, net_worth: r.nw ?? null, last_hits: r.lh ?? null, from_badge_scan: true });
+      game_mode: 1, net_worth: r.nw ?? null, last_hits: r.lh ?? null, from_badge_scan: true, ...(r.ns ? { player_match_outcome: 5 } : {}) });
   }
   if (!add.length) return arr;
   return [...arr, ...add].sort((a, b) => Number(b.match_id ?? 0) - Number(a.match_id ?? 0));
@@ -6337,9 +6371,9 @@ function ratingFromIndex(idx, accountId, matchId) {
 async function buildPendingGameSvg(accountId, m, env, ctx) {
   const kit = posterKit();
   const { K, T, cut, pic, SERIF } = kit;
-  const won = matchWon(m), brawl = isStreetBrawlMatch(m), col = won ? K.win : K.loss;
+  const ns = notScored(m.player_match_outcome), won = matchWon(m) && !ns, brawl = isStreetBrawlMatch(m), col = ns ? K.faint : won ? K.win : K.loss;
   const name = SQUAD_MAP[accountId] || String(accountId);
-  const want = { p: { url: SQUAD_PHOTOS[accountId], w: 512 }, h: { url: heroArt(m.hero_id, won ? "won" : "lost") || heroArt(m.hero_id, "card"), w: 384 } };
+  const want = { p: { url: SQUAD_PHOTOS[accountId], w: 512 }, h: { url: heroArt(m.hero_id, ns ? "card" : won ? "won" : "lost") || heroArt(m.hero_id, "card"), w: 384 } };
   const imgs = await posterImages(env, want);
   const st = unixTime(m.start_time);
   const mode = brawl ? "Street Brawl" : m.from_badge_scan ? "Normal" : isRankedMatch(m) ? "Ranked" : (MATCH_MODE_NAMES[m.match_mode] || "Normal");
@@ -6359,7 +6393,8 @@ async function buildPendingGameSvg(accountId, m, env, ctx) {
   s += kit.sunburst(hx, hy, hw, hh, col, 10) + pic(imgs.h, heroName(m.hero_id), hx, hy, hw, hh, 10)
     + `<rect x="${hx}" y="${hy}" width="${hw}" height="${hh}" rx="10" fill="none" stroke="${K.ink}" stroke-opacity="0.5" stroke-width="3"/>`;
   const tx = hx + hw + 60;
-  s += `<rect x="${tx}" y="${ry + 60}" width="${won ? 250 : 220}" height="64" rx="8" fill="${col}"/>` + T(tx + (won ? 125 : 110), ry + 106, won ? "VICTORY" : "DEFEAT", { anchor: "middle", size: 38, ls: 4, fill: K.white })
+  const resW = ns ? 300 : won ? 250 : 220;
+  s += `<rect x="${tx}" y="${ry + 60}" width="${resW}" height="64" rx="8" fill="${col}"/>` + T(tx + resW / 2, ry + 106, ns ? "NOT SCORED" : won ? "VICTORY" : "DEFEAT", { anchor: "middle", size: 38, ls: 4, fill: K.white })
     + T(tx, ry + 230, cut(heroName(m.hero_id), 16), { font: SERIF, size: 96 })
     + T(tx, ry + 286, `${mode}${st ? ` · ${agoText(st)}` : ""}${num(m.match_duration_s) ? ` · ${fmtTime(num(m.match_duration_s))}` : ""}`, { font: SERIF, italic: true, weight: "normal", size: 34, fill: K.muted });
   const stats = [["K / D / A", `${num(m.player_kills)}/${num(m.player_deaths)}/${num(m.player_assists)}`], ["SOULS", m.net_worth ? fmtNum(num(m.net_worth)) : "—"], ["LAST HITS", m.last_hits != null ? `${num(m.last_hits)}` : "—"]];
@@ -6423,7 +6458,7 @@ async function updateBadgeIndex(env, ctx, wantMatchId = 0) {
           for (const r of labRows) {
             const ro = labRowObject(r.row);
             const fresh = addRowToBadgeIndex(idx, r.id, num(m.match_id), ro);
-            entry.rows.push({ id: r.id, hero_id: ro.hero_id, k: ro.kills, d: ro.deaths, a: ro.assists, rating: ro.rating, won: ro.won, nw: ro.nw, lh: ro.lh, new: fresh });
+            entry.rows.push({ id: r.id, hero_id: ro.hero_id, k: ro.kills, d: ro.deaths, a: ro.assists, rating: ro.rating, won: ro.won, nw: ro.nw, lh: ro.lh, ...(ro.ns ? { ns: 1 } : {}), new: fresh });
           }
           if (entry.rows.length) idx.recent = [...(idx.recent || []).filter(x => x.match_id !== entry.match_id), entry].slice(-25);
           idx.cursor = Math.max(idx.cursor, num(m.match_id));
@@ -6543,7 +6578,7 @@ async function fillSkippedGames(env, ctx) {
       for (const [id, row] of g.r) {
         const ro = labRowObject(row);
         const fresh = addRowToBadgeIndex(idx, id, g.id, ro);
-        entry.rows.push({ id, hero_id: ro.hero_id, k: ro.kills, d: ro.deaths, a: ro.assists, rating: ro.rating, won: ro.won, nw: ro.nw, lh: ro.lh, new: fresh });
+        entry.rows.push({ id, hero_id: ro.hero_id, k: ro.kills, d: ro.deaths, a: ro.assists, rating: ro.rating, won: ro.won, nw: ro.nw, lh: ro.lh, ...(ro.ns ? { ns: 1 } : {}), new: fresh });
       }
       // keep the 25 NEWEST games (a late game only gets in if it's among them)
       idx.recent = [...(idx.recent || []).filter(x => x.match_id !== g.id), entry].sort((a, b) => a.match_id - b.match_id).slice(-25);
@@ -7057,7 +7092,8 @@ function buildNewGamePost(entry, idx, origin = PUBLIC_ORIGIN) {
   const name = id => SQUAD_MAP[id] || id;
   const tg = squadTogether(entry);
   const allWon = entry.rows.every(r => r.won === 1), allLost = entry.rows.every(r => r.won !== 1);
-  const result = allWon ? "Victory" : allLost ? "Defeat" : "Squad vs squad";
+  // Valve forgave it (someone on their team left): say so instead of "Defeat"
+  const result = entry.rows.every(r => r.ns) ? "Not scored (loss forgiven)" : allWon ? "Victory" : allLost ? "Defeat" : "Squad vs squad";
   const emotes = rows.map(r => heroEmojiTag(r.hero_id)).filter(Boolean).join(" ");
   const lines = [`${emotes ? emotes + " " : ""}**${result}** · ${fmtTime(entry.dur_s)}${entry.start ? ` · <t:${entry.start}:R>` : ""}`, tg.line, ""];
   for (const r of rows) {
@@ -7104,7 +7140,7 @@ function buildGamePost(entry, idx, origin = PUBLIC_ORIGIN) {
     : q.rare ? `🔴 RARE UNLOCKED · ${name(big[0].r.id)} — ${big[0].b.name}${big.length > 1 ? ` +${big.length - 1}` : ""}`
     : `⭐ S-TIER GAME · ${name(focus.id)} — ${Number(focus.rating).toFixed(1)} ${g.grade}`;
 
-  const lines = [`**${won ? "Victory" : "Defeat"}** · ${fmtTime(entry.dur_s)}`, squadTogether(entry).line];
+  const lines = [`**${focus.ns ? "Not scored" : won ? "Victory" : "Defeat"}** · ${fmtTime(entry.dur_s)}`, squadTogether(entry).line];
   for (const r of rows) {
     const gr = gradeFor(r.rating);
     lines.push(`${heroEmojiTag(r.hero_id) ? heroEmojiTag(r.hero_id) + " " : ""}**${name(r.id)}** · ${heroName(r.hero_id)} · ${r.k}/${r.d}/${r.a} · **${Number(r.rating).toFixed(1)}** ${gr.grade}${r.rating >= S_TIER_RATING ? " ⭐" : ""}`);
@@ -7652,7 +7688,8 @@ const POSTER_BOARDS = {
 };
 
 const photoKey = id => `p:${id}`;
-const wr = m => m?.matches_played ? `${Math.round(100 * (m.games_won || 0) / m.matches_played)}%` : "—";
+// win_rate leaves out games Valve didn't score, so it is the right number (wins / games played isn't)
+const wr = m => m?.matches_played && m.win_rate != null ? `${Math.round(Number(m.win_rate))}%` : "—";
 const pct = (v, max) => max > 0 && v > 0 ? v / max : 0;
 
 async function buildPosterSvg(board, env, ctx, opts = {}) {
@@ -7802,18 +7839,17 @@ const cutStr = (s, m) => { const t = String(s ?? ""); return t.length > m ? t.sl
 async function buildPlayerCardSvg(accountId, env, ctx) {
   const kit = posterKit();
   const { K, T, cut, pic, seal, rays, bar, badgeTag, SERIF } = kit;
-  const [rankLb, totalsRes, st, idx, histRes] = await Promise.all([
+  const [rankLb, totalsRes, st, idx, histRes, hx] = await Promise.all([
     getCachedLeaderboard("rank", env, ctx).catch(() => []), getSquadLifetimeTotals(env, ctx).catch(() => ({})), readBestGames(env), updateBadgeIndex(env, ctx, -1),
-    freshHistory(accountId, env, ctx).catch(() => ({}))
+    freshHistory(accountId, env, ctx).catch(() => ({})), hxRowsFor(accountId, env, ctx).catch(() => null)
   ]);
-  // games / win rate / KDA without Street Brawl, from the match history
-  const nb = { games: 0, wins: 0, k: 0, d: 0, a: 0 };
+  // games / win rate / KDA: the career numbers the profile shows (on record, forgiven games neither won nor lost)
+  const cr = hx?.rows?.length ? careerOf(hx.rows) : null;
+  const nb = cr ? { games: cr.games, wins: cr.wins, scored: cr.scored, k: cr.k, d: cr.d, a: cr.a } : { games: 0, wins: 0, scored: 0, k: 0, d: 0, a: 0 };
   const heroGames = {};
   for (const m of extractMatchList(histRes?.data)) {
     if (isStreetBrawlMatch(m)) continue;
     heroGames[m.hero_id] = (heroGames[m.hero_id] || 0) + 1;
-    nb.games++; if (matchWon(m)) nb.wins++;
-    nb.k += num(m.player_kills); nb.d += num(m.player_deaths); nb.a += num(m.player_assists);
   }
   const rk = (rankLb || []).find(r => r.account_id === accountId) || {};
   const t = totalsRes?.totals?.[accountId] || null;
@@ -7853,7 +7889,7 @@ async function buildPlayerCardSvg(accountId, env, ctx) {
   // service record: lifetime numbers
   const sr = nb.games || t ? [
     ["Games", nb.games ? fmtNum(nb.games) : fmtNum(t?.matches_played)],
-    ["Win rate", nb.games ? `${(100 * nb.wins / nb.games).toFixed(1)}%` : t?.matches_played ? `${Math.round(100 * t.games_won / t.matches_played)}%` : "—"],
+    ["Win rate", nb.games ? (nb.scored ? `${(100 * nb.wins / nb.scored).toFixed(1)}%` : "—") : t?.matches_played ? `${Math.round(100 * t.games_won / t.matches_played)}%` : "—"],
     ["KDA", nb.games ? (nb.d ? ((nb.k + nb.a) / nb.d).toFixed(2) : "—") : t?.deaths ? ((t.kills + t.assists) / t.deaths).toFixed(2) : "—"],
     ["MVPs", idx?.stats?.[accountId] ? fmtNum(idx.stats[accountId].mvp) : t ? fmtNum(t.mvp_count) : "—"], ["Avg rating", pl?.games ? `${(pl.rating_sum / pl.games).toFixed(1)}%` : "—"]] : [];
   let y = 236;
@@ -7931,8 +7967,8 @@ async function buildPlayerCardSvg(accountId, env, ctx) {
   s += `<rect x="${gx}" y="${by}" width="${gw}" height="${bH}" rx="10" fill="${K.card}" stroke="${K.rule}" stroke-width="1.6"/>`;
   const rowH = (bH - 16) / 5, ph = rowH - 14;
   lastGames.forEach((m, i) => {
-    const ry = by + 8 + i * rowH, mid = ry + rowH / 2, won = matchWon(m), brawl = isStreetBrawlMatch(m);
-    const col = won ? K.win : K.loss;
+    const ry = by + 8 + i * rowH, mid = ry + rowH / 2, ns = notScored(m.player_match_outcome), won = matchWon(m), brawl = isStreetBrawlMatch(m);
+    const col = ns ? K.faint : won ? K.win : K.loss;
     const rating = brawl ? null : (ratingFromIndex(idx, accountId, m.match_id) ?? null);
     const modeTxt = brawl ? "Street Brawl" : m.from_badge_scan ? "Normal" : isRankedMatch(m) ? "Ranked" : (MATCH_MODE_NAMES[m.match_mode] || "Normal");
     const when = agoText(m.start_time);
@@ -7948,7 +7984,7 @@ async function buildPlayerCardSvg(accountId, env, ctx) {
         + T(gx + gw - 140, mid + 9, `${Number(rating).toFixed(1)}%`, { anchor: "end", font: MONO_FONT, size: 26 });
     } else s += T(gx + gw - 140, mid + 7, brawl ? "not rated" : "—", { anchor: "end", font: SERIF, italic: true, weight: "normal", size: 19, fill: K.faint });
     s += `<rect x="${gx + gw - 120}" y="${mid - 18}" width="96" height="36" rx="6" fill="${col}"/>`
-      + T(gx + gw - 72, mid + 8, won ? "WIN" : "LOSS", { anchor: "middle", font: MONO_FONT, size: 22, fill: K.white });
+      + T(gx + gw - 72, mid + 8, ns ? "VOID" : won ? "WIN" : "LOSS", { anchor: "middle", font: MONO_FONT, size: 22, fill: K.white });
   });
   if (!lastGames.length) s += T(gx + 30, by + 70, "No games found yet.", { font: SERIF, italic: true, weight: "normal", size: 28, fill: K.muted });
   return kit.finish(s);
@@ -8138,20 +8174,25 @@ async function computeWeeklyReport(env, ctx, which = "last") {
   ]);
 
   // start times the log doesn't have come from the match history
-  const startOf = new Map(), brawls = {}, rp = {}, rankedN = {};
+  const startOf = new Map(), brawls = {}, brawlIds = new Set(), rp = {}, rankedN = {}, nsRows = new Set();
   hist.forEach((h, i) => {
     const id = squadIds[i];
     for (const m of extractMatchList(h?.data)) {
       const st = unixTime(m.start_time);
       startOf.set(String(m.match_id), st);
+      if (notScored(m.player_match_outcome)) nsRows.add(`${id}:${m.match_id}`);
       if (st < S || st >= E) continue;
-      if (isStreetBrawlMatch(m)) brawls[id] = (brawls[id] || 0) + 1;
+      if (isStreetBrawlMatch(m)) { brawls[id] = (brawls[id] || 0) + 1; brawlIds.add(String(m.match_id)); }
       if (isRankedMatch(m)) { rankedN[id] = (rankedN[id] || 0) + 1; if (Number.isFinite(m.ranked_delta)) rp[id] = (rp[id] || 0) + m.ranked_delta; }
     }
   });
+  // A game Valve didn't score (someone on their team left, so the loss was forgiven) counts for nothing
+  // in the week: not in the record, the ratings, the awards or the hours. It's counted on its own.
+  let notScoredGames = 0;
   const games = Object.values(log.games).map(g => ({ ...g, s: g.s || startOf.get(String(g.id)) || 0 }))
     .filter(g => g.s >= S && g.s < E).sort((a, b) => a.id - b.id)
-    .map(g => ({ ...g, rows: g.r.map(([id, row]) => ({ id: String(id), ...labRowObject(row) })) }));
+    .map(g => ({ ...g, rows: g.r.map(([id, row]) => ({ id: String(id), ...labRowObject(row) })).filter(r => !r.ns && !nsRows.has(`${r.id}:${g.id}`)) }))
+    .filter(g => g.rows.length || (notScoredGames++, false));
   const weekIds = new Set(games.map(g => g.id));
 
   // ---- per player ----
@@ -8260,7 +8301,7 @@ async function computeWeeklyReport(env, ctx, which = "last") {
   // ---- totals + text ----
   const tot = { games: games.length, wins: sqW, losses: sqL, civil, secs: sqSecs,
     kills: active.reduce((t, p) => t + p.k, 0), souls: active.reduce((t, p) => t + p.souls, 0),
-    badges: active.reduce((t, p) => t + p.badges.length, 0), brawls: Object.values(brawls).reduce((t, v) => t + v, 0) };
+    badges: active.reduce((t, p) => t + p.badges.length, 0), brawls: brawlIds.size, not_scored: notScoredGames };
   const prev = which === "last" ? (postState?.posted_for === lastFri ? postState.prev_summary : postState?.posted_for === lastFri - WEEK_S ? postState.summary : null) : null;
   const delta = (k) => prev && prev[k] != null && tot[k] !== prev[k] ? ` (${tot[k] > prev[k] ? "▲" : "▼"}${Math.abs(tot[k] - prev[k])})` : "";
   const wr = tot.wins + tot.losses ? Math.round(100 * tot.wins / (tot.wins + tot.losses)) : 0;
@@ -8501,13 +8542,13 @@ async function buildHistoryPage(accountId, page, env, ctx, origin = PUBLIC_ORIGI
   const p = Math.min(Math.max(1, page), pages);
   const mine = rmap.m?.[accountId] || {};
   const games = all.slice((p - 1) * HISTORY_PAGE_SIZE, p * HISTORY_PAGE_SIZE).map((m, i) => {
-    const brawl = isStreetBrawlMatch(m), won = matchWon(m);
+    const brawl = isStreetBrawlMatch(m), won = matchWon(m), ns = notScored(m.player_match_outcome);
     const rt = brawl ? null : decodeRating(mine[num(m.match_id)]) || (ratingFromIndex(idx, accountId, m.match_id) != null ? { rating: ratingFromIndex(idx, accountId, m.match_id) } : null);
     const mode = brawl ? "Street Brawl" : m.from_badge_scan ? "Normal" : isRankedMatch(m) ? "Ranked" : (MATCH_MODE_NAMES[m.match_mode] || "Normal");
     const img = gameImageUrls(m.match_id, accountId, origin);
     return {
       n: (p - 1) * HISTORY_PAGE_SIZE + i + 1, match_id: String(m.match_id), hero_id: m.hero_id, hero: heroName(m.hero_id), hero_emoji: heroEmojiTag(m.hero_id), hero_image: heroArt(m.hero_id, "card"),
-      won, result: won ? "Win" : "Loss", kills: num(m.player_kills), deaths: num(m.player_deaths), assists: num(m.player_assists),
+      won, not_scored: ns, result: ns ? "Not scored" : won ? "Win" : "Loss", kills: num(m.player_kills), deaths: num(m.player_deaths), assists: num(m.player_assists),
       kda_line: `${num(m.player_kills)}/${num(m.player_deaths)}/${num(m.player_assists)}`,
       rating: rt ? rt.rating : null, grade: rt ? gradeFor(rt.rating).grade : null, grade_color: rt ? gradeFor(rt.rating).grade_color : null, mvp: !!rt?.mvp, key_player: !!rt?.key,
       mode, street_brawl: brawl, rank_change: Number.isFinite(m.ranked_delta) ? m.ranked_delta : null,
@@ -8522,7 +8563,8 @@ async function buildHistoryPage(accountId, page, env, ctx, origin = PUBLIC_ORIGI
 // ---- Player page data for the website ----
 // Every game a player has on record, compact, so the page can sort and filter all of them.
 // games: [match_id, start, hero_id, won, k, d, a, souls, duration_s, mode (1 ranked, 0 normal, 2 other, 3 street brawl), rating|null, rank_change|null, mvp (1 MVP, 2 key player),
-//         rank badge shown in that ranked game (rank*10+subrank, e.g. 71 = Emissary 1)|null]
+//         rank badge shown in that ranked game (rank*10+subrank, e.g. 71 = Emissary 1)|null,
+//         not scored (1 = Valve didn't count it: neither a win nor a loss; "won" still says whether their team won)]
 async function buildHistoryAll(accountId, env, ctx) {
   const [idx, histRes] = await Promise.all([updateBadgeIndex(env, ctx, -1), freshHistory(accountId, env, ctx).catch(() => ({}))]);
   const rmap = await getRatingMap(env, idx);
@@ -8535,7 +8577,7 @@ async function buildHistoryAll(accountId, env, ctx) {
     return [String(m.match_id), m.start_time ? unixTime(m.start_time) : 0, hid, matchWon(m) ? 1 : 0, num(m.player_kills), num(m.player_deaths), num(m.player_assists),
       m.net_worth != null ? num(m.net_worth) : null, num(m.match_duration_s), mode, rt ? Math.round(rt.rating * 10) / 10 : null,
       Number.isFinite(m.ranked_delta) ? m.ranked_delta : null, rt?.mvp ? 1 : rt?.key ? 2 : 0,
-      mode === 1 && num(m.ranked_display_badge) > 0 ? num(m.ranked_display_badge) : null];
+      mode === 1 && num(m.ranked_display_badge) > 0 ? num(m.ranked_display_badge) : null, notScored(m.player_match_outcome) ? 1 : 0];
   });
   return { player: SQUAD_MAP[accountId], account_id: accountId, heroes, games };
 }
@@ -8652,9 +8694,9 @@ async function buildHistorySvg(accountId, page, env, ctx) {
     + T(lx + 30, ly + photoH + 86, cut(h.player, 11), { font: SERIF, size: 58, fill: K.white })
     + T(lx + 32, ly + photoH + 126, rk.rank_name ? `${rk.rank_name}${rk.rank_points != null ? ` · ${fmtNum(rk.rank_points)} pts` : ""}` : "Unranked", { font: SERIF, italic: true, weight: "normal", size: 26, fill: K.brassLt });
   if (imgs.r) s += `<image href="${imgs.r}" x="${lx + lw - 118}" y="${ly + photoH + 38}" width="92" height="92" preserveAspectRatio="xMidYMid meet"/>`;
-  const gs = h.games, w = gs.filter(g => g.won).length, rated = gs.filter(g => g.rating != null);
+  const gs = h.games, sc = gs.filter(g => !g.not_scored), w = sc.filter(g => g.won).length, rated = gs.filter(g => g.rating != null);
   const k = gs.reduce((t, g) => t + g.kills, 0), d = gs.reduce((t, g) => t + g.deaths, 0), a = gs.reduce((t, g) => t + g.assists, 0);
-  const stats = [["Record", gs.length ? `${w}–${gs.length - w}` : "—"], ["Avg rating", rated.length ? `${(rated.reduce((t, g) => t + g.rating, 0) / rated.length).toFixed(1)}%` : "—"],
+  const stats = [["Record", sc.length ? `${w}–${sc.length - w}` : "—"], ["Avg rating", rated.length ? `${(rated.reduce((t, g) => t + g.rating, 0) / rated.length).toFixed(1)}%` : "—"],
     ["KDA", d ? ((k + a) / d).toFixed(2) : gs.length ? `${k + a}` : "—"], ["MVPs", `${gs.filter(g => g.mvp).length}`]];
   stats.forEach(([lab, val], i) => {
     const cx = lx + 30 + (i % 2) * 210, cy = ly + photoH + 160 + Math.floor(i / 2) * 112;
@@ -8663,7 +8705,7 @@ async function buildHistorySvg(accountId, page, env, ctx) {
   });
   // form strip: this page's ten results at a glance, newest on the left
   { const sq = 26, gp = 8, fw = gs.length * sq + (gs.length - 1) * gp, fx = lx + (lw - fw) / 2, fy = ly + lh - 48;
-    gs.forEach((g, i) => { s += `<rect x="${fx + i * (sq + gp)}" y="${fy}" width="${sq}" height="${sq}" rx="5" fill="${g.won ? K.win : K.loss}" stroke="${K.brass}" stroke-opacity="0.5"/>`; }); }
+    gs.forEach((g, i) => { s += `<rect x="${fx + i * (sq + gp)}" y="${fy}" width="${sq}" height="${sq}" rx="5" fill="${g.not_scored ? K.faint : g.won ? K.win : K.loss}" stroke="${K.brass}" stroke-opacity="0.5"/>`; }); }
   s += `<rect x="${lx}" y="${ly}" width="${lw}" height="${lh}" rx="12" fill="none" stroke="${K.brass}" stroke-width="5"/>`;
 
   // ---- right: the ten games ----
@@ -8679,7 +8721,7 @@ async function buildHistorySvg(accountId, page, env, ctx) {
       + `<rect x="${rx}" y="${ly + headH - 4}" width="${rw}" height="1.5" fill="${K.rule}"/>`; }
   if (!gs.length) s += T(rx + rw / 2, top + 200, "No games on this page.", { anchor: "middle", font: SERIF, italic: true, weight: "normal", size: 34, fill: K.muted });
   gs.forEach((g, i) => {
-    const y = top + i * rowH, mid = y + rowH / 2, c = g.won ? K.win : K.loss;
+    const y = top + i * rowH, mid = y + rowH / 2, c = g.not_scored ? K.faint : g.won ? K.win : K.loss;
     s += `<rect x="${rx}" y="${y + 3}" width="${rw}" height="${rowH - 6}" rx="8" fill="${i % 2 ? K.card : K.paper3}" stroke="${K.rule}" stroke-width="1" stroke-opacity="0.6"/>`
       + T(col.n, mid + 10, `#${g.n}`, { font: MONO_FONT, size: 24, fill: K.faint })
       + `<rect x="${col.strip}" y="${y + 10}" width="7" height="${rowH - 20}" rx="3" fill="${c}"/>`
@@ -8696,7 +8738,7 @@ async function buildHistorySvg(accountId, page, env, ctx) {
         + T(col.rating + 70, mid + 10, `${g.rating.toFixed(1)}%`, { anchor: "end", font: MONO_FONT, size: 28 });
       if (g.mvp || g.key_player) s += T(col.rating + 70, mid + 32, g.mvp ? "★ MVP" : "KEY", { anchor: "end", size: 15, ls: 1.5, fill: K.brass });
     } else s += T(col.rating + 70, mid + 8, g.street_brawl ? "not rated" : "—", { anchor: "end", font: SERIF, italic: true, weight: "normal", size: 20, fill: K.faint });
-    s += `<rect x="${col.res}" y="${mid - 20}" width="104" height="40" rx="6" fill="${c}"/>` + T(col.res + 52, mid + 8, g.won ? "WIN" : "LOSS", { anchor: "middle", font: MONO_FONT, size: 23, fill: K.white });
+    s += `<rect x="${col.res}" y="${mid - 20}" width="104" height="40" rx="6" fill="${c}"/>` + T(col.res + 52, mid + 8, g.not_scored ? "VOID" : g.won ? "WIN" : "LOSS", { anchor: "middle", font: MONO_FONT, size: 23, fill: K.white });
     if (g.rank_change) s += T(col.res - 14, mid + 8, `${g.rank_change > 0 ? "+" : ""}${g.rank_change}`, { anchor: "end", font: MONO_FONT, size: 20, fill: g.rank_change > 0 ? K.win : K.loss });
   });
   return kit.finish(s);
@@ -9265,7 +9307,7 @@ async function buildWeeklyMovementLeaderboard(env, ctx) {
     Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, historyUrl(id), CONFIG.TTL.HISTORY, env, ctx, false).catch(() => ({})))),
     Promise.all(squadIds.map(async id => {
       if (!kvBinding) return [];
-      try { const raw = await kvBinding.get(`rank_history:${id}`); const h = raw ? JSON.parse(raw) : []; return Array.isArray(h) ? h : []; } catch (e) { return []; }
+      try { const raw = await kvBinding.get(`rank_history:${id}`); const h = raw ? JSON.parse(raw) : []; return Array.isArray(h) ? h.filter(realRankSnap) : []; } catch (e) { return []; }
     })),
     getCachedLeaderboard("rank", env, ctx).catch(() => [])
   ]);
@@ -9289,7 +9331,8 @@ async function buildWeeklyMovementLeaderboard(env, ctx) {
     return {
       ...base, has_data: true, current_rank_name: currentName || badgeName(ranked[ranked.length - 1].ranked_display_badge), baseline_rank_name: baselineName,
       placed_this_week: placed, points_delta: delta, direction: delta > 0 ? "up" : delta < 0 ? "down" : "same",
-      ranked_games: ranked.length, ranked_wins: ranked.filter(m => matchWon(m)).length,
+      // games Valve didn't score move no points and are neither a win nor a loss
+      ranked_games: ranked.filter(m => !notScored(m.player_match_outcome)).length, ranked_wins: ranked.filter(m => matchWon(m) && !notScored(m.player_match_outcome)).length,
       window_is_full_week: true, baseline_ts: startS * 1000, current_ts: Date.now()
     };
   });
@@ -9317,14 +9360,21 @@ async function buildWeeklyStatsLeaderboard(env, ctx) {
 // single-match records. `metrics` keeps its old shape so BotGhost templates
 // keep working; healing/commends are null (no longer exposed upstream).
 async function buildAccountStatsLeaderboard(env, ctx, sortFn) {
-  const [{ totals, error }, histories] = await Promise.all([
+  const [{ totals, error }, histories, careers] = await Promise.all([
     getSquadLifetimeTotals(env, ctx),
-    Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, historyUrl(id), CONFIG.TTL.HISTORY, env, ctx, false)))
+    Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, historyUrl(id), CONFIG.TTL.HISTORY, env, ctx, false))),
+    careersOf(env, ctx).catch(() => ({}))
   ]);
 
   const board = squadIds.map((id, idx) => {
     const t = totals?.[id] ?? emptyAccountTotals();
     const { heroes, ...metrics } = t;
+    // Valve's hero-stats only covers games it has full data for (teacup: 733 of 906), so games, wins,
+    // win rate and K/D/A come from the match history instead - the same numbers as the profile and in game.
+    // Same fields and types as before, so BotGhost templates keep working.
+    const c = careers[id];
+    if (c) Object.assign(metrics, { matches_played: c.games, games_won: c.wins, win_rate: c.wr == null ? "0.00" : (c.wr * 100).toFixed(2),
+      kills: c.k, deaths: c.d, assists: c.a, kda: Number(c.kda.toFixed(2)), time_played_s: c.secs });
     return {
       account_id: id,
       nickname: SQUAD_MAP[id],
@@ -9629,19 +9679,33 @@ async function siteMatchModes(env, entries) {
   }
   return map;
 }
-function siteGameEntry(e, modes = {}) {
+// "account:match" for every game Valve didn't score, read from the five match histories (rows saved
+// before the scan kept this flag don't carry it, so the histories are the source for older games)
+async function notScoredSet(env, ctx, hists = null) {
+  const hit = memoryCache.get("ns:set");
+  if (!hists && hit && Date.now() - hit.t < 120000) return hit.v;
+  const list = hists || await Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, historyUrl(id), CONFIG.TTL.HISTORY, env, ctx, false, null, { staleOk: true }).catch(() => ({}))));
+  const out = new Set();
+  list.forEach((h, i) => { for (const m of extractMatchList(h?.data)) if (notScored(m.player_match_outcome)) out.add(`${squadIds[i]}:${m.match_id}`); });
+  memoryCache.set("ns:set", { t: Date.now(), v: out });
+  return out;
+}
+function siteGameEntry(e, modes = {}, ns = new Set()) {
+  const isNs = r => !!r.ns || ns.has(`${r.id}:${e.match_id}`);
   const rows = [...e.rows].sort((a, b) => b.rating - a.rating);
-  const allWon = rows.every(r => r.won === 1), allLost = rows.every(r => r.won !== 1);
+  // the result is the squad's: a not-scored row is neither, and a game nobody was scored in is "not_scored"
+  const scored = rows.filter(r => !isNs(r));
+  const allWon = scored.length > 0 && scored.every(r => r.won === 1), allLost = scored.length > 0 && scored.every(r => r.won !== 1);
   const best = rows[0];
   const img = gameImageUrls(e.match_id, best?.id);
   return {
     match_id: String(e.match_id), start: e.start || null, duration: fmtTime(num(e.dur_s)),
-    result: allWon ? "win" : allLost ? "loss" : "split", together: squadTogether(e).short,
+    result: !scored.length ? "not_scored" : allWon ? "win" : allLost ? "loss" : "split", together: squadTogether(e).short,
     mode: modeKind(e.mm ?? modes[e.match_id] ?? null),
     image: img.image, page: img.page,
     rows: rows.map(r => ({
-      id: String(r.id), name: SQUAD_MAP[r.id] || String(r.id), hero_id: r.hero_id, hero: heroName(r.hero_id), hero_image: heroArt(r.hero_id, r.won === 1 ? "won" : "lost") || heroArt(r.hero_id, "card"), hero_card: heroArt(r.hero_id, "card"),
-      k: num(r.k), d: num(r.d), a: num(r.a), rating: Math.round(num(r.rating) * 10) / 10, grade: gradeFor(num(r.rating)).grade, grade_color: gradeFor(num(r.rating)).grade_color, won: r.won === 1,
+      id: String(r.id), name: SQUAD_MAP[r.id] || String(r.id), hero_id: r.hero_id, hero: heroName(r.hero_id), hero_image: heroArt(r.hero_id, isNs(r) ? "card" : r.won === 1 ? "won" : "lost") || heroArt(r.hero_id, "card"), hero_card: heroArt(r.hero_id, "card"),
+      k: num(r.k), d: num(r.d), a: num(r.a), rating: Math.round(num(r.rating) * 10) / 10, grade: gradeFor(num(r.rating)).grade, grade_color: gradeFor(num(r.rating)).grade_color, won: r.won === 1, ...(isNs(r) ? { ns: true } : {}),
       souls: r.nw != null ? num(r.nw) : null,
       new_badges: (r.new || []).map(id => BADGES_V2.find(b => b.id === id)).filter(Boolean).map(b => ({ id: b.id, name: b.name, tier: b.tier, cat: b.l }))
     }))
@@ -9656,8 +9720,8 @@ async function buildSiteData(env, ctx) {
     siteTimeout(buildWeeklyReport(env, ctx, "current"), 4000, null) // the home page never waits long on the week
   ]);
   const recent = [...(idx?.recent || [])].sort((a, b) => b.match_id - a.match_id);
-  const modes = await siteMatchModes(env, recent).catch(() => ({}));
-  const games = recent.map(e => siteGameEntry(e, modes));
+  const [modes, ns] = await Promise.all([siteMatchModes(env, recent).catch(() => ({})), notScoredSet(env, ctx).catch(() => new Set())]);
+  const games = recent.map(e => siteGameEntry(e, modes, ns));
   const rankOf = id => (Array.isArray(rankLb) ? rankLb : []).find(r => String(r.account_id) === id) || null;
   const players = squadIds.map(id => {
     const rk = rankOf(id), mine = idx?.firsts?.[id] || {};
@@ -9670,7 +9734,7 @@ async function buildSiteData(env, ctx) {
       rank: rk ? { name: rk.rank_name || null, subrank: rk.ranked_subrank ?? null, points: rk.rank_points ?? null, score: num(rk.rank_score), image: rk.rank_image_wiki || null, image_live: rk.rank_image || null,
         position: rk.position ?? null, win_streak: rk.win_streak ?? null, peak: rk.season_peak?.rank_name || null } : null,
       medals: { count: owned.length, total: BADGES_V2.length, ...Object.fromEntries(TIER_ORDER.map(t => [t, owned.filter(b => b.tier === t).length])) },
-      last_game: lr ? { match_id: last.match_id, start: last.start, hero: lr.hero, hero_image: lr.hero_image, won: lr.won, k: lr.k, d: lr.d, a: lr.a, rating: lr.rating, grade: lr.grade, image: gameImageUrls(last.match_id, id).image } : null,
+      last_game: lr ? { match_id: last.match_id, start: last.start, hero: lr.hero, hero_image: lr.hero_image, won: lr.won, ...(lr.ns ? { ns: true } : {}), k: lr.k, d: lr.d, a: lr.a, rating: lr.rating, grade: lr.grade, image: gameImageUrls(last.match_id, id).image } : null,
       week: wp ? { games: wp.games, wins: wp.wins, avg_rating: wp.games ? Math.round(wp.avg * 10) / 10 : null, k: wp.k, d: wp.d, a: wp.a, hours: Math.round(wp.secs / 360) / 10, rank_points: wp.rp || 0 } : null
     };
   }).sort((a, b) => num(b.rank?.score) - num(a.rank?.score));
@@ -9703,7 +9767,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "66";
+const SITE_BUILD = "67";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -11059,7 +11123,7 @@ export default {
         }
         // Plain KV reads (cron-maintained, never live-fetched here).
         const kvBinding = env.DEADLOCK_KV || env.KV;
-        if (fetchRankHistory && kvBinding) tasks.push(kvBinding.get(`rank_history:${accountId}`).then(raw => { rankHistoryRaw = raw ? JSON.parse(raw) : []; }).catch(() => { rankHistoryRaw = []; }));
+        if (fetchRankHistory && kvBinding) tasks.push(kvBinding.get(`rank_history:${accountId}`).then(raw => { const h = raw ? JSON.parse(raw) : []; rankHistoryRaw = Array.isArray(h) ? h.filter(realRankSnap) : h; }).catch(() => { rankHistoryRaw = []; }));
         if (fetchSeasonPeak && kvBinding) tasks.push(kvBinding.get(`season_peak:${accountId}`).then(raw => { seasonPeakRaw = raw ? JSON.parse(raw) : null; }).catch(() => { seasonPeakRaw = null; }));
         if (fetchPersonalRecords && kvBinding) tasks.push(kvBinding.get(`personal_records_history:v2:${accountId}`).then(raw => { personalRecordsRaw = raw ? JSON.parse(raw) : []; }).catch(() => { personalRecordsRaw = []; }));
 
@@ -11460,22 +11524,25 @@ async function hxRowsFor(id, env, ctx) {
   const key = `hxrows:${id}`, hit = memoryCache.get(key);
   if (hit && Date.now() - hit.t < 60000) return hit.v;
   const h = await buildHistoryAll(id, env, ctx);
-  const v = { heroes: h.heroes || {}, rows: (h.games || []).map(g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null })) };
+  const v = { heroes: h.heroes || {}, rows: (h.games || []).map(g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1 })) };
   memoryCache.set(key, { t: Date.now(), v });
   return v;
 }
 function dcSummary(rows) {
-  const g = rows.filter(r => r.mode !== 3), w = g.filter(r => r.won).length, rated = g.filter(r => r.rating != null), sum = key => g.reduce((s, r) => s + (r[key] || 0), 0);
-  let run = 0, best = 0; [...g].sort((a, b) => a.start - b.start).forEach(r => { run = r.won ? run + 1 : 0; best = Math.max(best, run); });
+  // a not-scored game is neither a win nor a loss: out of the win rate and the streaks, still a game played
+  // regular matchmade games only: no Street Brawl (its per-game numbers aren't comparable), no custom lobbies
+  const g = rows.filter(r => r.mode === 0 || r.mode === 1), sc = g.filter(r => !r.ns), w = sc.filter(r => r.won).length, rated = g.filter(r => r.rating != null), sum = key => g.reduce((s, r) => s + (r[key] || 0), 0);
+  let run = 0, best = 0; [...sc].sort((a, b) => a.start - b.start).forEach(r => { run = r.won ? run + 1 : 0; best = Math.max(best, run); });
   const n0 = Math.max(1, g.length), sl = g.filter(r => r.souls != null);
-  return { games: g.length, wins: w, wr: g.length ? w / g.length : 0, rating: rated.length ? rated.reduce((s, r) => s + r.rating, 0) / rated.length : 0,
+  return { games: g.length, wins: w, wr: sc.length ? w / sc.length : 0, rating: rated.length ? rated.reduce((s, r) => s + r.rating, 0) / rated.length : 0,
     best: rated.length ? Math.max(...rated.map(r => r.rating)) : 0, kda: (sum("k") + sum("a")) / Math.max(1, sum("d")), k: sum("k") / n0, d: sum("d") / n0, a: sum("a") / n0,
-    souls: sl.reduce((s, r) => s + r.souls, 0) / Math.max(1, sl.length), hours: rows.reduce((s, r) => s + r.dur, 0) / 3600, mvp: g.filter(r => r.mvp === 1).length, streak: best,
+    souls: sl.reduce((s, r) => s + r.souls, 0) / Math.max(1, sl.length), hours: rows.filter(onRecord).reduce((s, r) => s + r.dur, 0) / 3600, mvp: g.filter(r => r.mvp === 1).length, streak: best,
     maxk: g.reduce((m, r) => Math.max(m, r.k), 0) };
 }
 function dcJoin(ra, rb) {
-  const byId = new Map(rb.filter(r => r.mode !== 3).map(r => [r.id, r]));
-  const pairs = ra.filter(r => r.mode !== 3 && byId.has(r.id)).map(r => ({ a: r, b: byId.get(r.id) })).sort((x, y) => y.a.start - x.a.start);
+  const real = r => (r.mode === 0 || r.mode === 1) && !r.ns;   // games Valve didn't score don't count either way
+  const byId = new Map(rb.filter(real).map(r => [r.id, r]));
+  const pairs = ra.filter(r => real(r) && byId.has(r.id)).map(r => ({ a: r, b: byId.get(r.id) })).sort((x, y) => y.a.start - x.a.start);
   const same = pairs.filter(x => x.a.won === x.b.won), opp = pairs.filter(x => x.a.won !== x.b.won), duel = same.filter(x => x.a.rating != null && x.b.rating != null);
   return { same, opp, wins: same.filter(x => x.a.won).length, duelA: duel.filter(x => x.a.rating > x.b.rating).length, duelB: duel.filter(x => x.b.rating > x.a.rating).length, duelN: duel.length, oppA: opp.filter(x => x.a.won).length };
 }
@@ -11543,7 +11610,19 @@ const DC_MILESTONES = [["games", "games", 100], ["wins", "wins", 50], ["k", "kil
 // Milestone totals count what the in-game profile counts: every matchmade game, Street Brawl included;
 // custom lobbies don't count (checked against deadlock-api's hero-stats totals for all five).
 const onRecord = r => r.mode !== 2;
-const dcMsVal = (key, r) => !onRecord(r) ? 0 : key === "games" ? 1 : key === "wins" ? (r.won ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mvp === 1 ? 1 : 0) : key === "souls" ? r.souls || 0 : r[key] || 0;
+// One rule for career numbers everywhere (profile, boards, posters, bot), the same as the in-game profile:
+// every matchmade game, Street Brawl included, custom lobbies left out. A game Valve didn't score counts as
+// played (and its kills count) but is neither a win nor a loss.
+function careerOf(rows) {
+  const g = (rows || []).filter(onRecord), sc = g.filter(r => !r.ns), wins = sc.filter(r => r.won).length, sum = k => g.reduce((s, r) => s + (r[k] || 0), 0);
+  return { games: g.length, scored: sc.length, wins, losses: sc.length - wins, not_scored: g.length - sc.length, wr: sc.length ? wins / sc.length : null,
+    k: sum("k"), d: sum("d"), a: sum("a"), secs: sum("dur"), mvp: g.filter(r => r.mvp === 1).length, kda: (sum("k") + sum("a")) / Math.max(1, sum("d")) };
+}
+async function careersOf(env, ctx) {
+  const hs = await Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx).catch(() => null)));
+  return Object.fromEntries(squadIds.map((id, i) => [id, hs[i]?.rows?.length ? careerOf(hs[i].rows) : null]));
+}
+const dcMsVal = (key, r) => !onRecord(r) ? 0 : key === "games" ? 1 : key === "wins" ? (r.won && !r.ns ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mvp === 1 ? 1 : 0) : key === "souls" ? r.souls || 0 : r[key] || 0;
 const dcMsFmt = (key, v) => key === "souls" ? (v >= 1e6 ? `${(v / 1e6).toFixed(v % 1e6 ? 1 : 0)}M` : fmtNum(v)) : Math.round(v).toLocaleString("en-US");
 async function dcPulseData(env, ctx) {
   const hs = await Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx).catch(() => null)));
@@ -11551,7 +11630,7 @@ async function dcPulseData(env, ctx) {
   const weekAgo = Date.now() / 1000 - 7 * 86400;
   const P = squadIds.map((id, i) => {
     const h = hs[i]; if (!h) return null;
-    const asc = h.rows.slice().sort((a, b) => a.start - b.start), desc = asc.filter(r => r.mode === 0 || r.mode === 1).reverse(); // real games: no brawl, no custom lobby
+    const asc = h.rows.slice().sort((a, b) => a.start - b.start), desc = asc.filter(r => (r.mode === 0 || r.mode === 1) && !r.ns).reverse(); // real, scored games: no brawl, no custom lobby, nothing Valve forgave
     let streak = 0; for (const r of desc) { if (r.won !== desc[0].won) break; streak++; }
     const ahead = [], hits = [];
     for (const [key, unit, step] of DC_MILESTONES) {
@@ -11633,7 +11712,7 @@ async function buildPulseSvg(env, ctx) {
 async function dcWhosePick(env, ctx, who, matchId) {
   let id = who ? resolveSquadIdentifier(String(who)) : null;
   if (id && !SQUAD_MAP[id]) id = null;
-  const ok = r => r.mode !== 3 && r.start && r.k + r.a >= 4;
+  const ok = r => (r.mode === 0 || r.mode === 1) && !r.ns && r.start && r.k + r.a >= 4;
   if (id && matchId) { const h = await hxRowsFor(id, env, ctx); const r = h.rows.find(x => x.id === String(matchId)); if (r) return { id, r, heroes: h.heroes }; }
   const pool = squadIds.slice().sort(() => Math.random() - 0.5);
   for (const pid of id ? [id] : pool) {
@@ -11818,22 +11897,25 @@ function almanacPlayer(id, h, y0, y1, mc) {
   const all = h.rows.filter(r => r.start >= y0 && r.start < y1).sort((a, b) => a.start - b.start);
   const real = all.filter(onRecord); // every game the in-game profile counts (Street Brawl too); custom lobbies are left out
   const sum = k => real.reduce((s, r) => s + (r[k] || 0), 0);
-  const wins = real.filter(r => r.won).length, rated = real.filter(r => r.rating != null);
+  // records use scored games only: a game Valve didn't score is neither a win nor a loss (it still counts as played)
+  const scored = real.filter(r => !r.ns), won = r => r.won && !r.ns;
+  const wins = scored.filter(r => r.won).length, rated = real.filter(r => r.rating != null);
   const art = hid => { const x = h.heroes[hid] || []; return { hero: x[0] || heroName(hid), card: x[1] || null, gloat: x[2] || x[1] || null, crit: x[3] || x[1] || null }; };
-  const game = r => r ? { id: r.id, start: r.start, hero_id: r.hero, ...art(r.hero), k: r.k, d: r.d, a: r.a, rating: r.rating, won: !!r.won, mode: r.mode, souls: r.souls } : null;
+  const game = r => r ? { id: r.id, start: r.start, hero_id: r.hero, ...art(r.hero), k: r.k, d: r.d, a: r.a, rating: r.rating, won: !!r.won, ns: !!r.ns, mode: r.mode, souls: r.souls } : null;
   // heroes
   const byHero = new Map();
-  for (const r of real) { const x = byHero.get(r.hero) || { id: r.hero, games: 0, wins: 0, rs: 0, rn: 0, k: 0, d: 0, a: 0 }; x.games++; x.wins += r.won ? 1 : 0; if (r.rating != null) { x.rs += r.rating; x.rn++; } x.k += r.k; x.d += r.d; x.a += r.a; byHero.set(r.hero, x); }
+  for (const r of real) { const x = byHero.get(r.hero) || { id: r.hero, games: 0, wins: 0, sc: 0, rs: 0, rn: 0, k: 0, d: 0, a: 0 }; x.games++; x.wins += won(r) ? 1 : 0; x.sc += r.ns ? 0 : 1; if (r.rating != null) { x.rs += r.rating; x.rn++; } x.k += r.k; x.d += r.d; x.a += r.a; byHero.set(r.hero, x); }
   const heroes = [...byHero.values()].sort((a, b) => b.games - a.games || b.wins - a.wins)
-    .map(x => ({ id: x.id, ...art(x.id), games: x.games, wins: x.wins, wr: x.games ? x.wins / x.games : 0, rating: x.rn ? Math.round(x.rs / x.rn * 10) / 10 : null, kda: Math.round((x.k + x.a) / Math.max(1, x.d) * 100) / 100 }));
+    .map(x => ({ id: x.id, ...art(x.id), games: x.games, wins: x.wins, wr: x.sc ? x.wins / x.sc : 0, rating: x.rn ? Math.round(x.rs / x.rn * 10) / 10 : null, kda: Math.round((x.k + x.a) / Math.max(1, x.d) * 100) / 100 }));
   // streaks
-  const streak = want => { let run = [], best = []; for (const r of real) { if (!!r.won === want) { run.push(r); if (run.length > best.length) best = run.slice(); } else run = []; } return best.length ? { n: best.length, from: best[0].start, to: best.at(-1).start } : { n: 0 }; };
+  const streak = want => { let run = [], best = []; for (const r of scored) { if (!!r.won === want) { run.push(r); if (run.length > best.length) best = run.slice(); } else run = []; } return best.length ? { n: best.length, from: best[0].start, to: best.at(-1).start } : { n: 0 }; };
   // days, months, hours of the day
-  const days = new Map(), months = Array.from({ length: 12 }, () => [0, 0, 0]), clock = Array(24).fill(0), week = Array(7).fill(0);
-  for (const r of real) { const L = almanacLocal(r.start); const d = days.get(L.day) || { day: L.day, games: 0, wins: 0 }; d.games++; d.wins += r.won ? 1 : 0; days.set(L.day, d); months[L.m][0]++; months[L.m][1] += r.won ? 1 : 0; clock[L.h]++; week[L.dow]++; }
+  const days = new Map(), months = Array.from({ length: 12 }, () => [0, 0, 0, 0]), clock = Array(24).fill(0), week = Array(7).fill(0);
+  // months: [games, wins, hours, scored games]; days carry their losses so "(w–l)" never counts a forgiven game
+  for (const r of real) { const L = almanacLocal(r.start); const d = days.get(L.day) || { day: L.day, games: 0, wins: 0, losses: 0 }; d.games++; d.wins += won(r) ? 1 : 0; d.losses += !r.ns && !r.won ? 1 : 0; days.set(L.day, d); months[L.m][0]++; months[L.m][1] += won(r) ? 1 : 0; months[L.m][3] += r.ns ? 0 : 1; clock[L.h]++; week[L.dow]++; }
   for (const r of real) months[almanacLocal(r.start).m][2] += r.dur / 3600;
   const busiest = [...days.values()].sort((a, b) => b.games - a.games || b.wins - a.wins)[0] || null;
-  const bestMonth = months.map((m, i) => ({ m: i, g: m[0], w: m[1] })).filter(x => x.g >= 10).sort((a, b) => b.w / b.g - a.w / a.g)[0] || null;
+  const bestMonth = months.map((m, i) => ({ m: i, g: m[3], w: m[1] })).filter(x => x.g >= 10).sort((a, b) => b.w / b.g - a.w / a.g)[0] || null;
   const night = real.length ? real.filter(r => almanacLocal(r.start).h < 5).length / real.length : 0;
   const favHour = clock.indexOf(Math.max(...clock));
   const best = rated.slice().sort((a, b) => b.rating - a.rating)[0], worst = rated.filter(r => r.dur >= 900).sort((a, b) => a.rating - b.rating)[0];
@@ -11842,22 +11924,22 @@ function almanacPlayer(id, h, y0, y1, mc) {
   const medals = mc ? mc.badges.filter(b => { const x = b.players[name]; return x?.times && num(x.first_time) >= y0 && num(x.first_time) < y1; }).map(b => ({ id: b.id, name: b.name, tier: b.tier, at: b.players[name].first_time })) : [];
   return {
     id, name, photo: SQUAD_PHOTOS[id] || DEFAULT_PHOTO_URL, color: ALMANAC_COLORS[id] || "#9C8763",
-    games: real.length, wins, losses: real.length - wins, wr: real.length ? wins / real.length : 0, brawls: all.filter(r => r.mode === 3).length, customs: all.filter(r => r.mode === 2).length,
+    games: real.length, wins, losses: scored.length - wins, not_scored: real.length - scored.length, wr: scored.length ? wins / scored.length : 0, brawls: all.filter(r => r.mode === 3).length, customs: all.filter(r => r.mode === 2).length,
     hours: Math.round(real.reduce((s, r) => s + r.dur, 0) / 360) / 10, k: sum("k"), d: sum("d"), a: sum("a"), souls: sum("souls"),
     kda: Math.round((sum("k") + sum("a")) / Math.max(1, sum("d")) * 100) / 100, mvps: real.filter(r => r.mvp === 1).length, keys: real.filter(r => r.mvp === 2).length,
     rating: rated.length ? Math.round(rated.reduce((s, r) => s + r.rating, 0) / rated.length * 10) / 10 : null,
     heroes_played: heroes.length, heroes: heroes.slice(0, 12), one_trick: heroes[0] && real.length ? heroes[0].games / real.length : 0,
     best_game: game(best), worst_game: game(worst), most_kills: game(maxBy("k")), most_assists: game(maxBy("a")),
     win_streak: streak(true), loss_streak: streak(false), busiest_day: busiest, best_month: bestMonth,
-    months: months.map(([g, w, hrs]) => [g, w, Math.round(hrs * 10) / 10]), clock, week, night: Math.round(night * 1000) / 1000, fav_hour: real.length ? favHour : null,
-    ranked: { games: ranked.length, wins: ranked.filter(r => r.won).length, points: ranked.reduce((s, r) => s + (r.rp || 0), 0) },
+    months: months.map(([g, w, hrs, sc]) => [g, w, Math.round(hrs * 10) / 10, sc]), clock, week, night: Math.round(night * 1000) / 1000, fav_hour: real.length ? favHour : null,
+    ranked: { games: ranked.length, wins: ranked.filter(won).length, losses: ranked.filter(r => !r.ns && !r.won).length, points: ranked.reduce((s, r) => s + (r.rp || 0), 0) },
     medals, first: real[0]?.start || null, last: real.at(-1)?.start || null,
-    _ids: new Map(real.map(r => [r.id, r]))
+    _ids: new Map(real.map(r => [r.id, r])), _sc: new Map(scored.map(r => [r.id, r]))
   };
 }
 
 async function buildAlmanac(year, env, ctx) {
-  const key = `almanac:v2:${year}`, hit = memoryCache.get(key);
+  const key = `almanac:v3:${year}`, hit = memoryCache.get(key);
   if (hit && Date.now() - hit.t < ALMANAC_TTL) return hit.v;
   // a finished year never changes; this year's is kept for 10 minutes
   const edge = await edgeGet(key), maxAge = year < almanacYear() ? 86400 : ALMANAC_TTL / 1000;
@@ -11875,7 +11957,7 @@ async function buildAlmanac(year, env, ctx) {
   const pairs = [];
   for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
     let g = 0, w = 0, opp = 0, oppA = 0;
-    for (const [mid, r] of P[i]._ids) { const o = P[j]._ids.get(mid); if (!o) continue; if (!!r.won === !!o.won) { g++; w += r.won ? 1 : 0; } else { opp++; oppA += r.won ? 1 : 0; } }
+    for (const [mid, r] of P[i]._sc) { const o = P[j]._sc.get(mid); if (!o) continue; if (!!r.won === !!o.won) { g++; w += r.won ? 1 : 0; } else { opp++; oppA += r.won ? 1 : 0; } }
     pairs.push({ a: P[i].name, b: P[j].name, games: g, wins: w, wr: g ? w / g : 0, opp, opp_a: oppA });
   }
   for (const p of P) {
@@ -11885,14 +11967,15 @@ async function buildAlmanac(year, env, ctx) {
   }
   // the squad as one: every distinct game any of the five played
   const games = new Map();
-  for (const p of P) for (const [mid, r] of p._ids) { const g = games.get(mid) || { start: r.start, dur: r.dur, who: [], res: new Set() }; g.who.push(p.name); g.res.add(r.won ? 1 : 0); games.set(mid, g); }
+  // res holds the scored results only: a game where nobody was scored is "not scored", neither a win nor a loss
+  for (const p of P) for (const [mid, r] of p._ids) { const g = games.get(mid) || { start: r.start, dur: r.dur, who: [], res: new Set() }; g.who.push(p.name); if (!r.ns) g.res.add(r.won ? 1 : 0); games.set(mid, g); }
   const distinct = [...games.values()], together = distinct.filter(g => g.who.length >= 2 && g.res.size === 1);
   const stacks = [1, 2, 3, 4, 5].map(nn => { const x = distinct.filter(g => g.who.length === nn && g.res.size === 1); return { size: nn, games: x.length, wins: x.filter(g => g.res.has(1)).length }; });
   const lineups = new Map();
   for (const g of together) { if (g.who.length < 3) continue; const k = g.who.slice().sort((a, b) => a.localeCompare(b)).join("|"); const x = lineups.get(k) || { who: k.split("|"), games: 0, wins: 0 }; x.games++; x.wins += g.res.has(1) ? 1 : 0; lineups.set(k, x); }
   const months = Array.from({ length: 12 }, (_, m) => ({ m, total: distinct.filter(g => almanacLocal(g.start).m === m).length, by: Object.fromEntries(P.map(p => [p.name, p.months[m][0]])) }));
   const sq = {
-    games: distinct.length, wins: distinct.filter(g => g.res.size === 1 && g.res.has(1)).length, civil: distinct.filter(g => g.res.size > 1).length,
+    games: distinct.length, wins: distinct.filter(g => g.res.size === 1 && g.res.has(1)).length, civil: distinct.filter(g => g.res.size > 1).length, not_scored: distinct.filter(g => !g.res.size).length,
     hours: Math.round(P.reduce((s, p) => s + p.hours, 0)), k: P.reduce((s, p) => s + p.k, 0), a: P.reduce((s, p) => s + p.a, 0), souls: P.reduce((s, p) => s + p.souls, 0),
     mvps: P.reduce((s, p) => s + p.mvps, 0), medals: P.reduce((s, p) => s + p.medals.length, 0), together: together.length, together_wins: together.filter(g => g.res.has(1)).length,
     stacks, months, pairs: pairs.sort((a, b) => b.games - a.games),
@@ -11900,7 +11983,7 @@ async function buildAlmanac(year, env, ctx) {
     lineup_best: [...lineups.values()].filter(x => x.games >= 15).sort((a, b) => b.wins / b.games - a.wins / a.games)[0] || null,
     best_duo: pairs.filter(x => x.games >= 30).sort((a, b) => b.wr - a.wr)[0] || null
   };
-  sq.losses = sq.games - sq.wins - sq.civil;
+  sq.losses = sq.games - sq.wins - sq.civil - sq.not_scored;
   // the year's superlatives: ties name everyone level
   const top = (val, ok = () => true, low = false) => {
     const xs = P.filter(ok).map(p => ({ p, v: val(p) })).filter(x => x.v != null && Number.isFinite(x.v));
@@ -12047,11 +12130,11 @@ async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
     if (!mid) mid = String((who ? recent.find(x => (x.rows || []).some(r => String(r.id) === who.id)) : recent[0])?.match_id || "");
     if (!mid) return { error: "Pass match=<id> or player=<name>." };
     const e = (idx?.recent || []).find(x => String(x.match_id) === mid);
-    const g = e ? siteGameEntry(e) : null, focus = who || (g ? P(g.rows[0]?.name) : null), urls = gameImageUrls(mid, focus?.id, origin);
+    const g = e ? siteGameEntry(e, {}, await notScoredSet(env, ctx).catch(() => new Set())) : null, focus = who || (g ? P(g.rows[0]?.name) : null), urls = gameImageUrls(mid, focus?.id, origin);
     const lines = g ? g.rows.map(r => `**${r.name}** · ${r.hero} · ${r.k}/${r.d}/${r.a} · **${Number(r.rating).toFixed(1)}** ${r.grade}`) : [];
-    return out({ title: g ? `${g.result === "win" ? "🏆 Win" : g.result === "loss" ? "💀 Loss" : "⚔️ Squad vs squad"} · ${g.together} · ${g.duration}` : `Match ${mid}`,
+    return out({ title: g ? `${g.result === "win" ? "🏆 Win" : g.result === "loss" ? "💀 Loss" : g.result === "not_scored" ? "Not scored (loss forgiven)" : "⚔️ Squad vs squad"} · ${g.together} · ${g.duration}` : `Match ${mid}`,
       description: lines.join("\n"), image: urls.image, url: `${SITE_ORIGIN}/match/${mid}${focus ? `/${encodeURIComponent(focus.name.toLowerCase())}` : ""}`,
-      color: g?.result === "win" ? 0x2F6B3F : g?.result === "loss" ? 0x9A2B22 : 0xD4A62A, footer: `Match ${mid}` });
+      color: g?.result === "win" ? 0x2F6B3F : g?.result === "loss" ? 0x9A2B22 : g?.result === "not_scored" ? 0x6A5E4C : 0xD4A62A, footer: `Match ${mid}` });
   }
   if (["player", "week", "medals", "history"].includes(card)) {
     const p = P(q.get("player")); if (!p) return { error: `Pass player=<${Object.values(SQUAD_MAP).join("|")}>.` };
