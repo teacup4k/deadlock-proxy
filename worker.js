@@ -2943,7 +2943,7 @@ const HISTORY_FIELDS = ["match_id", "hero_id", "hero_level", "start_time", "game
   "player_kills", "player_deaths", "player_assists", "denies", "net_worth", "last_hits", "match_duration_s",
   "match_result", "brawl_score_team0", "brawl_score_team1", "brawl_avg_round_time_s", "player_match_outcome",
   "ranked_display_badge", "ranked_delta", "ranked_calibration_match", "ranked_used_demotion_protection",
-  "team_abandoned", "abandoned_time_s"];
+  "team_abandoned", "abandoned_time_s", "low_pri_pool"];   // low_pri_pool: low-priority games give no ranked hero points
 function slimHistoryEntry(m) {
   const out = {};
   for (const f of HISTORY_FIELDS) if (m[f] !== undefined) out[f] = m[f];
@@ -9750,7 +9750,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "71";
+const SITE_BUILD = "72";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
