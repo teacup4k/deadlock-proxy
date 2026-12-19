@@ -2767,21 +2767,51 @@ async function peekCacheStatus(key, baseTtlMs, env) {
 // RANKED HERO POINTS (the in-game profile's Heroes tab)
 // ============================================================
 // A hero needs 30 points to be picked in ranked: a win is 2 points, a loss 1. Checked game by game
-// against SamaBv's in-game Heroes tab (Dec 2026): every ranked and unranked game on the hero counts
-// (not Street Brawl, bot games or custom lobbies); a game they abandoned gives nothing, and so does a
-// game cancelled in the first couple of minutes; a forgiven loss (not scored, but played out) still
-// gives its 1 point. That matched 11 of the 13 heroes shown exactly; Shiv and Bebop came out 1-2
-// points high, which is down to games deadlock-api has that Valve doesn't count.
+// against teacup's and SamaBv's in-game Heroes tabs (Dec 2026, 26 heroes, all exact):
+//  - ranked and unranked games count; Street Brawl, bot games and custom lobbies don't
+//  - a game they abandoned gives nothing (Valve's "penalized", or an abandon time on older games)
+//  - a low-priority queue game gives nothing
+//  - a forgiven loss (a teammate left, "not scored" for them) still gives its 1 point, but a game
+//    called off for everyone (the whole match not scored, e.g. cancelled in the first 2 minutes) gives nothing
+//  - two launch-week games Valve never counted (it shows them in the match history all the same):
+//    teacup's first ranked game (31 Jul) and the 2 Aug game teacup, SamaBv and ali won together
 const HERO_POINTS_NEEDED = 30;
-function heroPointsFor(m) {
+const HERO_POINTS_SKIP = new Set(["96554817", "97116066"]);
+// voided: match ids whose whole match wasn't scored (from nsMatchLevel); unknown = scored
+function heroPointsFor(m, voided = null) {
   if (isStreetBrawlMatch(m) || !(isRankedMatch(m) || m?.match_mode === 1)) return 0;
   const o = m.player_match_outcome;
-  if (leftGame(o)) return 0;
-  if (notScored(o)) return num(m.match_duration_s) > 180 ? 1 : 0;
+  if (leftGame(o) || num(m.abandoned_time_s) > 0 || m.low_pri_pool === true || HERO_POINTS_SKIP.has(String(m.match_id))) return 0;
+  if (notScored(o)) return num(m.match_duration_s) <= 180 || voided?.[String(m.match_id)] === 1 ? 0 : 1;
   return matchWon(m) ? 2 : 1;
 }
+// For games Valve didn't score for this player: was the WHOLE match not scored (called off), or only
+// their side (a teammate left)? Only the match report says; asked once per game and kept for good.
+const NS_MATCH_KEY = "ns_match_level:v1";
+async function nsMatchLevel(env, ctx, matches) {
+  const kv = env.DEADLOCK_KV || env.KV;
+  let c = memoryCache.get(NS_MATCH_KEY);
+  if (!c) { let map = {}; try { map = JSON.parse((await kv?.get(NS_MATCH_KEY)) || "{}") || {}; } catch (e) {} c = { map, tried: 0 }; memoryCache.set(NS_MATCH_KEY, c); }
+  const need = [...new Set((matches || []).filter(m => notScored(m.player_match_outcome) && !isStreetBrawlMatch(m) && num(m.match_duration_s) > 180 && !(String(m.match_id) in c.map)).map(m => String(m.match_id)))].slice(0, 50);
+  if (need.length && Date.now() - c.tried > 600000) {
+    c.tried = Date.now();
+    try {
+      const r = await siteTimeout(fetch(`${API_BASE}/matches/metadata?match_ids=${need.join(",")}&include_info=true&limit=${need.length}`, { headers: API_HEADERS }), 6000, null);
+      const list = r?.ok ? await r.json() : null;
+      if (Array.isArray(list)) {
+        const before = Object.keys(c.map).length;
+        for (const x of list) if (x?.match_id != null) c.map[String(x.match_id)] = x.not_scored ? 1 : 0;
+        // no report at all two days on: it won't come, so count it as a normal forgiven loss and stop asking
+        const startOf = new Map((matches || []).map(m => [String(m.match_id), unixTime(m.start_time)]));
+        for (const id of need) if (!(id in c.map) && Date.now() / 1000 - (startOf.get(id) || 0) > 2 * 86400) c.map[id] = 0;
+        if (kv && Object.keys(c.map).length > before) await kv.put(NS_MATCH_KEY, JSON.stringify(c.map));
+      }
+    } catch (e) { log("NS MATCH ERR", e.message); }
+  }
+  return c.map;
+}
 // Same fields as before (BotGhost templates); the counts now follow the points rule above.
-function computeRankedEligibility(historyRaw) {
+function computeRankedEligibility(historyRaw, voided = null) {
   const matches = extractMatchList(historyRaw);
   let standardWins = 0, rankedWins = 0, rankedGames = 0, calibrationMatches = 0, streetBrawlMatches = 0, otherModeMatches = 0;
   const heroStandardWins = {}, heroWins = {}, heroPoints = {};
@@ -2795,7 +2825,7 @@ function computeRankedEligibility(historyRaw) {
     } else if (!isStandardMatch(m)) { otherModeMatches++; continue; } // bots, private lobbies, hero labs
     else if (won) { standardWins++; heroStandardWins[m.hero_id] = (heroStandardWins[m.hero_id] || 0) + 1; }
     const h = m.hero_id; if (h == null) continue;
-    heroPoints[h] = (heroPoints[h] || 0) + heroPointsFor(m);
+    heroPoints[h] = (heroPoints[h] || 0) + heroPointsFor(m, voided);
     if (won) heroWins[h] = (heroWins[h] || 0) + 1;
   }
   const heroEntry = ([heroId, points]) => ({ hero_id: Number(heroId), hero_name: HERO_DICTIONARY[Number(heroId)] || `Unknown (${heroId})`,
@@ -8511,7 +8541,8 @@ async function buildHistoryPage(accountId, page, env, ctx, origin = PUBLIC_ORIGI
 // games: [match_id, start, hero_id, won, k, d, a, souls, duration_s, mode (1 ranked, 0 normal, 2 other, 3 street brawl), rating|null, rank_change|null, mvp (1 MVP, 2 key player),
 //         rank badge shown in that ranked game (rank*10+subrank, e.g. 71 = Emissary 1)|null,
 //         not scored (1 = Valve didn't count it: neither a win nor a loss; "won" still says whether their team won),
-//         left (1 = they abandoned the game: Valve gives no ranked hero points for it)]
+//         left (1 = they abandoned the game: Valve gives no ranked hero points for it),
+//         ranked hero points the game gave on that hero (0, 1 or 2; see heroPointsFor)]
 // live = false: use the stored match list, never ask deadlock-api for a new one (the cron's boards use this;
 // a live list per player per run would blow through deadlock-api's hourly limit)
 async function buildHistoryAll(accountId, env, ctx, live = true) {
@@ -8519,6 +8550,7 @@ async function buildHistoryAll(accountId, env, ctx, live = true) {
     (live ? freshHistory(accountId, env, ctx) : getEndpointData(`history:${accountId}`, historyUrl(accountId), CONFIG.TTL.HISTORY, env, ctx, false, null, { staleOk: true })).catch(() => ({}))]);
   const rmap = await getRatingMap(env, idx);
   const all = withFreshSquadGames(extractMatchList(histRes?.data), accountId, idx), mine = rmap.m?.[accountId] || {}, heroes = {};
+  const voided = await nsMatchLevel(env, ctx, all).catch(() => null);
   const games = all.map(m => {
     const brawl = isStreetBrawlMatch(m);
     const rt = brawl ? null : decodeRating(mine[num(m.match_id)]) || (ratingFromIndex(idx, accountId, m.match_id) != null ? { rating: ratingFromIndex(idx, accountId, m.match_id) } : null);
@@ -8528,7 +8560,7 @@ async function buildHistoryAll(accountId, env, ctx, live = true) {
       m.net_worth != null ? num(m.net_worth) : null, num(m.match_duration_s), mode, rt ? Math.round(rt.rating * 10) / 10 : null,
       Number.isFinite(m.ranked_delta) ? m.ranked_delta : null, rt?.mvp ? 1 : rt?.key ? 2 : 0,
       mode === 1 && num(m.ranked_display_badge) > 0 ? num(m.ranked_display_badge) : null, notScored(m.player_match_outcome) ? 1 : 0,
-      leftGame(m.player_match_outcome) ? 1 : 0];
+      leftGame(m.player_match_outcome) || num(m.abandoned_time_s) > 0 ? 1 : 0, heroPointsFor(m, voided)];
   });
   return { player: SQUAD_MAP[accountId], account_id: accountId, heroes, games };
 }
@@ -9718,7 +9750,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "70";
+const SITE_BUILD = "71";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -11194,7 +11226,7 @@ export default {
 
               // NEW: best-effort Ranked-mode unlock progress, opt-in via include=eligibility
               if (fetchEligibility) {
-                payload.ranked_eligibility = computeRankedEligibility(historyRes.data);
+                payload.ranked_eligibility = computeRankedEligibility(historyRes.data, await nsMatchLevel(env, ctx, extractMatchList(historyRes.data)).catch(() => null));
 
                 payload.ranked_eligibility.likely_eligible_unconfirmed_heroes = [];   // kept for old templates
                 payload.ranked_eligibility.likely_eligible_note = null;

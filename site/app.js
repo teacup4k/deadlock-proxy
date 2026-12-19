@@ -791,13 +791,12 @@ async function fillTab(box, p, tab, arg) {
 const HS = { who: null, mode: "all", result: "all", hero: 0, sort: "date", dir: -1, per: 20 };
 const HX_ITEMS = new Map(); // "player:match" -> items in buy order
 const HX_COLS = [["date", "Game"], ["hero", "Hero"], ["k", "K"], ["d", "D"], ["a", "A"], ["kda", "KDA"], ["souls", "Souls"], ["dur", "Time"], ["rating", "Rating"], ["rp", "Rank"]];
-const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1 });
+const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1, pts: g[16] ?? null });
 // Ranked hero points, like the Heroes tab of the in-game profile: 30 points unlock a hero for ranked.
-// Every ranked and unranked game counts (not Street Brawl or custom lobbies): a win is 2 points, a loss 1.
-// A game they abandoned gives nothing, nor does one cancelled in the first minutes; a forgiven loss that
-// was played out still gives 1.
+// The server works out what each game gave (win 2, loss 1; Street Brawl, custom lobbies, abandoned and
+// low-priority games give nothing; checked hero by hero against the game), so the site just adds them up.
 const HERO_PTS = 30;
-const heroPts = r => (r.mode !== 0 && r.mode !== 1) || r.left ? 0 : r.ns ? (r.dur > 180 ? 1 : 0) : r.won ? 2 : 1;
+const heroPts = r => r.pts != null ? r.pts : (r.mode !== 0 && r.mode !== 1) || r.left ? 0 : r.ns ? (r.dur > 180 ? 1 : 0) : r.won ? 2 : 1;
 const hxModeOf = { 1: "ranked", 0: "unranked", 2: "other", 3: "brawl" };
 const HX_SORTS = [["date", "Date"], ["rating", "Rating"], ["k", "Kills"], ["d", "Deaths"], ["a", "Assists"], ["kda", "KDA"], ["souls", "Souls"], ["dur", "Game length"], ["rp", "Rank points"], ["hero", "Hero"]];
 const hxItems = it => it?.length ? itemSlots({ items: it }) : `<span class="gc-noitems">${esc(t("No build recorded"))}</span>`;
