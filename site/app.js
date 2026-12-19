@@ -904,10 +904,11 @@ async function tabHeroes(box, p) {
     if (!list.length) return "";
     return `<section class="rkh-box"><div class="rkh-head"><b>${esc(t("Ranked heroes"))}</b><span>${esc(t("{ok} of {n} unlocked", { ok, n: list.length }))}</span>
       <small>${esc(t("{p} points unlock a hero for ranked. A win is 2 points, a loss 1.", { p: HERO_PTS }))}</small></div>
-      <div class="rkh-grid">${list.map(([id, v], i) => { const hero = h.heroes[id] || [], on = v >= HERO_PTS;
-        return `<button type="button" class="rkh ${on ? "on" : ""}" data-hero="${id}" style="--i:${i}" ${tip(`<b>${esc(hero[0] || "?")}</b> · ${v} ${esc(t("points"))}${on ? ` · ${esc(t("unlocked for ranked"))}` : `<br>${esc(t("{n} more points to unlock", { n: HERO_PTS - v }))}`}`)}>
+      <div class="rkh-grid ${HZ.allPts ? "all" : ""}">${list.map(([id, v], i) => { const hero = h.heroes[id] || [], on = v >= HERO_PTS;
+        return `<button type="button" class="rkh ${on ? "on" : ""} ${!on && i >= ok + 6 ? "more" : ""}" data-hero="${id}" style="--i:${i}" ${tip(`<b>${esc(hero[0] || "?")}</b> · ${v} ${esc(t("points"))}${on ? ` · ${esc(t("unlocked for ranked"))}` : `<br>${esc(t("{n} more points to unlock", { n: HERO_PTS - v }))}`}`)}>
           <span class="rkh-img">${img(thumb(hero[1], 88, 88), hero[0] || "")}</span><span class="rkh-nm">${esc(hero[0] || "?")}</span>
-          <span class="rkh-pt"><b>${v}</b> ${esc(t("pts"))}</span>${on ? "" : `<i class="rkh-bar"><i style="width:${Math.round(100 * v / HERO_PTS)}%"></i></i>`}</button>`; }).join("")}</div></section>`;
+          <span class="rkh-pt"><b>${v}</b> ${esc(t("pts"))}</span>${on ? "" : `<i class="rkh-bar"><i style="width:${Math.round(100 * v / HERO_PTS)}%"></i></i>`}</button>`; }).join("")}</div>
+      ${list.length > ok + 6 && !HZ.allPts ? `<button type="button" class="rkh-all" data-pts-all="1">${esc(t("Show all {n} heroes", { n: list.length }))}</button>` : ""}</section>`;
   };
   const draw = () => {
     const list = Object.values(per).sort((a, b) => HZ.sort === "hero" ? (h.heroes[a.id]?.[0] || "").localeCompare(h.heroes[b.id]?.[0] || "") * -HZ.dir : (val(a, HZ.sort) - val(b, HZ.sort)) * HZ.dir);
@@ -941,6 +942,7 @@ async function tabHeroes(box, p) {
   };
   draw();
   box.onclick = e => {
+    if (e.target.closest("[data-pts-all]")) { HZ.allPts = true; draw(); return; }
     const s = e.target.closest("[data-zs]"); if (s) { const kk = s.dataset.zs; HZ.dir = HZ.sort === kk ? -HZ.dir : kk === "hero" ? 1 : -1; HZ.sort = kk; draw(); return; }
     const tr = e.target.closest("[data-hero]"); if (tr) { Object.assign(HS, { who: p.name, hero: Number(tr.dataset.hero), mode: "all", result: "all", sort: "date", dir: -1 }); navigate(`/p/${slug(p.name)}/history`); }
   };

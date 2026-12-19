@@ -3272,3 +3272,7 @@ a.wk-aw2{text-decoration:none;color:inherit}
 .rkh-bar{position:absolute;left:54px;right:12px;bottom:5px;height:3px;border-radius:2px;background:rgba(94,79,59,.22)}
 .rkh-bar i{display:block;height:100%;border-radius:2px;background:var(--brass)}
 @media (max-width:600px){.rkh-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.rkh-head b{font-size:20px}}
+.rkh-grid:not(.all) .rkh.more{display:none}
+.rkh-all{all:unset;box-sizing:border-box;display:block;margin:10px auto 0;padding:6px 16px;border-radius:999px;border:1.5px solid var(--rule);font:600 15px var(--cond);color:var(--ink-2);cursor:pointer}
+.rkh-all:hover{border-color:var(--brass);color:var(--ink)}
+.rkh-all:focus-visible{outline:3px solid var(--brass-lt);outline-offset:2px}
