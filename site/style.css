@@ -3249,3 +3249,26 @@ a.wk-aw2{text-decoration:none;color:inherit}
 
 /* match page: the squad's loss was forgiven (a teammate left) */
 .mx-ns{display:inline-block;margin:4px auto 2px;padding:3px 10px 2px;border-radius:5px;background:var(--void);color:#FFFDF7;font:400 15px/1.2 var(--display);letter-spacing:.05em;transform:rotate(-3deg);border:1.5px solid rgba(255,253,247,.5)}
+
+/* profile Heroes tab: ranked hero points, like the in-game Heroes tab (30 points unlock a hero) */
+.rkh-box{margin:0 0 18px;padding:14px 16px 16px;border:1.5px solid var(--rule);border-radius:14px;background:linear-gradient(var(--paper-hi),var(--paper));color:var(--ink)}
+.rkh-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin-bottom:10px}
+.rkh-head b{font:400 22px/1.15 var(--display);color:var(--ink)}
+.rkh-head span{font:600 16px var(--cond);color:var(--win)}
+.rkh-head small{flex-basis:100%;font:500 14px/1.4 var(--body);color:var(--ink-3)}
+.rkh-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.rkh{all:unset;box-sizing:border-box;position:relative;display:grid;grid-template-columns:40px minmax(0,1fr);grid-template-rows:auto auto;column-gap:8px;align-items:center;min-width:0;padding:6px 24px 9px 6px;border-radius:10px;background:rgba(255,253,247,.55);border:1.5px solid var(--line);cursor:pointer;transition:border-color .15s,transform .15s}
+.rkh:hover{border-color:var(--brass);transform:translateY(-2px)}
+.rkh:focus-visible{outline:3px solid var(--brass-lt);outline-offset:2px}
+.rkh-img{grid-row:1/3;width:40px;height:40px;border-radius:8px;overflow:hidden;background:var(--leather)}
+.rkh-img img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 15%}
+.rkh-nm{font:600 15px/1.15 var(--cond);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rkh-pt{font:500 13px/1.2 var(--cond);color:var(--ink-3)}
+.rkh-pt b{font-size:15px;color:var(--ink-2)}
+.rkh.on{border-color:var(--win);background:rgba(47,107,63,.09)}
+.rkh.on .rkh-pt b{color:var(--win)}
+.rkh.on::after{content:"";position:absolute;top:9px;right:10px;width:6px;height:12px;border:solid var(--win);border-width:0 3px 3px 0;transform:rotate(45deg)}
+.rkh:not(.on) .rkh-img img{filter:grayscale(.85) brightness(.92);opacity:.85}
+.rkh-bar{position:absolute;left:54px;right:12px;bottom:5px;height:3px;border-radius:2px;background:rgba(94,79,59,.22)}
+.rkh-bar i{display:block;height:100%;border-radius:2px;background:var(--brass)}
+@media (max-width:600px){.rkh-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.rkh-head b{font-size:20px}}
