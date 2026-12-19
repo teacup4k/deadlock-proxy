@@ -791,7 +791,13 @@ async function fillTab(box, p, tab, arg) {
 const HS = { who: null, mode: "all", result: "all", hero: 0, sort: "date", dir: -1, per: 20 };
 const HX_ITEMS = new Map(); // "player:match" -> items in buy order
 const HX_COLS = [["date", "Game"], ["hero", "Hero"], ["k", "K"], ["d", "D"], ["a", "A"], ["kda", "KDA"], ["souls", "Souls"], ["dur", "Time"], ["rating", "Rating"], ["rp", "Rank"]];
-const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1 });
+const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1 });
+// Ranked hero points, like the Heroes tab of the in-game profile: 30 points unlock a hero for ranked.
+// Every ranked and unranked game counts (not Street Brawl or custom lobbies): a win is 2 points, a loss 1.
+// A game they abandoned gives nothing, nor does one cancelled in the first minutes; a forgiven loss that
+// was played out still gives 1.
+const HERO_PTS = 30;
+const heroPts = r => (r.mode !== 0 && r.mode !== 1) || r.left ? 0 : r.ns ? (r.dur > 180 ? 1 : 0) : r.won ? 2 : 1;
 const hxModeOf = { 1: "ranked", 0: "unranked", 2: "other", 3: "brawl" };
 const HX_SORTS = [["date", "Date"], ["rating", "Rating"], ["k", "Kills"], ["d", "Deaths"], ["a", "Assists"], ["kda", "KDA"], ["souls", "Souls"], ["dur", "Game length"], ["rp", "Rank points"], ["hero", "Hero"]];
 const hxItems = it => it?.length ? itemSlots({ items: it }) : `<span class="gc-noitems">${esc(t("No build recorded"))}</span>`;
@@ -884,13 +890,26 @@ const gradeOf = r => { const b = GRADE_BANDS.find(([x]) => r >= x) || GRADE_BAND
 const HZ = { sort: "games", dir: -1 };
 async function tabHeroes(box, p) {
   const [h, st] = await Promise.all([playerHistory(p), api(`type=player_stats&player=${encodeURIComponent(p.name)}`, 1800000).catch(() => ({ heroes: [] }))]);
-  const per = {}, ext = Object.fromEntries((st.heroes || []).map(x => [x.hero_id, x]));
+  const per = {}, ext = Object.fromEntries((st.heroes || []).map(x => [x.hero_id, x])), pts = {};
+  for (const r of h.rows) { const v = heroPts(r); if (v || r.mode === 0 || r.mode === 1) pts[r.hero] = (pts[r.hero] || 0) + v; }
   for (const r of h.rows.filter(onRecord)) {   // like the in-game hero page: Street Brawl games count too
     const e = per[r.hero] || (per[r.hero] = { id: r.hero, n: 0, w: 0, sc: 0, k: 0, d: 0, a: 0, souls: 0, sn: 0, rs: 0, rn: 0, last: 0, mvp: 0 });
     e.n++; if (!r.ns) { e.sc++; e.w += r.won; } e.k += r.k; e.d += r.d; e.a += r.a; if (r.souls != null) { e.souls += r.souls; e.sn++; } if (r.rating != null) { e.rs += r.rating; e.rn++; } e.last = Math.max(e.last, r.start); e.mvp += r.mvp === 1;
   }
-  const COLS = [["hero", "Hero"], ["games", "Games"], ["wr", "Win rate"], ["kda", "K / D / A"], ["souls", "Avg souls"], ["rating", "Avg rating"], ["spm", "Souls / min"], ["dpm", "Damage / min"], ["acc", "Accuracy"], ["last", "Last played"]];
-  const val = (e, k) => { const x = ext[e.id] || {}; return k === "games" ? e.n : k === "wr" ? e.w / Math.max(1, e.sc) : k === "kda" ? (e.k + e.a) / Math.max(1, e.d) : k === "souls" ? (e.sn ? e.souls / e.sn : -1) : k === "rating" ? (e.rn ? e.rs / e.rn : -1) : k === "spm" ? x.networth_per_min ?? -1 : k === "dpm" ? x.damage_per_min ?? -1 : k === "acc" ? x.accuracy ?? -1 : k === "last" ? e.last : 0; };
+  const COLS = [["hero", "Hero"], ["games", "Games"], ["pts", "Ranked points"], ["wr", "Win rate"], ["kda", "K / D / A"], ["souls", "Avg souls"], ["rating", "Avg rating"], ["spm", "Souls / min"], ["dpm", "Damage / min"], ["acc", "Accuracy"], ["last", "Last played"]];
+  const val = (e, k) => { const x = ext[e.id] || {}; return k === "games" ? e.n : k === "pts" ? pts[e.id] || 0 : k === "wr" ? e.w / Math.max(1, e.sc) : k === "kda" ? (e.k + e.a) / Math.max(1, e.d) : k === "souls" ? (e.sn ? e.souls / e.sn : -1) : k === "rating" ? (e.rn ? e.rs / e.rn : -1) : k === "spm" ? x.networth_per_min ?? -1 : k === "dpm" ? x.damage_per_min ?? -1 : k === "acc" ? x.accuracy ?? -1 : k === "last" ? e.last : 0; };
+  // the in-game Heroes tab: every hero by points, a tick once it can be played in ranked
+  const rankedHeroes = () => {
+    const list = Object.entries(pts).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]), ok = list.filter(([, v]) => v >= HERO_PTS).length;
+    if (!list.length) return "";
+    return `<section class="rkh-box"><div class="rkh-head"><b>${esc(t("Ranked heroes"))}</b><span>${esc(t("{ok} of {n} unlocked", { ok, n: list.length }))}</span>
+      <small>${esc(t("{p} points unlock a hero for ranked. A win is 2 points, a loss 1.", { p: HERO_PTS }))}</small></div>
+      <div class="rkh-grid ${HZ.allPts ? "all" : ""}">${list.map(([id, v], i) => { const hero = h.heroes[id] || [], on = v >= HERO_PTS;
+        return `<button type="button" class="rkh ${on ? "on" : ""} ${!on && i >= ok + 6 ? "more" : ""}" data-hero="${id}" style="--i:${i}" ${tip(`<b>${esc(hero[0] || "?")}</b> · ${v} ${esc(t("points"))}${on ? ` · ${esc(t("unlocked for ranked"))}` : `<br>${esc(t("{n} more points to unlock", { n: HERO_PTS - v }))}`}`)}>
+          <span class="rkh-img">${img(thumb(hero[1], 88, 88), hero[0] || "")}</span><span class="rkh-nm">${esc(hero[0] || "?")}</span>
+          <span class="rkh-pt"><b>${v}</b> ${esc(t("pts"))}</span>${on ? "" : `<i class="rkh-bar"><i style="width:${Math.round(100 * v / HERO_PTS)}%"></i></i>`}</button>`; }).join("")}</div>
+      ${list.length > ok + 6 && !HZ.allPts ? `<button type="button" class="rkh-all" data-pts-all="1">${esc(t("Show all {n} heroes", { n: list.length }))}</button>` : ""}</section>`;
+  };
   const draw = () => {
     const list = Object.values(per).sort((a, b) => HZ.sort === "hero" ? (h.heroes[a.id]?.[0] || "").localeCompare(h.heroes[b.id]?.[0] || "") * -HZ.dir : (val(a, HZ.sort) - val(b, HZ.sort)) * HZ.dir);
     const maxN = Math.max(1, ...list.map(e => e.n));
@@ -908,10 +927,12 @@ async function tabHeroes(box, p) {
             <span class="hz-stats"><span><b>${e.n}</b><small>${esc(t("games"))}</small></span><span><b class="${wr >= .55 ? "up" : wr <= .45 ? "down" : ""}">${Math.round(100 * wr)}%</b><small>${e.w}–${e.sc - e.w}</small></span><span><b>${((e.k + e.a) / Math.max(1, e.d)).toFixed(1)}</b><small>KDA</small></span><span><b>${e.rn ? Math.round(e.rs / e.rn) + "%" : "—"}</b><small>${esc(t("rating"))}</small></span></span>
             ${nx ? `<span class="hz-next"><i style="width:${Math.round(100 * e.n / nx)}%"></i><small>${esc(t("{n} more games to mastery level {m}", { n: nx - e.n, m: (mastery(nx) || [0, "1"])[1] }))}</small></span>` : `<span class="hz-next max"><small>${esc(t("Top mastery"))}</small></span>`}</span>
         </button>`; }).join("")}</div>
-      <p class="muted hz-note">${esc(t("Every hero {name} has played (Street Brawl left out). Click a hero to see those games.", { name: p.name }))}</p>
+      ${rankedHeroes()}
+      <p class="muted hz-note">${esc(t("Every hero {name} has played, Street Brawl included. Click a hero to see those games.", { name: p.name }))}</p>
       <div class="lgr-sheet"><div class="lgr-scroll"><table class="lgr hz m-flex"><thead><tr>${COLS.map(th).join("")}</tr></thead><tbody>${list.map(e => { const x = ext[e.id] || {}, hero = h.heroes[e.id] || [];
         return `<tr class="lgr-r click" data-hero="${e.id}"><td class="c-pl"><div class="lgr-who">${img(thumb(hero[1], 88, 88), hero[0], "lgr-hero")}<div class="lgr-nm"><b><span class="nmx">${esc(hero[0] || "?")}</span>${e.mvp ? `<span class="tag">${e.mvp}× MVP</span>` : ""}</b></div></div></td>
           <td class="num" data-l="${esc(t("Games"))}"><b>${e.n}</b><i class="hb" style="width:${(100 * e.n / maxN).toFixed(1)}%"></i></td>
+          <td class="num ${(pts[e.id] || 0) >= HERO_PTS ? "good" : ""}" data-l="${esc(t("Ranked points"))}"><b>${pts[e.id] || 0}</b>${(pts[e.id] || 0) >= HERO_PTS ? `<small class="hz-rec">${esc(t("unlocked"))}</small>` : `<small class="hz-rec">${esc(t("{n} to go", { n: HERO_PTS - (pts[e.id] || 0) }))}</small>`}</td>
           <td class="num ${e.w / Math.max(1, e.sc) >= .55 ? "good" : e.w / Math.max(1, e.sc) <= .45 ? "bad" : ""}" data-l="${esc(t("Win rate"))}"><b>${e.sc ? Math.round(100 * e.w / e.sc) : 0}%</b><small class="hz-rec">${e.w}–${e.sc - e.w}</small></td>
           <td class="num" data-l="${esc(t("K / D / A"))}">${L(`${(e.k / e.n).toFixed(1)} / ${(e.d / e.n).toFixed(1)} / ${(e.a / e.n).toFixed(1)}`)}</td>
           <td class="num" data-l="${esc(t("Avg souls"))}">${e.sn ? k(e.souls / e.sn) : "—"}</td>
@@ -921,6 +942,7 @@ async function tabHeroes(box, p) {
   };
   draw();
   box.onclick = e => {
+    if (e.target.closest("[data-pts-all]")) { HZ.allPts = true; draw(); return; }
     const s = e.target.closest("[data-zs]"); if (s) { const kk = s.dataset.zs; HZ.dir = HZ.sort === kk ? -HZ.dir : kk === "hero" ? 1 : -1; HZ.sort = kk; draw(); return; }
     const tr = e.target.closest("[data-hero]"); if (tr) { Object.assign(HS, { who: p.name, hero: Number(tr.dataset.hero), mode: "all", result: "all", sort: "date", dir: -1 }); navigate(`/p/${slug(p.name)}/history`); }
   };

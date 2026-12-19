@@ -149,6 +149,7 @@ function isStandardMatch(m) { return m?.match_mode === 1 && !isStreetBrawlMatch(
 // usually because someone on their team abandoned: it is neither a win nor a loss in game, so the
 // ledger never counts it in a record, a win rate or a streak. (Bulk metadata spells it "NotScored".)
 const notScored = o => o === 5 || o === "NotScored";
+const leftGame = o => o === 3 || o === "Penalized";   // they abandoned it themselves
 // on record: what the in-game profile counts - matchmade games and Street Brawl, not custom lobbies or bot games
 const onRecordMatch = m => isStreetBrawlMatch(m) || isRankedMatch(m) || m?.match_mode === 1 || m?.match_mode == null;
 function matchWon(m) {
@@ -2763,124 +2764,69 @@ async function peekCacheStatus(key, baseTtlMs, env) {
 }
 
 // ============================================================
-// NEW: RANKED-MODE ELIGIBILITY (best-effort, from /match-history)
+// RANKED HERO POINTS (the in-game profile's Heroes tab)
 // ============================================================
-// Beta Season 1 gates Ranked behind 60 Standard-mode wins + 15 Standard
-// wins on each of 3 heroes (deadlock.wiki, checked live Aug 2026). There's
-// no dedicated "eligibility" endpoint in the API, so this is computed from
-// whatever /match-history returns for the account.
-//
-// CONFIRMED from live match-history entries:
-//   - Ranked matches carry `ranked_delta`, `ranked_display_badge`, and
-//     `ranked_calibration_match` fields (e.g. ranked_delta: 300 - the Aug 2
-//     patch's +20% RP change). Non-ranked matches don't carry these at all.
-//   - Every match entry carries `brawl_score_team0`, `brawl_score_team1`,
-//     and `brawl_avg_round_time_s` fields, all zero on a confirmed non-
-//     Street-Brawl match. Street Brawl is round-based (unlike every other
-//     mode), so a non-zero round time or score is a strong signal the match
-//     WAS Street Brawl - used here to exclude those from standard_wins per
-//     your callout that Street Brawl shouldn't count.
-// Classification: ranked_delta present => Ranked. Absent + brawl fields
-// non-zero => Street Brawl (excluded entirely). Absent + brawl fields zero
-// => counted as Standard.
-// Two caveats still surfaced in the output:
-//   1. Bot Match still isn't distinguishable from Standard with any field
-//      confirmed so far - it also lacks ranked_delta and (presumably) has
-//      zero brawl fields, so Bot Match wins may still inflate standard_wins
-//      if the account plays that mode. No known field to separate it out yet.
-//   2. This can only count matches /match-history actually returns. If
-//      that endpoint is capped (e.g. last N matches) rather than full
-//      account history, these numbers are a LOWER BOUND, not a guarantee -
-//      a "counted 45 wins, need 60" player may already be eligible in-game.
+// A hero needs 30 points to be picked in ranked: a win is 2 points, a loss 1. Checked game by game
+// against SamaBv's in-game Heroes tab (Dec 2026): every ranked and unranked game on the hero counts
+// (not Street Brawl, bot games or custom lobbies); a game they abandoned gives nothing, and so does a
+// game cancelled in the first couple of minutes; a forgiven loss (not scored, but played out) still
+// gives its 1 point. That matched 11 of the 13 heroes shown exactly; Shiv and Bebop came out 1-2
+// points high, which is down to games deadlock-api has that Valve doesn't count.
+const HERO_POINTS_NEEDED = 30;
+function heroPointsFor(m) {
+  if (isStreetBrawlMatch(m) || !(isRankedMatch(m) || m?.match_mode === 1)) return 0;
+  const o = m.player_match_outcome;
+  if (leftGame(o)) return 0;
+  if (notScored(o)) return num(m.match_duration_s) > 180 ? 1 : 0;
+  return matchWon(m) ? 2 : 1;
+}
+// Same fields as before (BotGhost templates); the counts now follow the points rule above.
 function computeRankedEligibility(historyRaw) {
   const matches = extractMatchList(historyRaw);
-
-  let standardWins = 0, rankedWins = 0, calibrationMatches = 0, streetBrawlMatches = 0, otherModeMatches = 0;
-  const heroStandardWins = {};
-
-  // FIX: classified by the confirmed match_mode/game_mode enums. Before,
-  // every match looked "ranked" (ranked_calibration_match is 0, not null, on
-  // all entries), so standard_wins was undercounted and ranked_wins inflated.
+  let standardWins = 0, rankedWins = 0, rankedGames = 0, calibrationMatches = 0, streetBrawlMatches = 0, otherModeMatches = 0;
+  const heroStandardWins = {}, heroWins = {}, heroPoints = {};
   for (const m of matches) {
-    const won = matchWon(m);
+    const won = matchWon(m) && !notScored(m.player_match_outcome);
     if (isStreetBrawlMatch(m)) { streetBrawlMatches++; continue; }
     if (isRankedMatch(m)) {
+      rankedGames++;
       if (m.match_mode === 8 || num(m.ranked_calibration_match) > 0) calibrationMatches++;
       if (won) rankedWins++;
-      continue;
-    }
-    if (!isStandardMatch(m)) { otherModeMatches++; continue; } // bots, private lobbies, hero labs
-    if (won) {
-      standardWins++;
-      const heroId = m.hero_id;
-      if (heroId != null) heroStandardWins[heroId] = (heroStandardWins[heroId] || 0) + 1;
-    }
+    } else if (!isStandardMatch(m)) { otherModeMatches++; continue; } // bots, private lobbies, hero labs
+    else if (won) { standardWins++; heroStandardWins[m.hero_id] = (heroStandardWins[m.hero_id] || 0) + 1; }
+    const h = m.hero_id; if (h == null) continue;
+    heroPoints[h] = (heroPoints[h] || 0) + heroPointsFor(m);
+    if (won) heroWins[h] = (heroWins[h] || 0) + 1;
   }
-
-  const eligibleHeroes = Object.entries(heroStandardWins)
-  .filter(([, wins]) => wins >= 15)
-  .map(([heroId, wins]) => ({
-    hero_id: Number(heroId),
-                            hero_name: HERO_DICTIONARY[Number(heroId)] || `Unknown (${heroId})`,
-                            emoji: heroEmojiTag(Number(heroId)), // e.g. "<:dl_pocket:123...>" once IDs are filled, ":dl_pocket:" fallback until then
-                            wins
-  }))
-  .sort((a, b) => b.wins - a.wins);
-
-  // NEW: heroes sitting close to the 15-win threshold, flagged separately.
-  // CONFIRMED via a real account (elyas): a hero can show as unlocked
-  // in-game while sitting at 13/15 here, because /match-history has a
-  // small, consistent gap vs a player's true match count (missing ~3
-  // matches per account, likely abandoned/edge-case games) - close enough
-  // that 1-2 unseen wins on a borderline hero fully explains the mismatch.
-  // Rather than flatly saying "not unlocked" for these, they're called out
-  // as likely already earned in-game.
-  const nearThresholdHeroes = Object.entries(heroStandardWins)
-  .filter(([, wins]) => wins >= 13 && wins < 15)
-  .map(([heroId, wins]) => ({
-    hero_id: Number(heroId),
-                            hero_name: HERO_DICTIONARY[Number(heroId)] || `Unknown (${heroId})`,
-                            emoji: heroEmojiTag(Number(heroId)),
-                            wins,
-                            wins_needed: 15 - wins
-  }))
-  .sort((a, b) => b.wins - a.wins);
-
-  // NEW: diagnostic - the actual date range covered by the matches we got
-  // back. If oldest_match_date lands suspiciously recent (e.g. after Beta
-  // Season 1 launched July 30 2026) despite ?limit=1000 and a player having
-  // played long before that, it proves /match-history is capped to a
-  // recent window rather than truly returning full account history -
-  // explaining why hero_standard_wins can undercount heroes a player
-  // qualified on using older matches this endpoint can't see.
+  const heroEntry = ([heroId, points]) => ({ hero_id: Number(heroId), hero_name: HERO_DICTIONARY[Number(heroId)] || `Unknown (${heroId})`,
+    emoji: heroEmojiTag(Number(heroId)), points, wins: heroWins[heroId] || 0 });
+  const eligibleHeroes = Object.entries(heroPoints).filter(([, p]) => p >= HERO_POINTS_NEEDED).map(heroEntry).sort((a, b) => b.points - a.points);
+  // close to unlocking: 24-29 points (three wins or fewer away)
+  const nearThresholdHeroes = Object.entries(heroPoints).filter(([, p]) => p >= HERO_POINTS_NEEDED - 6 && p < HERO_POINTS_NEEDED).map(heroEntry)
+    .map(h => ({ ...h, points_needed: HERO_POINTS_NEEDED - h.points, wins_needed: Math.ceil((HERO_POINTS_NEEDED - h.points) / 2) })).sort((a, b) => b.points - a.points);
+  const best = Math.max(0, ...Object.values(heroPoints));
   const startTimes = matches.map(m => m.start_time).filter(t => t != null);
-  const oldestMatchDate = startTimes.length > 0 ? new Date(Math.min(...startTimes) * 1000).toISOString() : null;
-  const newestMatchDate = startTimes.length > 0 ? new Date(Math.max(...startTimes) * 1000).toISOString() : null;
-
   return {
     standard_wins: standardWins,
     ranked_wins: rankedWins,
+    ranked_games_seen: rankedGames,
     calibration_matches_seen: calibrationMatches,
-    street_brawl_matches_excluded: streetBrawlMatches, // NEW: visibility into how many were filtered out
-    other_mode_matches_excluded: otherModeMatches, // bot / private lobby / hero labs - don't count toward the unlock
+    street_brawl_matches_excluded: streetBrawlMatches,
+    other_mode_matches_excluded: otherModeMatches,
     matches_seen: matches.length,
-    oldest_match_date: oldestMatchDate, // NEW: diagnostic
-    newest_match_date: newestMatchDate, // NEW: diagnostic
-    hero_standard_wins: Object.fromEntries(
-      Object.entries(heroStandardWins).map(([id, wins]) => [HERO_DICTIONARY[Number(id)] || id, wins])
-    ),
+    oldest_match_date: startTimes.length ? new Date(Math.min(...startTimes) * 1000).toISOString() : null,
+    newest_match_date: startTimes.length ? new Date(Math.max(...startTimes) * 1000).toISOString() : null,
+    points_needed_per_hero: HERO_POINTS_NEEDED,
+    hero_points: Object.fromEntries(Object.entries(heroPoints).sort((a, b) => b[1] - a[1]).map(([id, p]) => [HERO_DICTIONARY[Number(id)] || id, p])),
+    hero_standard_wins: Object.fromEntries(Object.entries(heroStandardWins).map(([id, w]) => [HERO_DICTIONARY[Number(id)] || id, w])),
     eligible_heroes: eligibleHeroes,
-    near_threshold_heroes: nearThresholdHeroes, // NEW: 13-14 wins - likely already unlocked in-game, see note
-    eligible_heroes_names: eligibleHeroes.length > 0
-    ? eligibleHeroes.map(h => h.hero_name).join(", ")
-    : "None yet", // NEW: ready-to-embed string, no loop needed in BotGhost
-    eligible_heroes_display: eligibleHeroes.length > 0
-    ? eligibleHeroes.map(h => `${h.emoji} ${h.hero_name}`.trim()).join("  ")
-    : "None yet", // NEW: emoji-prefixed version, e.g. ":dl_pocket: Pocket  :dl_victor: Victor"
-    ranked_unlocked: standardWins >= 60 && eligibleHeroes.length >= 3,
-    wins_needed: Math.max(0, 60 - standardWins),
-    heroes_needed: Math.max(0, 3 - eligibleHeroes.length),
-    note: `Counted from ${matches.length} matches in /match-history. Standard = Unranked Normal mode only (Ranked, Placement, Street Brawl, bot and private games excluded). Heroes at 13-14 wins are flagged in near_threshold_heroes in case a few older matches are missing from the history.`
+    near_threshold_heroes: nearThresholdHeroes,
+    eligible_heroes_names: eligibleHeroes.length ? eligibleHeroes.map(h => h.hero_name).join(", ") : "None yet",
+    eligible_heroes_display: eligibleHeroes.length ? eligibleHeroes.map(h => `${h.emoji} ${h.hero_name}`.trim()).join("  ") : "None yet",
+    ranked_unlocked: eligibleHeroes.length > 0,
+    wins_needed: eligibleHeroes.length ? 0 : Math.ceil((HERO_POINTS_NEEDED - best) / 2),
+    heroes_needed: Math.max(0, 1 - eligibleHeroes.length),
+    note: `A hero needs ${HERO_POINTS_NEEDED} points for ranked (win 2, loss 1; ranked and unranked games, not Street Brawl). Counted from ${matches.length} matches deadlock-api has.`
   };
 }
 
@@ -6349,7 +6295,7 @@ function withFreshSquadGames(list, accountId, idx) {
     if (!r) continue;
     add.push({ match_id: e.match_id, hero_id: r.hero_id, start_time: e.start || null, match_duration_s: e.dur_s || 0,
       player_kills: num(r.k), player_deaths: num(r.d), player_assists: num(r.a), player_match_outcome: r.won === 1 ? 1 : 2,
-      game_mode: 1, net_worth: r.nw ?? null, last_hits: r.lh ?? null, from_badge_scan: true, ...(r.ns ? { player_match_outcome: 5 } : {}) });
+      game_mode: 1, match_mode: e.mm ?? 1, net_worth: r.nw ?? null, last_hits: r.lh ?? null, from_badge_scan: true, ...(r.ns ? { player_match_outcome: 5 } : {}) });
   }
   if (!add.length) return arr;
   return [...arr, ...add].sort((a, b) => Number(b.match_id ?? 0) - Number(a.match_id ?? 0));
@@ -8564,7 +8510,8 @@ async function buildHistoryPage(accountId, page, env, ctx, origin = PUBLIC_ORIGI
 // Every game a player has on record, compact, so the page can sort and filter all of them.
 // games: [match_id, start, hero_id, won, k, d, a, souls, duration_s, mode (1 ranked, 0 normal, 2 other, 3 street brawl), rating|null, rank_change|null, mvp (1 MVP, 2 key player),
 //         rank badge shown in that ranked game (rank*10+subrank, e.g. 71 = Emissary 1)|null,
-//         not scored (1 = Valve didn't count it: neither a win nor a loss; "won" still says whether their team won)]
+//         not scored (1 = Valve didn't count it: neither a win nor a loss; "won" still says whether their team won),
+//         left (1 = they abandoned the game: Valve gives no ranked hero points for it)]
 // live = false: use the stored match list, never ask deadlock-api for a new one (the cron's boards use this;
 // a live list per player per run would blow through deadlock-api's hourly limit)
 async function buildHistoryAll(accountId, env, ctx, live = true) {
@@ -8576,11 +8523,12 @@ async function buildHistoryAll(accountId, env, ctx, live = true) {
     const brawl = isStreetBrawlMatch(m);
     const rt = brawl ? null : decodeRating(mine[num(m.match_id)]) || (ratingFromIndex(idx, accountId, m.match_id) != null ? { rating: ratingFromIndex(idx, accountId, m.match_id) } : null);
     const hid = num(m.hero_id); if (!heroes[hid]) heroes[hid] = [heroName(hid), heroArt(hid, "card"), heroArt(hid, "won"), heroArt(hid, "lost")];
-    const mode = brawl ? 3 : m.from_badge_scan ? 0 : isRankedMatch(m) ? 1 : (m.match_mode === 1 || m.match_mode == null) ? 0 : 2;
+    const mode = brawl ? 3 : m.from_badge_scan ? (isRankedMatch(m) ? 1 : 0) : isRankedMatch(m) ? 1 : (m.match_mode === 1 || m.match_mode == null) ? 0 : 2;
     return [String(m.match_id), m.start_time ? unixTime(m.start_time) : 0, hid, matchWon(m) ? 1 : 0, num(m.player_kills), num(m.player_deaths), num(m.player_assists),
       m.net_worth != null ? num(m.net_worth) : null, num(m.match_duration_s), mode, rt ? Math.round(rt.rating * 10) / 10 : null,
       Number.isFinite(m.ranked_delta) ? m.ranked_delta : null, rt?.mvp ? 1 : rt?.key ? 2 : 0,
-      mode === 1 && num(m.ranked_display_badge) > 0 ? num(m.ranked_display_badge) : null, notScored(m.player_match_outcome) ? 1 : 0];
+      mode === 1 && num(m.ranked_display_badge) > 0 ? num(m.ranked_display_badge) : null, notScored(m.player_match_outcome) ? 1 : 0,
+      leftGame(m.player_match_outcome) ? 1 : 0];
   });
   return { player: SQUAD_MAP[accountId], account_id: accountId, heroes, games };
 }
@@ -9770,7 +9718,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "69";
+const SITE_BUILD = "70";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -11103,7 +11051,6 @@ export default {
         let historyRes = { data: null, error: "Skipped" };
         let mateStatsRes = { data: null, error: "Skipped" };
         let lifetimeRes = { totals: null, error: "Skipped" }; // /players/hero-stats (replaces removed /account-stats)
-        let unrankedHeroRes = { totals: null, error: "Skipped" }; // standard-mode (unranked) per-hero wins, for eligibility
         let rankRes = { data: null, error: "Skipped" };
         let rankHistoryRaw = null;
         let seasonPeakRaw = null;
@@ -11118,10 +11065,6 @@ export default {
         }
         if (fetchStats || fetchCard || fetchWeakness || fetchEligibility) {
           tasks.push(getAccountLifetimeTotals(accountId, env, ctx).then(r => lifetimeRes = r));
-        }
-        if (fetchEligibility) {
-          tasks.push(getEndpointData(`herostats:unranked:${accountId}`, heroStatsUrl(accountId, "&match_mode=unranked"), CONFIG.TTL.STATS, env, ctx, false, slimHeroStatsRows)
-            .then(r => { unrankedHeroRes = { totals: r.data ? (aggregateHeroStatsRows(r.data)[accountId] ?? emptyAccountTotals()) : null, error: r.error }; }));
         }
         if (fetchMates) tasks.push(getEndpointData(`mates:v2:${accountId}`, matesUrl(accountId), CONFIG.TTL.MATES, env, ctx, false, slimMateStats).then(r => mateStatsRes = r));
         if (fetchRank || fetchCard) tasks.push(getRankRaw(accountId, env, ctx).then(r => rankRes = r));
@@ -11253,18 +11196,8 @@ export default {
               if (fetchEligibility) {
                 payload.ranked_eligibility = computeRankedEligibility(historyRes.data);
 
-                // Second opinion from /players/hero-stats?match_mode=unranked:
-                // per-hero Standard wins counted from parsed match data
-                // (independent of the match-history list). Flagged, not merged.
-                const alreadyEligibleIds = new Set(payload.ranked_eligibility.eligible_heroes.map(h => String(h.hero_id)));
-                const likelyEligibleUnconfirmed = (unrankedHeroRes.totals?.heroes ?? [])
-                  .filter(h => h.wins >= 15 && !alreadyEligibleIds.has(String(h.hero_id)))
-                  .map(h => ({ hero_id: h.hero_id, hero_name: h.hero, emoji: heroEmojiTag(h.hero_id), standard_wins_hero_stats: h.wins }))
-                  .sort((x, y) => y.standard_wins_hero_stats - x.standard_wins_hero_stats);
-                payload.ranked_eligibility.likely_eligible_unconfirmed_heroes = likelyEligibleUnconfirmed;
-                payload.ranked_eligibility.likely_eligible_note = likelyEligibleUnconfirmed.length > 0
-                  ? `${likelyEligibleUnconfirmed.length} more hero(es) have 15+ Standard wins in /players/hero-stats but not in the match-history count - very likely already unlocked in-game.`
-                  : null;
+                payload.ranked_eligibility.likely_eligible_unconfirmed_heroes = [];   // kept for old templates
+                payload.ranked_eligibility.likely_eligible_note = null;
 
                 // Cross-check: Normal ranked+unranked games in match-history vs
                 // the games hero-stats has parsed data for. hero-stats only
@@ -11531,7 +11464,7 @@ async function hxRowsFor(id, env, ctx, live = true) {
   const key = `hxrows${live ? "" : "0"}:${id}`, hit = memoryCache.get(key);
   if (hit && Date.now() - hit.t < 60000) return hit.v;
   const h = await buildHistoryAll(id, env, ctx, live);
-  const v = { heroes: h.heroes || {}, rows: (h.games || []).map(g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1 })) };
+  const v = { heroes: h.heroes || {}, rows: (h.games || []).map(g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1 })) };
   memoryCache.set(key, { t: Date.now(), v });
   return v;
 }
