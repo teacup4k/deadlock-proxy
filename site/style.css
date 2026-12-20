@@ -3306,3 +3306,5 @@ a.wk-aw2{text-decoration:none;color:inherit}
   .wg-itm{font-size:15px}
   .wg-clue .wg-kda{font-size:34px}.wg-clue .wg-kda i{font-size:24px}
 }
+.wg-more{justify-content:center;margin-top:14px}
+.wg-more .btn:not(:disabled){border-color:var(--gold-dk);background:linear-gradient(180deg,#F2D589,#D9B866);color:var(--ink)}

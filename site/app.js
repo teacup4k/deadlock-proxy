@@ -3041,10 +3041,10 @@ function wgDraw(d) {
   box.innerHTML = `<div class="wg-top"><span>${esc(t("Round {n} of {m}", { n: WG.round, m: WG.rounds }))}</span><span class="wg-pips">${Array.from({ length: WG.rounds }, (_, i) => `<i class="${WG.log[i] > 0 ? "ok" : WG.log[i] === 0 ? "no" : i === WG.round - 1 ? "on" : ""}"></i>`).join("")}</span>
       <span><b>${WG.score}</b> ${esc(t("points"))}</span><span class="wg-streak ${WG.streak >= 3 ? "hot" : ""}">${esc(t("Streak {n}", { n: WG.streak }))}</span><span class="muted">${esc(t("Best {n} in a row", { n: best }))}</span></div>
     ${wgCard(c, !!ans)}
+    ${ans ? "" : `<div class="row wg-more"><button class="btn" type="button" data-wg="clue" ${last ? "disabled" : ""}>${esc(last ? t("That's every clue") : t("Next clue: {c} (worth {n})", { c: t(WG_CLUES[c.step]), n: wgWorth(c) - 1 }))}</button></div>`}
     <p class="wg-q">${ans ? `${esc(t(ok ? "Right!" : "Nope."))} <span>${esc(ok ? t("+{n} points. It was {name}.", { n: c.got, name: c.who.name }) : t("It was {name}.", { name: c.who.name }))}</span>` : esc(t("Whose game was this?"))}</p>
     <div class="wg-faces">${d.players.map(p => `<button type="button" class="wg-face ${ans ? (p.name === c.who.name ? "right" : p.name === ans ? "wrong" : "dim") : ""}" data-who="${esc(p.name)}" ${ans ? "disabled" : ""}>${img(thumb(p.photo, 200, 200), p.name)}<span>${esc(p.name)}</span></button>`).join("")}</div>
-    ${ans ? `<div class="row wg-next"><button class="btn primary" type="button" data-wg="next">${esc(t(WG.round >= WG.rounds ? "See the score" : "Next game"))}</button><a class="btn" href="${matchHref(c.r.id, c.who.name)}">${esc(t("Open this game"))}</a></div>`
-      : `<div class="row wg-next"><button class="btn" type="button" data-wg="clue" ${last ? "disabled" : ""}>${esc(last ? t("That's every clue") : t("Next clue: {c} (worth {n})", { c: t(WG_CLUES[c.step]), n: wgWorth(c) - 1 }))}</button></div>`}`;
+    ${ans ? `<div class="row wg-next"><button class="btn primary" type="button" data-wg="next">${esc(t(WG.round >= WG.rounds ? "See the score" : "Next game"))}</button><a class="btn" href="${matchHref(c.r.id, c.who.name)}">${esc(t("Open this game"))}</a></div>` : ""}`;
 }
 async function viewWhose() {
   wvClose();
