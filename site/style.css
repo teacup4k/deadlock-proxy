@@ -3281,6 +3281,7 @@ a.wk-aw2{text-decoration:none;color:inherit}
 .rkh-all:focus-visible{outline:3px solid var(--brass-lt);outline-offset:2px}
 
 /* Whose game? clue ladder */
+.wg-info{grid-template-columns:minmax(0,1fr);align-content:start}
 .wg-worth{margin-left:auto;padding:4px 12px 3px;border-radius:999px;background:var(--gold);color:var(--ink);font:700 15px var(--cond);white-space:nowrap}
 .wg-clue{display:grid;gap:7px;padding-top:9px;border-top:1px dashed var(--line)}
 .wg-clue>small{font:700 13px var(--cond);text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3)}
