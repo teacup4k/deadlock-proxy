@@ -2767,21 +2767,51 @@ async function peekCacheStatus(key, baseTtlMs, env) {
 // RANKED HERO POINTS (the in-game profile's Heroes tab)
 // ============================================================
 // A hero needs 30 points to be picked in ranked: a win is 2 points, a loss 1. Checked game by game
-// against SamaBv's in-game Heroes tab (Dec 2026): every ranked and unranked game on the hero counts
-// (not Street Brawl, bot games or custom lobbies); a game they abandoned gives nothing, and so does a
-// game cancelled in the first couple of minutes; a forgiven loss (not scored, but played out) still
-// gives its 1 point. That matched 11 of the 13 heroes shown exactly; Shiv and Bebop came out 1-2
-// points high, which is down to games deadlock-api has that Valve doesn't count.
+// against teacup's and SamaBv's in-game Heroes tabs (Dec 2026, 26 heroes, all exact):
+//  - ranked and unranked games count; Street Brawl, bot games and custom lobbies don't
+//  - a game they abandoned gives nothing (Valve's "penalized", or an abandon time on older games)
+//  - a low-priority queue game gives nothing
+//  - a forgiven loss (a teammate left, "not scored" for them) still gives its 1 point, but a game
+//    called off for everyone (the whole match not scored, e.g. cancelled in the first 2 minutes) gives nothing
+//  - two launch-week games Valve never counted (it shows them in the match history all the same):
+//    teacup's first ranked game (31 Jul) and the 2 Aug game teacup, SamaBv and ali won together
 const HERO_POINTS_NEEDED = 30;
-function heroPointsFor(m) {
+const HERO_POINTS_SKIP = new Set(["96554817", "97116066"]);
+// voided: match ids whose whole match wasn't scored (from nsMatchLevel); unknown = scored
+function heroPointsFor(m, voided = null) {
   if (isStreetBrawlMatch(m) || !(isRankedMatch(m) || m?.match_mode === 1)) return 0;
   const o = m.player_match_outcome;
-  if (leftGame(o)) return 0;
-  if (notScored(o)) return num(m.match_duration_s) > 180 ? 1 : 0;
+  if (leftGame(o) || num(m.abandoned_time_s) > 0 || m.low_pri_pool === true || HERO_POINTS_SKIP.has(String(m.match_id))) return 0;
+  if (notScored(o)) return num(m.match_duration_s) <= 180 || voided?.[String(m.match_id)] === 1 ? 0 : 1;
   return matchWon(m) ? 2 : 1;
 }
+// For games Valve didn't score for this player: was the WHOLE match not scored (called off), or only
+// their side (a teammate left)? Only the match report says; asked once per game and kept for good.
+const NS_MATCH_KEY = "ns_match_level:v1";
+async function nsMatchLevel(env, ctx, matches) {
+  const kv = env.DEADLOCK_KV || env.KV;
+  let c = memoryCache.get(NS_MATCH_KEY);
+  if (!c) { let map = {}; try { map = JSON.parse((await kv?.get(NS_MATCH_KEY)) || "{}") || {}; } catch (e) {} c = { map, tried: 0 }; memoryCache.set(NS_MATCH_KEY, c); }
+  const need = [...new Set((matches || []).filter(m => notScored(m.player_match_outcome) && !isStreetBrawlMatch(m) && num(m.match_duration_s) > 180 && !(String(m.match_id) in c.map)).map(m => String(m.match_id)))].slice(0, 50);
+  if (need.length && Date.now() - c.tried > 600000) {
+    c.tried = Date.now();
+    try {
+      const r = await siteTimeout(fetch(`${API_BASE}/matches/metadata?match_ids=${need.join(",")}&include_info=true&limit=${need.length}`, { headers: API_HEADERS }), 6000, null);
+      const list = r?.ok ? await r.json() : null;
+      if (Array.isArray(list)) {
+        const before = Object.keys(c.map).length;
+        for (const x of list) if (x?.match_id != null) c.map[String(x.match_id)] = x.not_scored ? 1 : 0;
+        // no report at all two days on: it won't come, so count it as a normal forgiven loss and stop asking
+        const startOf = new Map((matches || []).map(m => [String(m.match_id), unixTime(m.start_time)]));
+        for (const id of need) if (!(id in c.map) && Date.now() / 1000 - (startOf.get(id) || 0) > 2 * 86400) c.map[id] = 0;
+        if (kv && Object.keys(c.map).length > before) await kv.put(NS_MATCH_KEY, JSON.stringify(c.map));
+      }
+    } catch (e) { log("NS MATCH ERR", e.message); }
+  }
+  return c.map;
+}
 // Same fields as before (BotGhost templates); the counts now follow the points rule above.
-function computeRankedEligibility(historyRaw) {
+function computeRankedEligibility(historyRaw, voided = null) {
   const matches = extractMatchList(historyRaw);
   let standardWins = 0, rankedWins = 0, rankedGames = 0, calibrationMatches = 0, streetBrawlMatches = 0, otherModeMatches = 0;
   const heroStandardWins = {}, heroWins = {}, heroPoints = {};
@@ -2795,7 +2825,7 @@ function computeRankedEligibility(historyRaw) {
     } else if (!isStandardMatch(m)) { otherModeMatches++; continue; } // bots, private lobbies, hero labs
     else if (won) { standardWins++; heroStandardWins[m.hero_id] = (heroStandardWins[m.hero_id] || 0) + 1; }
     const h = m.hero_id; if (h == null) continue;
-    heroPoints[h] = (heroPoints[h] || 0) + heroPointsFor(m);
+    heroPoints[h] = (heroPoints[h] || 0) + heroPointsFor(m, voided);
     if (won) heroWins[h] = (heroWins[h] || 0) + 1;
   }
   const heroEntry = ([heroId, points]) => ({ hero_id: Number(heroId), hero_name: HERO_DICTIONARY[Number(heroId)] || `Unknown (${heroId})`,
@@ -2913,7 +2943,7 @@ const HISTORY_FIELDS = ["match_id", "hero_id", "hero_level", "start_time", "game
   "player_kills", "player_deaths", "player_assists", "denies", "net_worth", "last_hits", "match_duration_s",
   "match_result", "brawl_score_team0", "brawl_score_team1", "brawl_avg_round_time_s", "player_match_outcome",
   "ranked_display_badge", "ranked_delta", "ranked_calibration_match", "ranked_used_demotion_protection",
-  "team_abandoned", "abandoned_time_s"];
+  "team_abandoned", "abandoned_time_s", "low_pri_pool"];   // low_pri_pool: low-priority games give no ranked hero points
 function slimHistoryEntry(m) {
   const out = {};
   for (const f of HISTORY_FIELDS) if (m[f] !== undefined) out[f] = m[f];
@@ -8511,7 +8541,8 @@ async function buildHistoryPage(accountId, page, env, ctx, origin = PUBLIC_ORIGI
 // games: [match_id, start, hero_id, won, k, d, a, souls, duration_s, mode (1 ranked, 0 normal, 2 other, 3 street brawl), rating|null, rank_change|null, mvp (1 MVP, 2 key player),
 //         rank badge shown in that ranked game (rank*10+subrank, e.g. 71 = Emissary 1)|null,
 //         not scored (1 = Valve didn't count it: neither a win nor a loss; "won" still says whether their team won),
-//         left (1 = they abandoned the game: Valve gives no ranked hero points for it)]
+//         left (1 = they abandoned the game: Valve gives no ranked hero points for it),
+//         ranked hero points the game gave on that hero (0, 1 or 2; see heroPointsFor)]
 // live = false: use the stored match list, never ask deadlock-api for a new one (the cron's boards use this;
 // a live list per player per run would blow through deadlock-api's hourly limit)
 async function buildHistoryAll(accountId, env, ctx, live = true) {
@@ -8519,6 +8550,7 @@ async function buildHistoryAll(accountId, env, ctx, live = true) {
     (live ? freshHistory(accountId, env, ctx) : getEndpointData(`history:${accountId}`, historyUrl(accountId), CONFIG.TTL.HISTORY, env, ctx, false, null, { staleOk: true })).catch(() => ({}))]);
   const rmap = await getRatingMap(env, idx);
   const all = withFreshSquadGames(extractMatchList(histRes?.data), accountId, idx), mine = rmap.m?.[accountId] || {}, heroes = {};
+  const voided = await nsMatchLevel(env, ctx, all).catch(() => null);
   const games = all.map(m => {
     const brawl = isStreetBrawlMatch(m);
     const rt = brawl ? null : decodeRating(mine[num(m.match_id)]) || (ratingFromIndex(idx, accountId, m.match_id) != null ? { rating: ratingFromIndex(idx, accountId, m.match_id) } : null);
@@ -8528,7 +8560,7 @@ async function buildHistoryAll(accountId, env, ctx, live = true) {
       m.net_worth != null ? num(m.net_worth) : null, num(m.match_duration_s), mode, rt ? Math.round(rt.rating * 10) / 10 : null,
       Number.isFinite(m.ranked_delta) ? m.ranked_delta : null, rt?.mvp ? 1 : rt?.key ? 2 : 0,
       mode === 1 && num(m.ranked_display_badge) > 0 ? num(m.ranked_display_badge) : null, notScored(m.player_match_outcome) ? 1 : 0,
-      leftGame(m.player_match_outcome) ? 1 : 0];
+      leftGame(m.player_match_outcome) || num(m.abandoned_time_s) > 0 ? 1 : 0, heroPointsFor(m, voided)];
   });
   return { player: SQUAD_MAP[accountId], account_id: accountId, heroes, games };
 }
@@ -9718,7 +9750,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "69";
+const SITE_BUILD = "72";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9946,7 +9978,7 @@ async function squadLiveMatches(env) {
 }
 
 const SITE_HOSTS = new Set(["fairfaxstats.com", "www.fairfaxstats.com"]);
-const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|play|test|p|match|vs|almanac|site)(\/|$)/;
+const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|play|test|p|match|vs|yearbook|almanac|site)(\/|$)/;   // /almanac: the Yearbook's old address
 
 // One match, trimmed down for the website's scoreboard (the full scoreboard JSON is over 1 MB).
 const SITE_LANES = { 1: "Yellow", 4: "Blue", 6: "Green" };
@@ -10143,9 +10175,9 @@ async function sitePreview(url, env, ctx) {
   if (top === "imposter" && parts[1]) return { ...base, title: "Imposter · Fairfax party games", desc: "Join the table: everyone gets the same secret hero except one. Give clues, vote out the faker." };
   if (top === "wavelength" && parts[1]) return { ...base, title: "Wavelength · Fairfax party games", desc: "Join the table: one of you gives a hint, everyone turns their needle to match." };
   if (top === "play") return { ...base, title: "Party games · Fairfax", desc: "Wavelength and Imposter for the squad, right in the browser." };
-  if (top === "almanac") {
+  if (top === "yearbook" || top === "almanac") {
     const year = almanacYear(), nm = Object.values(SQUAD_MAP).find(v => v.toLowerCase() === String(parts[1] || "").toLowerCase());
-    return { ...base, title: nm ? `${nm}'s ${year} · The Fairfax Almanac` : `The Fairfax Almanac · ${year}`, desc: nm ? `Every game ${nm} played this year: heroes, best game, streaks, teammates and the year month by month.` : "The squad's year in review: every game, the superlatives, the duos and the year month by month.",
+    return { ...base, url: `https://fairfaxstats.com/yearbook${nm ? `/${nm.toLowerCase()}` : ""}`, title: nm ? `${nm}'s ${year} · The Fairfax Yearbook` : `The Fairfax Yearbook · ${year}`, desc: nm ? `Every game ${nm} played this year: heroes, best game, streaks, teammates and the year month by month.` : "The squad's year in review: every game, the superlatives, the duos and the year month by month.",
       image: `${PUBLIC_ORIGIN}/?type=almanac_image${nm ? `&player=${encodeURIComponent(nm)}` : ""}` };
   }
   if (top === "vs") { const nm = x => Object.values(SQUAD_MAP).find(v => v.toLowerCase() === String(x || "").toLowerCase()); const a = nm(parts[1]), b = nm(parts[2]);
@@ -10525,7 +10557,7 @@ export default {
       return await handleGamePosts(url, env, ctx, RESPONSE_HEADERS);
     }
     // Discord: new pictures, ready-made bot messages, and posting from the site
-    if (/^(vs|pulse|whose|milestone|almanac)_(image|svg)$/.test(mode)) return await handleDiscordImages(mode, url, env, ctx, RESPONSE_HEADERS);
+    if (/^(vs|pulse|whose|milestone|almanac|yearbook)_(image|svg)$/.test(mode)) return await handleDiscordImages(mode.replace(/^yearbook_/, "almanac_"), url, env, ctx, RESPONSE_HEADERS);
     if (mode === "almanac") return new Response(JSON.stringify(await buildAlmanac(almanacYear(url.searchParams.get("year")), env, ctx)), { headers: { ...RESPONSE_HEADERS, "Cache-Control": "public, max-age=300" } });
     if (mode === "discord_card") return await handleDiscordCard(url, env, ctx, RESPONSE_HEADERS);
     if (mode === "discord_post") return await handleDiscordPost(request, env, ctx, RESPONSE_HEADERS);
@@ -11194,7 +11226,7 @@ export default {
 
               // NEW: best-effort Ranked-mode unlock progress, opt-in via include=eligibility
               if (fetchEligibility) {
-                payload.ranked_eligibility = computeRankedEligibility(historyRes.data);
+                payload.ranked_eligibility = computeRankedEligibility(historyRes.data, await nsMatchLevel(env, ctx, extractMatchList(historyRes.data)).catch(() => null));
 
                 payload.ranked_eligibility.likely_eligible_unconfirmed_heroes = [];   // kept for old templates
                 payload.ranked_eligibility.likely_eligible_note = null;
@@ -11819,8 +11851,9 @@ async function runMilestonePosts(env, ctx) {
 // ============================================================
 // THE ALMANAC: the squad's year in review
 // ============================================================
-// Site: /almanac (the squad) and /almanac/<name> (one player). Bot: ?type=almanac_image[&player=],
-// ?type=discord_card&card=almanac[&player=]. Data: ?type=almanac[&year=2026].
+// Shown as "the Yearbook". Site: /yearbook (the squad) and /yearbook/<name> (one player); /almanac still
+// works. Bot: ?type=almanac_image[&player=] (or yearbook_image),
+// ?type=discord_card&card=almanac[&player=] (or card=yearbook). Data: ?type=almanac[&year=2026].
 // Built from every player's full match list (the same rows as the History tab), so the site and the
 // bot always agree. Years run on the squad's clock (UTC+3). Nothing is written to KV: the answer is
 // kept in memory for 10 minutes and in the edge cache for an hour.
@@ -11983,7 +12016,7 @@ async function buildAlmanacSvg(year, playerId, env, ctx) {
     P.forEach(p => { want[`p:${p.id}`] = { url: p.photo, w: 520 }; if (p.heroes[0]?.card) want[`h:${p.id}`] = { url: p.heroes[0].card, w: 160 }; });
     A.awards.slice(0, 8).forEach((a, i) => { if (a.art) want[`a:${i}`] = { url: a.art, w: 360 }; });
     const imgs = await posterImages(env, want);
-    let s = kit.header("THE FAIRFAX ALMANAC", `${year} · every game the five of us played`, [posterDate(), `${fmtNum(sq.games)} games`]);
+    let s = kit.header("THE FAIRFAX YEARBOOK", `${year} · every game the five of us played`, [posterDate(), `${fmtNum(sq.games)} games`]);
     s += almanacTiles(kit, PM, 186, PW - 2 * PM, 150, [["GAMES", fmtNum(sq.games), `${sq.together} together`], ["RECORD", `${fmtNum(sq.wins)}–${fmtNum(sq.losses)}`, sq.games ? `${pct(sq.wins / Math.max(1, sq.wins + sq.losses))} wins` : ""], ["HOURS", fmtNum(sq.hours), "between us"],
       ["KILLS", fmtNum(sq.k), `${fmtNum(sq.a)} assists`], ["MVPS", fmtNum(sq.mvps), "end-of-game"], ["MEDALS", fmtNum(sq.medals), "unlocked this year"]]);
     // five player cards
@@ -12016,7 +12049,7 @@ async function buildAlmanacSvg(year, playerId, env, ctx) {
   const want = { p: { url: p.photo, w: 640 } };
   p.heroes.slice(0, 3).forEach((h, i) => { if (h.gloat) want[`h${i}`] = { url: h.gloat, w: 520 }; });
   const imgs = await posterImages(env, want);
-  let s = kit.header("THE FAIRFAX ALMANAC", `${p.name}'s ${year} · every game on record`, [posterDate(), `${fmtNum(p.games)} games`]);
+  let s = kit.header("THE FAIRFAX YEARBOOK", `${p.name}'s ${year} · every game on record`, [posterDate(), `${fmtNum(p.games)} games`]);
   const y = 190, hgt = PH - 70 - y;
   s += `<rect x="${PM}" y="${y}" width="540" height="${hgt}" rx="14" fill="${K.leather}"/>` + sunburst(PM + 14, y + 14, 512, hgt - 150, p.color, 10) + bust(imgs.p, PM + 14, y + 14, 512, hgt - 150, 10)
     + `<rect x="${PM}" y="${y}" width="540" height="${hgt}" rx="14" fill="none" stroke="${p.color}" stroke-width="6"/>`
@@ -12111,22 +12144,22 @@ async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
       ...d.near.slice(0, 2).map(e => `🎖️ **${e.nm}** is ${e.x.best} of ${e.x.goal} from ${e.b.name}`)].filter(Boolean);
     return out({ title: "💓 Squad pulse", description: lines.join("\n"), image: posterImageUrl(origin, "type=pulse_svg", stamp, { bucketMs: 1800000 }), url: `${SITE_ORIGIN}/`, footer: "Fairfax squad ledger" });
   }
-  if (card === "almanac") {
+  if (card === "almanac" || card === "yearbook") {   // the Yearbook (was the Almanac): both names work
     const year = almanacYear(q.get("year")), p = q.get("player") ? P(q.get("player")) : null;
     if (q.get("player") && !p) return { error: `Pass player=<${Object.values(SQUAD_MAP).join("|")}> or leave it out for the squad.` };
     const A = await buildAlmanac(year, env, ctx), pct = v => `${Math.round(v * 100)}%`;
     const path = `type=almanac_svg&year=${year}${p ? `&player=${p.q}` : ""}`, img2 = posterImageUrl(origin, path, stamp, { bucketMs: 3600000 });
     if (!p) {
       const sq = A.squad;
-      return out({ title: `📰 The Fairfax Almanac · ${year}`, description: [`**${fmtNum(sq.games)}** games · **${fmtNum(sq.wins)}–${fmtNum(sq.losses)}** · **${fmtNum(sq.hours)}** hours between us`,
-        ...A.awards.slice(0, 6).map(a => `${a.shame ? "🍅" : "🏅"} **${a.title}** · ${a.who.join(" & ")} · ${a.big}`)].join("\n"), image: img2, url: `${SITE_ORIGIN}/almanac`, footer: `The Fairfax Almanac · ${year}` });
+      return out({ title: `📰 The Fairfax Yearbook · ${year}`, description: [`**${fmtNum(sq.games)}** games · **${fmtNum(sq.wins)}–${fmtNum(sq.losses)}** · **${fmtNum(sq.hours)}** hours between us`,
+        ...A.awards.slice(0, 6).map(a => `${a.shame ? "🍅" : "🏅"} **${a.title}** · ${a.who.join(" & ")} · ${a.big}`)].join("\n"), image: img2, url: `${SITE_ORIGIN}/yearbook`, footer: `The Fairfax Yearbook · ${year}` });
     }
     const x = A.players.find(r => r.id === p.id);
     if (!x) return { error: `${p.name} has no games in ${year}.` };
     return out({ title: `📰 ${p.name}'s ${year}`, description: [`**${fmtNum(x.games)}** games · **${pct(x.wr)}** wins · **${fmtNum(Math.round(x.hours))}** hours`,
       x.heroes[0] ? `🦸 Most played: **${x.heroes[0].hero}** (${x.heroes[0].games} games, ${pct(x.heroes[0].wr)})` : "", x.best_game ? `⭐ Best game: **${x.best_game.rating.toFixed(1)}%** on ${x.best_game.hero}` : "",
       x.win_streak.n ? `🔥 Longest run: **${x.win_streak.n}** wins in a row` : "", x.best_mate ? `🤝 Best teammate: **${x.best_mate.name}** (${pct(x.best_mate.wr)} in ${x.best_mate.games})` : ""].filter(Boolean).join("\n"),
-      image: img2, url: `${SITE_ORIGIN}/almanac/${p.name.toLowerCase()}`, color: parseInt((x.color || "#D4A62A").slice(1), 16), footer: `The Fairfax Almanac · ${year}` });
+      image: img2, url: `${SITE_ORIGIN}/yearbook/${p.name.toLowerCase()}`, color: parseInt((x.color || "#D4A62A").slice(1), 16), footer: `The Fairfax Yearbook · ${year}` });
   }
   if (card === "whose") {
     const p = await dcWhosePick(env, ctx, q.get("player"), String(q.get("match") || "").replace(/\D/g, ""));
@@ -12136,7 +12169,7 @@ async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
       image: posterImageUrl(origin, path, 0, { bucketMs: 864e5 * 365 }), answer: name, answer_spoiler: `||${name}||`, reveal_image: posterImageUrl(origin, `${path}&reveal=1`, 0, { bucketMs: 864e5 * 365 }),
       url: `${SITE_ORIGIN}/play/whose`, color: 0x7A3F98, footer: "Whose game? · play it on fairfaxstats.com" });
   }
-  return { error: `Unknown card "${card}". Cards: match, player, week, medals, history, board, weekly, vs, pulse, whose, almanac.` };
+  return { error: `Unknown card "${card}". Cards: match, player, week, medals, history, board, weekly, vs, pulse, whose, yearbook (or almanac).` };
 }
 const dcFields = c => ({ ...c, color: String(c.color ?? ""), color_int: c.color ?? null, color_hex: c.color != null ? "#" + Number(c.color).toString(16).padStart(6, "0").toUpperCase() : "" });
 async function handleDiscordCard(url, env, ctx, headers) {

@@ -185,8 +185,8 @@ async function viewHome(soft) {
   const w = d.week, s = w?.summary, potw = w?.potw ? player(w.potw.nickname) : null;
   const wr = s && s.wins + s.losses ? Math.round(100 * s.wins / (s.wins + s.losses)) : null;
   view.innerHTML = intro + `<div id="live" hidden></div><div class="roster ${soft ? "" : "enter"}">${roster}</div>
-    ${almSeason() ? `<a class="alm-ribbon" href="/almanac" id="alm-ribbon"><span class="alm-rbusts">${d.players.map((p, i) => `<span style="--i:${i}">${img(thumb(p.photo, 200), p.name)}</span>`).join("")}</span>
-      <span class="alm-rtxt"><small>${esc(t("Out now"))}</small><b>${esc(t("The Fairfax Almanac {y}", { y: almSeason() }))}</b><span id="alm-rnums">${esc(t("Our year in review: every game, the superlatives, the duos."))}</span></span><span class="alm-rgo">${esc(t("Read the year"))}</span></a>` : ""}
+    ${almSeason() ? `<a class="alm-ribbon" href="/yearbook" id="alm-ribbon"><span class="alm-rbusts">${d.players.map((p, i) => `<span style="--i:${i}">${img(thumb(p.photo, 200), p.name)}</span>`).join("")}</span>
+      <span class="alm-rtxt"><small>${esc(t("Out now"))}</small><b>${esc(t("The Fairfax Yearbook {y}", { y: almSeason() }))}</b><span id="alm-rnums">${esc(t("Our year in review: every game, the superlatives, the duos."))}</span></span><span class="alm-rgo">${esc(t("Read the year"))}</span></a>` : ""}
     <section class="pulse" id="pulse" aria-label="${esc(t("Squad pulse"))}"><div class="pl-grid">${Array.from({ length: 3 }, () => `<div class="skel" style="height:300px"></div>`).join("")}</div></section>
     ${orn()}
     <section aria-labelledby="h-latest" class="home-latest">
@@ -742,7 +742,7 @@ async function viewPlayer(soft, name, tab = "history", arg) {
           <div class="fact"><small>${esc(t("Week avg rating"))}</small><b>${wk?.games ? pct(wk.avg_rating) : "—"}</b></div>
           ${p.last_game ? `<div class="fact"><small>${esc(t("Last squad game"))}</small><b><a class="btn" style="padding:3px 10px;font-size:16px" href="${matchHref(p.last_game.match_id, p.name)}">${esc(resTxt(p.last_game))} · ${esc(p.last_game.hero)} · ${esc(ago(p.last_game.start))}</a></b></div>` : ""}
         </div>
-        <div class="dc-row pf-dc">${dcBtn("player", { player: p.name }, "Post {name}'s card".replace("{name}", p.name))}${dcBtn("week", { player: p.name, week: "current" }, "Post their week")}<a class="btn alm-btn" href="/almanac/${slug(p.name)}">${esc(t("Their year"))}</a></div>
+        <div class="dc-row pf-dc">${dcBtn("player", { player: p.name }, "Post {name}'s card".replace("{name}", p.name))}${dcBtn("week", { player: p.name, week: "current" }, "Post their week")}<a class="btn alm-btn" href="/yearbook/${slug(p.name)}">${esc(t("Their year"))}</a></div>
         <div class="pf-form" id="pf-form" aria-label="${esc(t("Recent games"))}"></div>
       </div>
     </div>
@@ -791,13 +791,12 @@ async function fillTab(box, p, tab, arg) {
 const HS = { who: null, mode: "all", result: "all", hero: 0, sort: "date", dir: -1, per: 20 };
 const HX_ITEMS = new Map(); // "player:match" -> items in buy order
 const HX_COLS = [["date", "Game"], ["hero", "Hero"], ["k", "K"], ["d", "D"], ["a", "A"], ["kda", "KDA"], ["souls", "Souls"], ["dur", "Time"], ["rating", "Rating"], ["rp", "Rank"]];
-const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1 });
+const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1, pts: g[16] ?? null });
 // Ranked hero points, like the Heroes tab of the in-game profile: 30 points unlock a hero for ranked.
-// Every ranked and unranked game counts (not Street Brawl or custom lobbies): a win is 2 points, a loss 1.
-// A game they abandoned gives nothing, nor does one cancelled in the first minutes; a forgiven loss that
-// was played out still gives 1.
+// The server works out what each game gave (win 2, loss 1; Street Brawl, custom lobbies, abandoned and
+// low-priority games give nothing; checked hero by hero against the game), so the site just adds them up.
 const HERO_PTS = 30;
-const heroPts = r => (r.mode !== 0 && r.mode !== 1) || r.left ? 0 : r.ns ? (r.dur > 180 ? 1 : 0) : r.won ? 2 : 1;
+const heroPts = r => r.pts != null ? r.pts : (r.mode !== 0 && r.mode !== 1) || r.left ? 0 : r.ns ? (r.dur > 180 ? 1 : 0) : r.won ? 2 : 1;
 const hxModeOf = { 1: "ranked", 0: "unranked", 2: "other", 3: "brawl" };
 const HX_SORTS = [["date", "Date"], ["rating", "Rating"], ["k", "Kills"], ["d", "Deaths"], ["a", "Assists"], ["kda", "KDA"], ["souls", "Souls"], ["dur", "Game length"], ["rp", "Rank points"], ["hero", "Hero"]];
 const hxItems = it => it?.length ? itemSlots({ items: it }) : `<span class="gc-noitems">${esc(t("No build recorded"))}</span>`;
@@ -3087,9 +3086,9 @@ async function homePulse(box, d) {
     </div>`;
 }
 
-// ---------- the Almanac: the year in review ----------
-// One answer from the worker (?type=almanac) feeds the squad's year (/almanac) and each player's
-// (/almanac/<name>), so the pages and the bot's pictures always say the same thing.
+// ---------- the Yearbook (was "the Almanac"): the year in review ----------
+// One answer from the worker (?type=almanac) feeds the squad's year (/yearbook) and each player's
+// (/yearbook/<name>), so the pages and the bot's pictures always say the same thing.
 // December and January: the home page carries the Almanac's ribbon (the year it covers)
 const almSeason = () => { const d = new Date(Date.now() + 10800000), m = d.getUTCMonth(); return m === 11 ? d.getUTCFullYear() : m === 0 ? d.getUTCFullYear() - 1 : 0; };
 const ALM_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -3102,7 +3101,7 @@ const almFaces = nm => `<span class="alm-face" style="--c:${esc(ALM.color[nm] ||
 const ALM = { color: {} };
 // the picker: five faces in their own colours, the squad's year first
 function almPick(A, cur) {
-  return `<nav class="alm-pick" aria-label="${esc(t("Whose year"))}"><a href="/almanac" ${!cur ? 'aria-current="page"' : ""} class="alm-all"><span>${esc(t("Squad"))}</span></a>${A.players.map(p => `<a href="/almanac/${slug(p.name)}" ${cur === p.name ? 'aria-current="page"' : ""} style="--c:${esc(p.color)}">${img(thumb(p.photo, 96, 96), p.name)}<span>${esc(p.name)}</span></a>`).join("")}</nav>`;
+  return `<nav class="alm-pick" aria-label="${esc(t("Whose year"))}"><a href="/yearbook" ${!cur ? 'aria-current="page"' : ""} class="alm-all"><span>${esc(t("Squad"))}</span></a>${A.players.map(p => `<a href="/yearbook/${slug(p.name)}" ${cur === p.name ? 'aria-current="page"' : ""} style="--c:${esc(p.color)}">${img(thumb(p.photo, 96, 96), p.name)}<span>${esc(p.name)}</span></a>`).join("")}</nav>`;
 }
 function almTiles(list) {
   return `<div class="alm-tiles">${list.map(([l, v, sub, cls]) => `<div class="alm-tile ${cls || ""}"><small>${esc(t(l))}</small><b>${v}</b>${sub ? `<span>${sub}</span>` : ""}</div>`).join("")}</div>`;
@@ -3138,7 +3137,7 @@ function almTogether(A) {
   </div>`;
 }
 async function viewAlmanac(soft, who) {
-  if (!soft) view.innerHTML = `<div class="head"><div><h1>${esc(t("The Fairfax Almanac"))}</h1></div></div>${skeleton(5, 110)}`;
+  if (!soft) view.innerHTML = `<div class="head"><div><h1>${esc(t("The Fairfax Yearbook"))}</h1></div></div>${skeleton(5, 110)}`;
   const [d, A] = await Promise.all([siteData(), api("type=almanac", 300000)]);
   A.players.forEach(p => { ALM.color[p.name] = p.color; });
   if (who) { const p = A.players.find(x => x.name.toLowerCase() === String(who).toLowerCase()); if (p) return almPlayer(A, p, d); }
@@ -3147,7 +3146,7 @@ async function viewAlmanac(soft, who) {
   const months = sq.months.map(m => ({ total: m.total, by: m.by }));
   const busiest = sq.months.reduce((b, m) => m.total > b.total ? m : b, sq.months[0]);
   view.innerHTML = `<article class="alm">
-    <header class="wk-mast alm-mast"><div><p class="wk-kicker">${esc(t("Year in review"))}</p><h1 class="wk-title">${esc(t("The Fairfax Almanac"))}</h1><p class="wk-sub"><b>${A.year}</b> · ${esc(t("every game the five of us played"))} · ${esc(asOf)}</p></div>${almPick(A)}</header>
+    <header class="wk-mast alm-mast"><div><p class="wk-kicker">${esc(t("Year in review"))}</p><h1 class="wk-title">${esc(t("The Fairfax Yearbook"))}</h1><p class="wk-sub"><b>${A.year}</b> · ${esc(t("every game the five of us played"))} · ${esc(asOf)}</p></div>${almPick(A)}</header>
     <section class="alm-lead">
       <h2 class="wk-head">${esc(t("{g} games. {h} hours. {w} wins.", { g: n(sq.games), h: n(sq.hours), w: n(sq.wins) }))}</h2>
       <div class="wk-wl" aria-label="${esc(t("{w} wins, {l} losses", { w: sq.wins, l: sq.losses }))}"><i style="flex:${sq.wins}"></i><i style="flex:${sq.losses}"></i></div>
@@ -3158,7 +3157,7 @@ async function viewAlmanac(soft, who) {
     <section class="alm-card alm-chart">${almMonths(months, { stacked: true, P })}
       <div class="alm-legend">${P.map(p => `<span><i style="background:${esc(p.color)}"></i>${esc(p.name)}</span>`).join("")}${busiest?.total ? `<span class="alm-busy">${esc(t("Busiest: {m}, {n} games", { m: ALM_MON[busiest.m], n: busiest.total }))}</span>` : ""}</div></section>
     <h2 class="wk-sec">${esc(t("Five files"))}</h2>
-    <div class="alm-files">${P.slice().sort((a, b) => b.games - a.games).map((p, i) => `<a class="alm-file" href="/almanac/${slug(p.name)}" style="--c:${esc(p.color)};--i:${i}">
+    <div class="alm-files">${P.slice().sort((a, b) => b.games - a.games).map((p, i) => `<a class="alm-file" href="/yearbook/${slug(p.name)}" style="--c:${esc(p.color)};--i:${i}">
       <span class="alm-bust">${img(thumb(p.photo, 360), p.name)}</span>
       <span class="alm-fname">${esc(p.name)}</span>
       <span class="alm-fline"><b>${n(p.games)}</b> ${esc(t("games"))} · <b>${n(Math.round(p.hours))}</b> h</span>
@@ -3168,8 +3167,8 @@ async function viewAlmanac(soft, who) {
     ${A.awards.length ? `<h2 class="wk-sec">${esc(t("Superlatives"))}</h2><div class="wk-awards2 alm-awards">${A.awards.map(almAward).join("")}</div>` : ""}
     <h2 class="wk-sec">${esc(t("Together"))}</h2>${almTogether(A)}
     <h2 class="wk-sec">${esc(t("Pictures for Discord"))}</h2>
-    <div class="dc-row wk-dc">${dcBtn("almanac", {}, "Post the Almanac to Discord")}</div>
-    <div class="shots">${shot(`/?type=almanac_image`, t("The Fairfax Almanac · {y}", { y: A.year }), `/?type=almanac_image`)}</div>
+    <div class="dc-row wk-dc">${dcBtn("almanac", {}, "Post the Yearbook to Discord")}</div>
+    <div class="shots">${shot(`/?type=almanac_image`, t("The Fairfax Yearbook · {y}", { y: A.year }), `/?type=almanac_image`)}</div>
   </article>`;
   wireTips();
 }
@@ -3186,7 +3185,7 @@ function almPlayer(A, p, d) {
   const ws = p.win_streak, ls = p.loss_streak, bd = p.busiest_day, bm = p.best_month;
   const headline = p.games ? t("{name} played {g} games, won {w} and spent {h} hours in the Cursed Apple.", { name: p.name, g: n(p.games), w: almPct(p.wr), h: n(Math.round(p.hours)) }) : t("No games yet this year.");
   view.innerHTML = `<article class="alm alm-p" style="--c:${esc(p.color)}">
-    <header class="wk-mast alm-mast"><div><p class="wk-kicker">${esc(t("The Fairfax Almanac · {y}", { y: A.year }))}</p><h1 class="wk-title">${esc(t("{name}'s {y}", { name: p.name, y: A.year }))}</h1><p class="wk-sub">${esc(headline)}</p></div>${almPick(A, p.name)}</header>
+    <header class="wk-mast alm-mast"><div><p class="wk-kicker">${esc(t("The Fairfax Yearbook · {y}", { y: A.year }))}</p><h1 class="wk-title">${esc(t("{name}'s {y}", { name: p.name, y: A.year }))}</h1><p class="wk-sub">${esc(headline)}</p></div>${almPick(A, p.name)}</header>
     <section class="alm-hero">
       <div class="alm-frame"><span class="alm-bust big">${img(thumb(p.photo, 520), p.name)}</span><span class="alm-plaque"><b>${esc(p.name)}</b><small>${esc(p.peak ? t("Season peak {r}", { r: p.peak }) : t("{n} heroes played", { n: p.heroes_played }))}</small></span></div>
       <div class="alm-herot">
@@ -3378,13 +3377,15 @@ async function tabRivals(box, p) {
 }
 
 let token = 0, lastSection = null;
-const sectionOf = parts => { const top = parts[0] || ""; return top === "p" ? `p:${(parts[1] || "").toLowerCase()}` : top === "match" ? `match:${parts[1]}` : top === "almanac" ? `almanac:${(parts[1] || "").toLowerCase()}` : top === "site" ? "" : top; };
+const sectionOf = parts => { const top = parts[0] || ""; return top === "p" ? `p:${(parts[1] || "").toLowerCase()}` : top === "match" ? `match:${parts[1]}` : top === "yearbook" ? `yearbook:${(parts[1] || "").toLowerCase()}` : top === "site" ? "" : top; };
 function navigate(href, replace) {
   try { history.replaceState({ ...(history.state || {}), y: scrollY }, ""); } catch (e) {}
   if (replace) history.replaceState({ y: 0 }, "", href); else history.pushState({ y: 0 }, "", href);
   route();
 }
 async function route(restoreY) {
+  // the Almanac is the Yearbook now: old /almanac links land on the same page
+  if (/^\/almanac(\/|$)/.test(location.pathname)) try { history.replaceState(history.state, "", location.pathname.replace(/^\/almanac/, "/yearbook") + location.search); } catch (e) {}
   const parts = location.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const top = parts[0] === "site" ? "" : (parts[0] || "");
   const section = sectionOf(parts);
@@ -3408,7 +3409,7 @@ async function route(restoreY) {
     else if (top === "weekly") await viewWeekly(soft, parts[1] === "current" ? "current" : "last");
     else if (top === "boards") await viewBoards(soft, parts[1]);
     else if (top === "vs") await viewVs(soft, parts[1], parts[2]);
-    else if (top === "almanac") await viewAlmanac(soft, parts[1]);
+    else if (top === "yearbook" || top === "almanac") await viewAlmanac(soft, parts[1]);
     else if (top === "memories") await viewMemories(soft);
     else if (top === "play" && parts[1] === "questions") viewQuestions();
     else if (top === "play" && parts[1] === "whose") await viewWhose();
@@ -3420,8 +3421,8 @@ async function route(restoreY) {
     else if (top === "test") await viewTest();
     else if (top && top !== "site") view.innerHTML = `<div class="head"><div><h1>${esc(t("Page not found"))}</h1><p class="lede">${esc(t("There's nothing at this address. It may be an old link."))}</p></div></div><div class="row"><a class="btn" href="/">${esc(t("Go to the squad"))}</a><a class="btn" href="/games">${esc(t("Squad games"))}</a><a class="btn" href="/play">${esc(t("Party games"))}</a></div>`;
     else await viewHome(soft);
-    const titles = { almanac: "The Almanac", vs: "Head to head", games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", play: "Party games", test: "Test bench", items: "Items" };
-    document.title = `${(top === "p" || top === "almanac") && parts[1] ? parts[1] + " · " : ""}${top !== "p" && titles[top] ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
+    const titles = { yearbook: "The Yearbook", vs: "Head to head", games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", play: "Party games", test: "Test bench", items: "Items" };
+    document.title = `${(top === "p" || top === "yearbook") && parts[1] ? parts[1] + " · " : ""}${top !== "p" && titles[top] ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
     if (restoreY != null && me === token) window.scrollTo({ top: restoreY });
   } catch (e) {
     if (me !== token) return;
