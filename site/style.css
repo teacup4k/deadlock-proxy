@@ -2881,7 +2881,10 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
 .wg-card.lost{--res:var(--loss)}
 .wg-art{position:relative;min-height:250px;margin-inline-start:6px;clip-path:polygon(0 0,100% 0,86% 100%,0 100%);background:radial-gradient(85% 70% at 44% 100%,color-mix(in srgb,var(--res) 58%,#3A2A1C),transparent 72%),repeating-conic-gradient(from -90deg at 44% 112%,rgba(255,236,190,.075) 0 6deg,transparent 6deg 12deg),#1E150E}
 .wg-art img{position:absolute;inset:14px auto 0 2%;width:90%;height:calc(100% - 14px);object-fit:contain;object-position:50% 100%}
-.wg-card.hard .wg-art img{filter:brightness(0) drop-shadow(0 0 1px rgba(255,236,190,.6))}
+/* no hero yet: a blank plate, no silhouette (its outline gave the hero away) */
+.wg-card.veiled{--res:var(--brass)}
+.wg-art.blank{background:radial-gradient(80% 70% at 45% 40%,#3A2818,#1C140D)}
+.wg-qm{position:absolute;inset:0 14% 0 0;display:grid;place-items:center;font:400 150px/1 var(--display);color:rgba(217,184,102,.5);text-shadow:0 4px 18px rgba(0,0,0,.5)}
 .wg-res{position:absolute;left:10px;bottom:10px;font:400 22px/1 var(--display);color:#FFFDF7;padding:4px 12px 3px;border-radius:5px;background:var(--res);border:2px solid rgba(255,253,247,.55);transform:rotate(-5deg)}
 .wg-info{display:grid;align-content:center;gap:10px;padding:18px 24px}
 .wg-hero{display:flex;align-items:center;gap:10px}
@@ -3276,3 +3279,36 @@ a.wk-aw2{text-decoration:none;color:inherit}
 .rkh-all{all:unset;box-sizing:border-box;display:block;margin:10px auto 0;padding:6px 16px;border-radius:999px;border:1.5px solid var(--rule);font:600 15px var(--cond);color:var(--ink-2);cursor:pointer}
 .rkh-all:hover{border-color:var(--brass);color:var(--ink)}
 .rkh-all:focus-visible{outline:3px solid var(--brass-lt);outline-offset:2px}
+
+/* Whose game? clue ladder */
+.wg-info{grid-template-columns:minmax(0,1fr);align-content:start}
+.wg-worth{margin-left:auto;padding:4px 12px 3px;border-radius:999px;background:var(--gold);color:var(--ink);font:700 15px var(--cond);white-space:nowrap}
+.wg-clue{display:grid;gap:7px;padding-top:9px;border-top:1px dashed var(--line)}
+.wg-clue>small{font:700 13px var(--cond);text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3)}
+.wg-clue.on>small{color:var(--gold-dk)}
+.wg-clue.on{animation:wgClue .35s ease-out}
+@keyframes wgClue{from{opacity:0;transform:translateY(6px)}}
+.wg-lock{font:600 15px var(--cond);color:var(--ink-3);opacity:.55}
+.wg-items{display:flex;flex-wrap:wrap;gap:7px}
+.wg-items .it{width:46px;height:46px;border-radius:9px}
+.wg-items .it img{width:34px;height:34px}
+.wg-items.named{gap:8px 16px}
+.wg-itm{display:inline-flex;align-items:center;gap:8px;font:600 17px var(--cond);color:var(--ink)}
+.wg-stat{display:flex;align-items:center;gap:6px 22px;flex-wrap:wrap}
+.wg-clue .wg-kda{font-size:46px}.wg-clue .wg-kda i{font-size:32px}
+.wg-heroname{font:400 28px/1 var(--display);color:var(--ink)}
+.wg-meta .up{color:var(--win)}.wg-meta .down{color:var(--loss)}
+@media (max-width:640px){
+  /* phones: the picture becomes a strip on top, so the clues get the full width */
+  .wg-card{grid-template-columns:minmax(0,1fr)}
+  .wg-art{min-height:132px;margin:0;clip-path:none}
+  .wg-art img{inset:10px 0 0 0;width:100%;height:calc(100% - 10px)}
+  .wg-qm{inset:0;font-size:84px}
+  .wg-hero{flex-wrap:wrap}
+  .wg-worth{margin-left:0;font-size:13px}
+  .wg-items .it{width:38px;height:38px}.wg-items .it img{width:28px;height:28px}
+  .wg-itm{font-size:15px}
+  .wg-clue .wg-kda{font-size:34px}.wg-clue .wg-kda i{font-size:24px}
+}
+.wg-more{justify-content:center;margin-top:14px}
+.wg-more .btn:not(:disabled){border-color:var(--gold-dk);background:linear-gradient(180deg,#F2D589,#D9B866);color:var(--ink)}

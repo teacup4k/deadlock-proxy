@@ -2966,8 +2966,18 @@ async function viewTest() {
 }
 
 // ---------- router: real addresses (fairfaxstats.com/weekly, /p/teacup/medals …) ----------
-// ---------- party: Whose game? A real game from the ledger - guess which of the five played it ----------
-const WG = { rounds: 10, round: 0, score: 0, streak: 0, cur: null, done: false, hard: false, log: [] }, WG_BEST = "ffx-whose-best";
+// ---------- party: Whose game? A real game from the ledger, one clue at a time ----------
+// The clues get easier as they go, and the order comes from our own games (Dec 2026): over 2,000 of the
+// squad's games, how often a guess built on only what's shown picks the right one of the five (20% is a
+// blind guess): 3 items from the build 53% · 6 items 66% · the whole build with K/D/A and souls 75% ·
+// when and with whom 81% · the hero 84%. The hero alone is 72%, the strongest single clue, so it's last
+// (and never shown in hard mode). The first items are the cheapest of their final build: they give the
+// least away. Guess early for more points.
+const WG = { rounds: 10, round: 0, score: 0, right: 0, streak: 0, cur: null, next: null, done: false, hard: false, log: [] }, WG_BEST = "ffx-whose-best";
+const WG_CLUES = ["Three items from their build", "Three more items", "The whole build, K/D/A and souls", "When, and with whom", "The hero"];
+const wgSteps = () => WG.hard ? 4 : 5;
+const wgWorth = c => wgSteps() - c.step + 1 + (WG.hard ? 1 : 0);   // normal 5 → 1, hard 5 → 2
+const wgBestKey = () => `ffx-whose-pts-${WG.hard ? "hard" : "normal"}`;
 let WG_POOL = null;
 async function wgPool(d) {
   if (WG_POOL) return WG_POOL;
@@ -2979,59 +2989,96 @@ function wgPick(pool) {
   // every player equally likely, so the one with the most games isn't always the answer
   const who = pool[Math.floor(Math.random() * pool.length)], recent = who.rows.filter(r => r.start > Date.now() / 1000 - 400 * 86400);
   const list = recent.length > 30 ? recent : who.rows, r = list[Math.floor(Math.random() * list.length)];
-  return { who: who.p, r, hero: who.h.heroes[r.hero] || [], mates: pool.filter(x => x !== who && x.ids.has(r.id)).length };
+  return { who: who.p, r, hero: who.h.heroes[r.hero] || [], mates: pool.filter(x => x !== who && x.ids.has(r.id)).length, step: 1 };
 }
+// a game whose build is on record (the match report has their final items); a few tries, then whatever we have
+async function wgNext(pool) {
+  let c = null;
+  for (let i = 0; i < 5; i++) {
+    c = wgPick(pool);
+    try { const md = await api(`type=match_data&match_id=${c.r.id}`, 3600000); c.items = ((md.players || []).find(p => p.id === String(c.who.id))?.items || []).filter(x => x.name); } catch (e) { c.items = []; }
+    if (c.items.length >= 6) break;
+  }
+  if (c.items.length < 6) c.step = 3;   // no build to show: start at the stats
+  c.byCost = c.items.slice().sort((a, b) => (a.cost || 0) - (b.cost || 0) || (a.s ?? 0) - (b.s ?? 0));
+  return c;
+}
+const wgBuyOrder = list => list.slice().sort((a, b) => (a.s ?? 1e9) - (b.s ?? 1e9));
 function wgCard(c, answered) {
-  const r = c.r, hero = c.hero, art = (r.won ? hero[2] : hero[3]) || hero[1], g = r.rating != null ? gradeOf(r.rating) : null;
-  const hide = WG.hard && !answered;
-  return `<div class="wg-card ${r.won ? "won" : "lost"} ${hide ? "hard" : ""}">
-    <div class="wg-art">${img(thumb(art, 360), hide ? "" : hero[0] || "")}<span class="wg-res">${esc(t(r.won ? "Win" : "Loss"))}</span></div>
+  const r = c.r, hero = c.hero, open = answered ? 99 : c.step, heroOn = answered || (!WG.hard && open >= 5);
+  const art = (r.won ? hero[2] : hero[3]) || hero[1], g = r.rating != null ? gradeOf(r.rating) : null, statsOn = open >= 3;
+  const items = list => `<div class="wg-items">${wgBuyOrder(list).map(x => itemTile(x)).join("")}</div>`;
+  const named = list => `<div class="wg-items named">${wgBuyOrder(list).map(x => `<span class="wg-itm">${itemTile(x)}<span>${esc(x.name)}</span></span>`).join("")}</div>`;
+  const clue = (n, body) => {
+    if (n > wgSteps() && !answered) return "";
+    const on = open >= n;
+    return `<div class="wg-clue ${on ? "on" : ""}" style="--i:${n}"><small>${esc(t("Clue {n}", { n }))} · ${esc(t(WG_CLUES[n - 1]))}</small>${on ? body() : `<span class="wg-lock">${esc(t("Not yet"))}</span>`}</div>`;
+  };
+  const when = new Date(r.start * 1000);
+  return `<div class="wg-card ${statsOn ? (r.won ? "won" : "lost") : "veiled"}">
+    <div class="wg-art ${heroOn ? "" : "blank"}">${heroOn ? img(thumb(art, 360), hero[0] || "") : `<b class="wg-qm" aria-hidden="true">?</b>`}${statsOn ? `<span class="wg-res">${esc(t(r.won ? "Win" : "Loss"))}</span>` : ""}</div>
     <div class="wg-info">
-      <div class="wg-hero">${hide ? `<b class="wg-mys">${esc(t("Mystery hero"))}</b>` : `<b>${esc(hero[0] || "?")}</b>`}${r.mvp === 1 ? `<span class="tag">MVP</span>` : ""}</div>
-      <div class="wg-meta">${hxModeTag(r)}<span>${esc(day(r.start))}</span><span>· ${clock(r.dur)}</span><span class="wg-hint">${esc(c.mates ? t(c.mates === 1 ? "With 1 of the squad" : "With {n} of the squad", { n: c.mates }) : t("No one else from the squad"))}</span></div>
-      <div class="wg-kda"><b>${r.k}</b><i>/</i><b class="d">${r.d}</b><i>/</i><b>${r.a}</b></div>
-      <div class="wg-row">${g ? `<span class="gc-seal" style="--g:${g.color}">${esc(g.grade)}</span><span><b>${r.rating.toFixed(1)}</b><small>${esc(t("rating"))}</small></span>` : ""}${r.souls != null ? `<span><b>${k(r.souls)}</b><small>${esc(t("souls"))}</small></span>` : ""}${r.rp ? `<span><b class="${r.rp > 0 ? "up" : "down"}">${signed(r.rp)}</b><small>${esc(t("rank pts"))}</small></span>` : ""}</div>
+      <div class="wg-hero">${heroOn ? `<b>${esc(hero[0] || "?")}</b>` : `<b class="wg-mys">${esc(t("Mystery game"))}</b>`}${statsOn && r.mvp === 1 ? `<span class="tag">MVP</span>` : ""}${!answered ? `<span class="wg-worth">${esc(t(wgWorth(c) === 1 ? "Worth 1 point" : "Worth {n} points", { n: wgWorth(c) }))}</span>` : ""}</div>
+      ${c.items.length >= 6 ? clue(1, () => named(c.byCost.slice(0, 3))) + clue(2, () => named(c.byCost.slice(3, 6))) : ""}
+      ${clue(3, () => `${c.items.length ? items(c.items) : ""}<div class="wg-stat"><div class="wg-kda"><b>${r.k}</b><i>/</i><b class="d">${r.d}</b><i>/</i><b>${r.a}</b></div>
+        <div class="wg-row">${g ? `<span class="gc-seal" style="--g:${g.color}">${esc(g.grade)}</span><span><b>${r.rating.toFixed(1)}</b><small>${esc(t("rating"))}</small></span>` : ""}${r.souls != null ? `<span><b>${k(r.souls)}</b><small>${esc(t("souls"))}</small></span>` : ""}<span><b>${clock(r.dur)}</b><small>${esc(t("long"))}</small></span></div></div>`)}
+      ${clue(4, () => `<div class="wg-meta">${hxModeTag(r)}<span>${esc(day(r.start))}</span><span>· ${esc(when.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))}</span>${r.rp ? `<span>· <b class="${r.rp > 0 ? "up" : "down"}">${signed(r.rp)}</b> ${esc(t("rank pts"))}</span>` : ""}<span class="wg-hint">${esc(c.mates ? t(c.mates === 1 ? "With 1 of the squad" : "With {n} of the squad", { n: c.mates }) : t("No one else from the squad"))}</span></div>`)}
+      ${clue(5, () => `<div class="wg-meta"><b class="wg-heroname">${esc(hero[0] || "?")}</b></div>`)}
     </div></div>`;
 }
 function wgDraw(d) {
   const box = $("#wg"); if (!box) return;
-  const best = Number(store.get(WG_BEST)) || 0;
+  const best = Number(store.get(WG_BEST)) || 0, bestPts = Number(store.get(wgBestKey())) || 0, max = WG.rounds * 5;
   if (WG.done) {
-    const verdict = WG.score >= 9 ? "Squad historian" : WG.score >= 7 ? "You know the squad" : WG.score >= 5 ? "Not bad" : WG.score >= 3 ? "Do you even play with them?" : "Stranger danger";
-    box.innerHTML = `<div class="wg-end"><small>${esc(t("Final score"))}</small><b class="wg-final">${WG.score}<i>/</i>${WG.rounds}</b><h2>${esc(t(verdict))}</h2>
-      <div class="wg-dots">${WG.log.map(x => `<i class="${x ? "ok" : "no"}"></i>`).join("")}</div>
-      <p class="muted">${esc(t("Best on this device: {n} in a row", { n: best }))}</p>
+    const v = WG.score / max, verdict = v >= .8 ? "Squad historian" : v >= .6 ? "You know the squad" : v >= .4 ? "Not bad" : v >= .2 ? "Do you even play with them?" : "Stranger danger";
+    box.innerHTML = `<div class="wg-end"><small>${esc(t(WG.hard ? "Final score · hard mode" : "Final score"))}</small><b class="wg-final">${WG.score}<i>/</i>${max}</b><h2>${esc(t(verdict))}</h2>
+      <div class="wg-dots">${WG.log.map(x => `<i class="${x ? "ok" : "no"}" ${x ? `title="${x}"` : ""}>${x ? x : ""}</i>`).join("")}</div>
+      <p class="muted">${esc(t("{r} of {n} right. Best score on this device: {b}", { r: WG.right, n: WG.rounds, b: bestPts }))}</p>
       <div class="row" style="justify-content:center"><button class="btn primary" type="button" data-wg="again">${esc(t("Play again"))}</button><button class="btn" type="button" data-wg="mode">${esc(t(WG.hard ? "Switch to normal" : "Try hard mode"))}</button></div></div>`;
     return;
   }
-  const c = WG.cur, ans = c.answer;
-  box.innerHTML = `<div class="wg-top"><span>${esc(t("Round {n} of {m}", { n: WG.round, m: WG.rounds }))}</span><span class="wg-pips">${Array.from({ length: WG.rounds }, (_, i) => `<i class="${WG.log[i] === true ? "ok" : WG.log[i] === false ? "no" : i === WG.round - 1 ? "on" : ""}"></i>`).join("")}</span>
-      <span><b>${WG.score}</b> ${esc(t("right"))}</span><span class="wg-streak ${WG.streak >= 3 ? "hot" : ""}">${esc(t("Streak {n}", { n: WG.streak }))}</span><span class="muted">${esc(t("Best {n}", { n: best }))}</span></div>
+  const c = WG.cur, ans = c.answer, ok = ans && ans === c.who.name, last = c.step >= wgSteps();
+  box.innerHTML = `<div class="wg-top"><span>${esc(t("Round {n} of {m}", { n: WG.round, m: WG.rounds }))}</span><span class="wg-pips">${Array.from({ length: WG.rounds }, (_, i) => `<i class="${WG.log[i] > 0 ? "ok" : WG.log[i] === 0 ? "no" : i === WG.round - 1 ? "on" : ""}"></i>`).join("")}</span>
+      <span><b>${WG.score}</b> ${esc(t("points"))}</span><span class="wg-streak ${WG.streak >= 3 ? "hot" : ""}">${esc(t("Streak {n}", { n: WG.streak }))}</span><span class="muted">${esc(t("Best {n} in a row", { n: best }))}</span></div>
     ${wgCard(c, !!ans)}
-    <p class="wg-q">${esc(t(ans ? (ans === c.who.name ? "Right!" : "Nope.") : "Whose game was this?"))}${ans ? ` <span>${esc(t("It was {name}.", { name: c.who.name }))}</span>` : ""}</p>
+    ${ans ? "" : `<div class="row wg-more"><button class="btn" type="button" data-wg="clue" ${last ? "disabled" : ""}>${esc(last ? t("That's every clue") : t("Next clue: {c} (worth {n})", { c: t(WG_CLUES[c.step]), n: wgWorth(c) - 1 }))}</button></div>`}
+    <p class="wg-q">${ans ? `${esc(t(ok ? "Right!" : "Nope."))} <span>${esc(ok ? t(c.got === 1 ? "+1 point. It was {name}." : "+{n} points. It was {name}.", { n: c.got, name: c.who.name }) : t("It was {name}.", { name: c.who.name }))}</span>` : esc(t("Whose game was this?"))}</p>
     <div class="wg-faces">${d.players.map(p => `<button type="button" class="wg-face ${ans ? (p.name === c.who.name ? "right" : p.name === ans ? "wrong" : "dim") : ""}" data-who="${esc(p.name)}" ${ans ? "disabled" : ""}>${img(thumb(p.photo, 200, 200), p.name)}<span>${esc(p.name)}</span></button>`).join("")}</div>
     ${ans ? `<div class="row wg-next"><button class="btn primary" type="button" data-wg="next">${esc(t(WG.round >= WG.rounds ? "See the score" : "Next game"))}</button><a class="btn" href="${matchHref(c.r.id, c.who.name)}">${esc(t("Open this game"))}</a></div>` : ""}`;
 }
 async function viewWhose() {
   wvClose();
-  view.innerHTML = `<div id="wg-page"><a class="back" href="/play">${esc(t("Party games"))}</a><div class="head"><div><h1>${esc(t("Whose game?"))}</h1><p class="lede">${esc(t("A real game from the ledger. Guess which of the five played it. Ten rounds."))}</p></div>
+  view.innerHTML = `<div id="wg-page"><a class="back" href="/play">${esc(t("Party games"))}</a><div class="head"><div><h1>${esc(t("Whose game?"))}</h1><p class="lede">${esc(t("A real game from the ledger, one clue at a time: three of their items first, the hero last. Guess early for more points. Ten rounds."))}</p></div>
       <div class="wg-acts"><div class="seg wg-mode" role="group"><button type="button" data-wg="normal" aria-pressed="${!WG.hard}">${esc(t("Normal"))}</button><button type="button" data-wg="hard" aria-pressed="${WG.hard}">${esc(t("Hard: no hero"))}</button></div>${dcBtn("whose", {}, "Quiz the squad in Discord")}</div></div>
     <div id="wg">${skeleton(2, 220)}</div></div>`;
   const d = await siteData(), pool = await wgPool(d);
   if (!$("#wg")) return;
   if (!pool.length) { $("#wg").innerHTML = `<div class="note">${esc(t("No games to play with yet."))}</div>`; return; }
-  const start = () => { Object.assign(WG, { round: 1, score: 0, streak: 0, done: false, log: [] }); WG.cur = wgPick(pool); wgDraw(d); };
-  start();
-  $("#wg-page").onclick = e => {
+  let busy = false;
+  const deal = async () => {   // the next game (already being fetched in the background), then fetch the one after
+    busy = true;
+    const c = await (WG.next || wgNext(pool)); WG.next = wgNext(pool);
+    busy = false; WG.cur = c; return c;
+  };
+  const start = async () => { Object.assign(WG, { round: 1, score: 0, right: 0, streak: 0, done: false, log: [], cur: null }); $("#wg").innerHTML = skeleton(2, 220); await deal(); wgDraw(d); };
+  await start();
+  $("#wg-page").onclick = async e => {
+    if (busy) return;
     const f = e.target.closest("[data-who]");
-    if (f && !WG.cur.answer) {
-      const ok = f.dataset.who === WG.cur.who.name; WG.cur.answer = f.dataset.who; WG.log.push(ok);
-      if (ok) { WG.score++; WG.streak++; if (WG.streak > (Number(store.get(WG_BEST)) || 0)) store.set(WG_BEST, String(WG.streak)); } else WG.streak = 0;
+    if (f && WG.cur && !WG.cur.answer) {
+      const c = WG.cur, ok = f.dataset.who === c.who.name; c.answer = f.dataset.who; c.got = ok ? wgWorth(c) : 0; WG.log.push(c.got);
+      if (ok) { WG.score += c.got; WG.right++; WG.streak++; if (WG.streak > (Number(store.get(WG_BEST)) || 0)) store.set(WG_BEST, String(WG.streak)); } else WG.streak = 0;
+      if (WG.round >= WG.rounds && WG.score > (Number(store.get(wgBestKey())) || 0)) store.set(wgBestKey(), String(WG.score));
       wgDraw(d); return;
     }
     const b = e.target.closest("[data-wg]"); if (!b) return;
     const act = b.dataset.wg;
-    if (act === "next") { if (WG.round >= WG.rounds) WG.done = true; else { WG.round++; WG.cur = wgPick(pool); } wgDraw(d); $("#wg")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+    if (act === "clue" && WG.cur && !WG.cur.answer && WG.cur.step < wgSteps()) { WG.cur.step++; wgDraw(d); }
+    else if (act === "next") {
+      if (WG.round >= WG.rounds) { WG.done = true; wgDraw(d); return; }
+      b.disabled = true; b.textContent = t("Shuffling the ledger…");
+      WG.round++; await deal(); wgDraw(d); $("#wg")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
     else if (act === "again") start();
     else if (act === "mode" || act === "hard" || act === "normal") { WG.hard = act === "mode" ? !WG.hard : act === "hard"; view.querySelectorAll(".wg-mode button").forEach(x => x.setAttribute("aria-pressed", String((x.dataset.wg === "hard") === WG.hard))); start(); }
   };
