@@ -3018,7 +3018,7 @@ function wgCard(c, answered) {
   return `<div class="wg-card ${statsOn ? (r.won ? "won" : "lost") : "veiled"}">
     <div class="wg-art ${heroOn ? "" : "blank"}">${heroOn ? img(thumb(art, 360), hero[0] || "") : `<b class="wg-qm" aria-hidden="true">?</b>`}${statsOn ? `<span class="wg-res">${esc(t(r.won ? "Win" : "Loss"))}</span>` : ""}</div>
     <div class="wg-info">
-      <div class="wg-hero">${heroOn ? `<b>${esc(hero[0] || "?")}</b>` : `<b class="wg-mys">${esc(t("Mystery game"))}</b>`}${statsOn && r.mvp === 1 ? `<span class="tag">MVP</span>` : ""}${!answered ? `<span class="wg-worth">${esc(t("Worth {n} points", { n: wgWorth(c) }))}</span>` : ""}</div>
+      <div class="wg-hero">${heroOn ? `<b>${esc(hero[0] || "?")}</b>` : `<b class="wg-mys">${esc(t("Mystery game"))}</b>`}${statsOn && r.mvp === 1 ? `<span class="tag">MVP</span>` : ""}${!answered ? `<span class="wg-worth">${esc(t(wgWorth(c) === 1 ? "Worth 1 point" : "Worth {n} points", { n: wgWorth(c) }))}</span>` : ""}</div>
       ${c.items.length >= 6 ? clue(1, () => named(c.byCost.slice(0, 3))) + clue(2, () => named(c.byCost.slice(3, 6))) : ""}
       ${clue(3, () => `${c.items.length ? items(c.items) : ""}<div class="wg-stat"><div class="wg-kda"><b>${r.k}</b><i>/</i><b class="d">${r.d}</b><i>/</i><b>${r.a}</b></div>
         <div class="wg-row">${g ? `<span class="gc-seal" style="--g:${g.color}">${esc(g.grade)}</span><span><b>${r.rating.toFixed(1)}</b><small>${esc(t("rating"))}</small></span>` : ""}${r.souls != null ? `<span><b>${k(r.souls)}</b><small>${esc(t("souls"))}</small></span>` : ""}<span><b>${clock(r.dur)}</b><small>${esc(t("long"))}</small></span></div></div>`)}
@@ -3042,7 +3042,7 @@ function wgDraw(d) {
       <span><b>${WG.score}</b> ${esc(t("points"))}</span><span class="wg-streak ${WG.streak >= 3 ? "hot" : ""}">${esc(t("Streak {n}", { n: WG.streak }))}</span><span class="muted">${esc(t("Best {n} in a row", { n: best }))}</span></div>
     ${wgCard(c, !!ans)}
     ${ans ? "" : `<div class="row wg-more"><button class="btn" type="button" data-wg="clue" ${last ? "disabled" : ""}>${esc(last ? t("That's every clue") : t("Next clue: {c} (worth {n})", { c: t(WG_CLUES[c.step]), n: wgWorth(c) - 1 }))}</button></div>`}
-    <p class="wg-q">${ans ? `${esc(t(ok ? "Right!" : "Nope."))} <span>${esc(ok ? t("+{n} points. It was {name}.", { n: c.got, name: c.who.name }) : t("It was {name}.", { name: c.who.name }))}</span>` : esc(t("Whose game was this?"))}</p>
+    <p class="wg-q">${ans ? `${esc(t(ok ? "Right!" : "Nope."))} <span>${esc(ok ? t(c.got === 1 ? "+1 point. It was {name}." : "+{n} points. It was {name}.", { n: c.got, name: c.who.name }) : t("It was {name}.", { name: c.who.name }))}</span>` : esc(t("Whose game was this?"))}</p>
     <div class="wg-faces">${d.players.map(p => `<button type="button" class="wg-face ${ans ? (p.name === c.who.name ? "right" : p.name === ans ? "wrong" : "dim") : ""}" data-who="${esc(p.name)}" ${ans ? "disabled" : ""}>${img(thumb(p.photo, 200, 200), p.name)}<span>${esc(p.name)}</span></button>`).join("")}</div>
     ${ans ? `<div class="row wg-next"><button class="btn primary" type="button" data-wg="next">${esc(t(WG.round >= WG.rounds ? "See the score" : "Next game"))}</button><a class="btn" href="${matchHref(c.r.id, c.who.name)}">${esc(t("Open this game"))}</a></div>` : ""}`;
 }
