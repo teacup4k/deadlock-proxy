@@ -9750,7 +9750,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "72";
+const SITE_BUILD = "73";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9978,7 +9978,7 @@ async function squadLiveMatches(env) {
 }
 
 const SITE_HOSTS = new Set(["fairfaxstats.com", "www.fairfaxstats.com"]);
-const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|play|test|p|match|vs|almanac|site)(\/|$)/;
+const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|play|test|p|match|vs|yearbook|almanac|site)(\/|$)/;   // /almanac: the Yearbook's old address
 
 // One match, trimmed down for the website's scoreboard (the full scoreboard JSON is over 1 MB).
 const SITE_LANES = { 1: "Yellow", 4: "Blue", 6: "Green" };
@@ -10175,9 +10175,9 @@ async function sitePreview(url, env, ctx) {
   if (top === "imposter" && parts[1]) return { ...base, title: "Imposter · Fairfax party games", desc: "Join the table: everyone gets the same secret hero except one. Give clues, vote out the faker." };
   if (top === "wavelength" && parts[1]) return { ...base, title: "Wavelength · Fairfax party games", desc: "Join the table: one of you gives a hint, everyone turns their needle to match." };
   if (top === "play") return { ...base, title: "Party games · Fairfax", desc: "Wavelength and Imposter for the squad, right in the browser." };
-  if (top === "almanac") {
+  if (top === "yearbook" || top === "almanac") {
     const year = almanacYear(), nm = Object.values(SQUAD_MAP).find(v => v.toLowerCase() === String(parts[1] || "").toLowerCase());
-    return { ...base, title: nm ? `${nm}'s ${year} · The Fairfax Almanac` : `The Fairfax Almanac · ${year}`, desc: nm ? `Every game ${nm} played this year: heroes, best game, streaks, teammates and the year month by month.` : "The squad's year in review: every game, the superlatives, the duos and the year month by month.",
+    return { ...base, url: `https://fairfaxstats.com/yearbook${nm ? `/${nm.toLowerCase()}` : ""}`, title: nm ? `${nm}'s ${year} · The Fairfax Yearbook` : `The Fairfax Yearbook · ${year}`, desc: nm ? `Every game ${nm} played this year: heroes, best game, streaks, teammates and the year month by month.` : "The squad's year in review: every game, the superlatives, the duos and the year month by month.",
       image: `${PUBLIC_ORIGIN}/?type=almanac_image${nm ? `&player=${encodeURIComponent(nm)}` : ""}` };
   }
   if (top === "vs") { const nm = x => Object.values(SQUAD_MAP).find(v => v.toLowerCase() === String(x || "").toLowerCase()); const a = nm(parts[1]), b = nm(parts[2]);
@@ -10557,7 +10557,7 @@ export default {
       return await handleGamePosts(url, env, ctx, RESPONSE_HEADERS);
     }
     // Discord: new pictures, ready-made bot messages, and posting from the site
-    if (/^(vs|pulse|whose|milestone|almanac)_(image|svg)$/.test(mode)) return await handleDiscordImages(mode, url, env, ctx, RESPONSE_HEADERS);
+    if (/^(vs|pulse|whose|milestone|almanac|yearbook)_(image|svg)$/.test(mode)) return await handleDiscordImages(mode.replace(/^yearbook_/, "almanac_"), url, env, ctx, RESPONSE_HEADERS);
     if (mode === "almanac") return new Response(JSON.stringify(await buildAlmanac(almanacYear(url.searchParams.get("year")), env, ctx)), { headers: { ...RESPONSE_HEADERS, "Cache-Control": "public, max-age=300" } });
     if (mode === "discord_card") return await handleDiscordCard(url, env, ctx, RESPONSE_HEADERS);
     if (mode === "discord_post") return await handleDiscordPost(request, env, ctx, RESPONSE_HEADERS);
@@ -11851,8 +11851,9 @@ async function runMilestonePosts(env, ctx) {
 // ============================================================
 // THE ALMANAC: the squad's year in review
 // ============================================================
-// Site: /almanac (the squad) and /almanac/<name> (one player). Bot: ?type=almanac_image[&player=],
-// ?type=discord_card&card=almanac[&player=]. Data: ?type=almanac[&year=2026].
+// Shown as "the Yearbook". Site: /yearbook (the squad) and /yearbook/<name> (one player); /almanac still
+// works. Bot: ?type=almanac_image[&player=] (or yearbook_image),
+// ?type=discord_card&card=almanac[&player=] (or card=yearbook). Data: ?type=almanac[&year=2026].
 // Built from every player's full match list (the same rows as the History tab), so the site and the
 // bot always agree. Years run on the squad's clock (UTC+3). Nothing is written to KV: the answer is
 // kept in memory for 10 minutes and in the edge cache for an hour.
@@ -12015,7 +12016,7 @@ async function buildAlmanacSvg(year, playerId, env, ctx) {
     P.forEach(p => { want[`p:${p.id}`] = { url: p.photo, w: 520 }; if (p.heroes[0]?.card) want[`h:${p.id}`] = { url: p.heroes[0].card, w: 160 }; });
     A.awards.slice(0, 8).forEach((a, i) => { if (a.art) want[`a:${i}`] = { url: a.art, w: 360 }; });
     const imgs = await posterImages(env, want);
-    let s = kit.header("THE FAIRFAX ALMANAC", `${year} · every game the five of us played`, [posterDate(), `${fmtNum(sq.games)} games`]);
+    let s = kit.header("THE FAIRFAX YEARBOOK", `${year} · every game the five of us played`, [posterDate(), `${fmtNum(sq.games)} games`]);
     s += almanacTiles(kit, PM, 186, PW - 2 * PM, 150, [["GAMES", fmtNum(sq.games), `${sq.together} together`], ["RECORD", `${fmtNum(sq.wins)}–${fmtNum(sq.losses)}`, sq.games ? `${pct(sq.wins / Math.max(1, sq.wins + sq.losses))} wins` : ""], ["HOURS", fmtNum(sq.hours), "between us"],
       ["KILLS", fmtNum(sq.k), `${fmtNum(sq.a)} assists`], ["MVPS", fmtNum(sq.mvps), "end-of-game"], ["MEDALS", fmtNum(sq.medals), "unlocked this year"]]);
     // five player cards
@@ -12048,7 +12049,7 @@ async function buildAlmanacSvg(year, playerId, env, ctx) {
   const want = { p: { url: p.photo, w: 640 } };
   p.heroes.slice(0, 3).forEach((h, i) => { if (h.gloat) want[`h${i}`] = { url: h.gloat, w: 520 }; });
   const imgs = await posterImages(env, want);
-  let s = kit.header("THE FAIRFAX ALMANAC", `${p.name}'s ${year} · every game on record`, [posterDate(), `${fmtNum(p.games)} games`]);
+  let s = kit.header("THE FAIRFAX YEARBOOK", `${p.name}'s ${year} · every game on record`, [posterDate(), `${fmtNum(p.games)} games`]);
   const y = 190, hgt = PH - 70 - y;
   s += `<rect x="${PM}" y="${y}" width="540" height="${hgt}" rx="14" fill="${K.leather}"/>` + sunburst(PM + 14, y + 14, 512, hgt - 150, p.color, 10) + bust(imgs.p, PM + 14, y + 14, 512, hgt - 150, 10)
     + `<rect x="${PM}" y="${y}" width="540" height="${hgt}" rx="14" fill="none" stroke="${p.color}" stroke-width="6"/>`
@@ -12143,22 +12144,22 @@ async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
       ...d.near.slice(0, 2).map(e => `🎖️ **${e.nm}** is ${e.x.best} of ${e.x.goal} from ${e.b.name}`)].filter(Boolean);
     return out({ title: "💓 Squad pulse", description: lines.join("\n"), image: posterImageUrl(origin, "type=pulse_svg", stamp, { bucketMs: 1800000 }), url: `${SITE_ORIGIN}/`, footer: "Fairfax squad ledger" });
   }
-  if (card === "almanac") {
+  if (card === "almanac" || card === "yearbook") {   // the Yearbook (was the Almanac): both names work
     const year = almanacYear(q.get("year")), p = q.get("player") ? P(q.get("player")) : null;
     if (q.get("player") && !p) return { error: `Pass player=<${Object.values(SQUAD_MAP).join("|")}> or leave it out for the squad.` };
     const A = await buildAlmanac(year, env, ctx), pct = v => `${Math.round(v * 100)}%`;
     const path = `type=almanac_svg&year=${year}${p ? `&player=${p.q}` : ""}`, img2 = posterImageUrl(origin, path, stamp, { bucketMs: 3600000 });
     if (!p) {
       const sq = A.squad;
-      return out({ title: `📰 The Fairfax Almanac · ${year}`, description: [`**${fmtNum(sq.games)}** games · **${fmtNum(sq.wins)}–${fmtNum(sq.losses)}** · **${fmtNum(sq.hours)}** hours between us`,
-        ...A.awards.slice(0, 6).map(a => `${a.shame ? "🍅" : "🏅"} **${a.title}** · ${a.who.join(" & ")} · ${a.big}`)].join("\n"), image: img2, url: `${SITE_ORIGIN}/almanac`, footer: `The Fairfax Almanac · ${year}` });
+      return out({ title: `📰 The Fairfax Yearbook · ${year}`, description: [`**${fmtNum(sq.games)}** games · **${fmtNum(sq.wins)}–${fmtNum(sq.losses)}** · **${fmtNum(sq.hours)}** hours between us`,
+        ...A.awards.slice(0, 6).map(a => `${a.shame ? "🍅" : "🏅"} **${a.title}** · ${a.who.join(" & ")} · ${a.big}`)].join("\n"), image: img2, url: `${SITE_ORIGIN}/yearbook`, footer: `The Fairfax Yearbook · ${year}` });
     }
     const x = A.players.find(r => r.id === p.id);
     if (!x) return { error: `${p.name} has no games in ${year}.` };
     return out({ title: `📰 ${p.name}'s ${year}`, description: [`**${fmtNum(x.games)}** games · **${pct(x.wr)}** wins · **${fmtNum(Math.round(x.hours))}** hours`,
       x.heroes[0] ? `🦸 Most played: **${x.heroes[0].hero}** (${x.heroes[0].games} games, ${pct(x.heroes[0].wr)})` : "", x.best_game ? `⭐ Best game: **${x.best_game.rating.toFixed(1)}%** on ${x.best_game.hero}` : "",
       x.win_streak.n ? `🔥 Longest run: **${x.win_streak.n}** wins in a row` : "", x.best_mate ? `🤝 Best teammate: **${x.best_mate.name}** (${pct(x.best_mate.wr)} in ${x.best_mate.games})` : ""].filter(Boolean).join("\n"),
-      image: img2, url: `${SITE_ORIGIN}/almanac/${p.name.toLowerCase()}`, color: parseInt((x.color || "#D4A62A").slice(1), 16), footer: `The Fairfax Almanac · ${year}` });
+      image: img2, url: `${SITE_ORIGIN}/yearbook/${p.name.toLowerCase()}`, color: parseInt((x.color || "#D4A62A").slice(1), 16), footer: `The Fairfax Yearbook · ${year}` });
   }
   if (card === "whose") {
     const p = await dcWhosePick(env, ctx, q.get("player"), String(q.get("match") || "").replace(/\D/g, ""));
@@ -12168,7 +12169,7 @@ async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
       image: posterImageUrl(origin, path, 0, { bucketMs: 864e5 * 365 }), answer: name, answer_spoiler: `||${name}||`, reveal_image: posterImageUrl(origin, `${path}&reveal=1`, 0, { bucketMs: 864e5 * 365 }),
       url: `${SITE_ORIGIN}/play/whose`, color: 0x7A3F98, footer: "Whose game? · play it on fairfaxstats.com" });
   }
-  return { error: `Unknown card "${card}". Cards: match, player, week, medals, history, board, weekly, vs, pulse, whose, almanac.` };
+  return { error: `Unknown card "${card}". Cards: match, player, week, medals, history, board, weekly, vs, pulse, whose, yearbook (or almanac).` };
 }
 const dcFields = c => ({ ...c, color: String(c.color ?? ""), color_int: c.color ?? null, color_hex: c.color != null ? "#" + Number(c.color).toString(16).padStart(6, "0").toUpperCase() : "" });
 async function handleDiscordCard(url, env, ctx, headers) {
