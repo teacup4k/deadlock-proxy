@@ -2778,11 +2778,15 @@ async function peekCacheStatus(key, baseTtlMs, env) {
 const HERO_POINTS_NEEDED = 30;
 const HERO_POINTS_SKIP = new Set(["96554817", "97116066"]);
 // voided: match ids whose whole match wasn't scored (from nsMatchLevel); unknown = scored
+// Called off for everyone: the whole match wasn't scored (most are cancelled in the first 2 minutes after
+// someone leaves). The game doesn't count it as a game at all: no game played, no hero points.
+// SamaBv's 1,000th game showed up 6 games early because of these (Dec 2026).
+const calledOff = (m, voided = null) => notScored(m.player_match_outcome) && (num(m.match_duration_s) <= 180 || voided?.[String(m.match_id)] === 1);
 function heroPointsFor(m, voided = null) {
   if (isStreetBrawlMatch(m) || !(isRankedMatch(m) || m?.match_mode === 1)) return 0;
   const o = m.player_match_outcome;
   if (leftGame(o) || num(m.abandoned_time_s) > 0 || m.low_pri_pool === true || HERO_POINTS_SKIP.has(String(m.match_id))) return 0;
-  if (notScored(o)) return num(m.match_duration_s) <= 180 || voided?.[String(m.match_id)] === 1 ? 0 : 1;
+  if (notScored(o)) return calledOff(m, voided) ? 0 : 1;
   return matchWon(m) ? 2 : 1;
 }
 // For games Valve didn't score for this player: was the WHOLE match not scored (called off), or only
@@ -8542,7 +8546,8 @@ async function buildHistoryPage(accountId, page, env, ctx, origin = PUBLIC_ORIGI
 //         rank badge shown in that ranked game (rank*10+subrank, e.g. 71 = Emissary 1)|null,
 //         not scored (1 = Valve didn't count it: neither a win nor a loss; "won" still says whether their team won),
 //         left (1 = they abandoned the game: Valve gives no ranked hero points for it),
-//         ranked hero points the game gave on that hero (0, 1 or 2; see heroPointsFor)]
+//         ranked hero points the game gave on that hero (0, 1 or 2; see heroPointsFor),
+//         called off (1 = the whole match wasn't scored: not a game played at all; see calledOff)]
 // live = false: use the stored match list, never ask deadlock-api for a new one (the cron's boards use this;
 // a live list per player per run would blow through deadlock-api's hourly limit)
 async function buildHistoryAll(accountId, env, ctx, live = true) {
@@ -8560,7 +8565,7 @@ async function buildHistoryAll(accountId, env, ctx, live = true) {
       m.net_worth != null ? num(m.net_worth) : null, num(m.match_duration_s), mode, rt ? Math.round(rt.rating * 10) / 10 : null,
       Number.isFinite(m.ranked_delta) ? m.ranked_delta : null, rt?.mvp ? 1 : rt?.key ? 2 : 0,
       mode === 1 && num(m.ranked_display_badge) > 0 ? num(m.ranked_display_badge) : null, notScored(m.player_match_outcome) ? 1 : 0,
-      leftGame(m.player_match_outcome) || num(m.abandoned_time_s) > 0 ? 1 : 0, heroPointsFor(m, voided)];
+      leftGame(m.player_match_outcome) || num(m.abandoned_time_s) > 0 ? 1 : 0, heroPointsFor(m, voided), calledOff(m, voided) ? 1 : 0];
   });
   return { player: SQUAD_MAP[accountId], account_id: accountId, heroes, games };
 }
@@ -9750,7 +9755,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "74";
+const SITE_BUILD = "75";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -11496,7 +11501,7 @@ async function hxRowsFor(id, env, ctx, live = true) {
   const key = `hxrows${live ? "" : "0"}:${id}`, hit = memoryCache.get(key);
   if (hit && Date.now() - hit.t < 60000) return hit.v;
   const h = await buildHistoryAll(id, env, ctx, live);
-  const v = { heroes: h.heroes || {}, rows: (h.games || []).map(g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1 })) };
+  const v = { heroes: h.heroes || {}, rows: (h.games || []).map(g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1, void: g[17] === 1 })) };
   memoryCache.set(key, { t: Date.now(), v });
   return v;
 }
@@ -11581,7 +11586,7 @@ async function buildVsSvg(aId, bId, env, ctx) {
 const DC_MILESTONES = [["games", "games", 100], ["wins", "wins", 50], ["k", "kills", 1000], ["a", "assists", 1000], ["hours", "hours", 50], ["mvp", "MVPs", 25], ["souls", "souls", 5e6]];
 // Milestone totals count what the in-game profile counts: every matchmade game, Street Brawl included;
 // custom lobbies don't count (checked against deadlock-api's hero-stats totals for all five).
-const onRecord = r => r.mode !== 2;
+const onRecord = r => r.mode !== 2 && !r.void;   // custom lobbies and called-off matches aren't games played
 // One rule for career numbers everywhere (profile, boards, posters, bot), the same as the in-game profile:
 // every matchmade game, Street Brawl included, custom lobbies left out. A game Valve didn't score counts as
 // played (and its kills count) but is neither a win nor a loss.
@@ -11831,6 +11836,13 @@ async function runMilestonePosts(env, ctx) {
   const keyOf = x => `${x.id}:${x.key}:${x.at}`;
   let state = null; try { state = JSON.parse((await kv.get(MS_POST_KEY)) || "null"); } catch (e) {}
   if (!state) { await kv.put(MS_POST_KEY, JSON.stringify({ done: found.map(keyOf) })); return { baseline: found.length }; } // first run: nothing old gets posted
+  // a milestone that was posted but isn't reached by today's count (SamaBv's "1,000 games", Dec 2026)
+  // comes off the done list, so it posts again on the day it really happens
+  const totals = {};
+  for (const id of squadIds) { const h = await hxRowsFor(id, env, ctx, false).catch(() => null); if (h) totals[id] = Object.fromEntries(Object.keys(MS_UNIT).map(k => [k, h.rows.reduce((t, r) => t + dcMsVal(k, r), 0)])); }
+  const before = state.done.length;
+  state.done = state.done.filter(k => { const [id, key, at] = k.split(":"); const tot = totals[id]?.[key]; return tot == null || tot >= Number(at); });
+  if (state.done.length !== before) await kv.put(MS_POST_KEY, JSON.stringify(state));
   const fresh = found.filter(x => !state.done.includes(keyOf(x))).sort((a, b) => a.r.start - b.r.start);
   if (!fresh.length) return { posted: 0 };
   let posted = 0;
