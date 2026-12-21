@@ -791,7 +791,7 @@ async function fillTab(box, p, tab, arg) {
 const HS = { who: null, mode: "all", result: "all", hero: 0, sort: "date", dir: -1, per: 20 };
 const HX_ITEMS = new Map(); // "player:match" -> items in buy order
 const HX_COLS = [["date", "Game"], ["hero", "Hero"], ["k", "K"], ["d", "D"], ["a", "A"], ["kda", "KDA"], ["souls", "Souls"], ["dur", "Time"], ["rating", "Rating"], ["rp", "Rank"]];
-const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1, pts: g[16] ?? null });
+const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1, pts: g[16] ?? null, void: g[17] === 1 });
 // Ranked hero points, like the Heroes tab of the in-game profile: 30 points unlock a hero for ranked.
 // The server works out what each game gave (win 2, loss 1; Street Brawl, custom lobbies, abandoned and
 // low-priority games give nothing; checked hero by hero against the game), so the site just adds them up.
@@ -827,7 +827,7 @@ async function playerHistory(p) {
   return { ...h, rows: h.games.map(hxRow) };
 }
 // "All" is every game on record, like the career numbers; custom lobbies have their own chip
-const hxModeOk = r => HS.mode === "ranked" ? r.mode === 1 : HS.mode === "unranked" ? r.mode === 0 : HS.mode === "brawl" ? r.mode === 3 : HS.mode === "custom" ? r.mode === 2 : onRecord(r);
+const hxModeOk = r => r.void ? false : HS.mode === "ranked" ? r.mode === 1 : HS.mode === "unranked" ? r.mode === 0 : HS.mode === "brawl" ? r.mode === 3 : HS.mode === "custom" ? r.mode === 2 : onRecord(r);
 function hxFilter(h, modeOnly = false) {
   return h.rows.filter(r => hxModeOk(r) && (modeOnly || ((HS.result === "all" || (HS.result === "win" ? r.won && !r.ns : HS.result === "ns" ? r.ns : !r.won && !r.ns)) && (!HS.hero || r.hero === HS.hero))));
 }
@@ -1099,7 +1099,7 @@ async function tabStats(box, p) {
   const hs = st.heroes || [], hsum = key => hs.reduce((s, x) => s + (Number(x[key]) || 0), 0);
   const career = [
     ["Games played", n(normal.length)], ["Wins", n(w)], ["Losses", n(sc.length - w)], ["Win rate", sc.length ? `${Math.round(100 * w / sc.length)}%` : "—"], ["Hours played", n(Math.round(normal.reduce((s, r) => s + r.dur, 0) / 3600))],
-    ["Street Brawls", n(rows.filter(r => r.mode === 3).length)], ...(nsN ? [["Not scored (a teammate left)", n(nsN)]] : []), ["Custom games (not counted)", n(rows.filter(r => r.mode === 2).length)],
+    ["Street Brawls", n(rows.filter(r => r.mode === 3).length)], ...(nsN ? [["Not scored (a teammate left)", n(nsN)]] : []), ["Custom games (not counted)", n(rows.filter(r => r.mode === 2).length)], ...(rows.some(r => r.void) ? [["Called-off matches (not counted)", n(rows.filter(r => r.void).length)]] : []),
     ["Ranked games", n(rows.filter(r => r.mode === 1).length)], ["Rank points won and lost", signed(rows.reduce((s, r) => s + (r.rp || 0), 0))],
     ["Kills", n(normal.reduce((s, r) => s + r.k, 0))], ["Deaths", n(normal.reduce((s, r) => s + r.d, 0))], ["Assists", n(normal.reduce((s, r) => s + r.a, 0))],
     ["Souls earned", k(normal.reduce((s, r) => s + (r.souls || 0), 0))], ["MVPs", n(normal.filter(r => r.mvp === 1).length)], ["Longest win streak", n(best)],
@@ -2414,7 +2414,7 @@ async function viewPlay() {
       <h2>${esc(t(g.name))}</h2><p>${esc(t(g.blurb))}</p><small>${esc(t("{n}+ players", { n: g.min }))}</small>
       <div class="row"><a class="btn wv-go" href="/${key}/SQUAD">${esc(t("Join the squad table"))}</a><button class="btn link" type="button" data-newtable="${key}">${esc(t("Start a separate table"))}</button></div></article>`).join("")}
       <article class="party-card whose"><span class="party-art wg-art-faces" aria-hidden="true">${(site?.players || []).map((p, i) => `<i style="--i:${i}">${img(thumb(p.photo, 120, 120), "")}</i>`).join("")}<b>?</b></span>
-        <h2>${esc(t("Whose game?"))}</h2><p>${esc(t("A real game from the ledger: the hero, the K/D/A, the rating. Guess which of the five played it. Ten rounds, play any time."))}</p><small>${esc(t("1 player · on your own"))}</small>
+        <h2>${esc(t("Whose game?"))}</h2><p>${esc(t("A real game from the ledger, one clue at a time: their items first, the hero last. Guess which of the five played it, early for more points. Ten rounds, play any time."))}</p><small>${esc(t("1 player · on your own"))}</small>
         <div class="row"><a class="btn wv-go" href="/play/whose">${esc(t("Play now"))}</a></div></article></div>
     <section class="party-live"><h2 class="mx-h2">${esc(t("Tables open now"))}</h2><div id="wv-rooms"><p class="muted">${esc(t("Looking…"))}</p></div></section>
     <p class="party-more"><a class="btn" href="/play/questions">${esc(t("Add or remove Wavelength questions"))}</a></p>`;
@@ -2970,14 +2970,13 @@ async function viewTest() {
 // The clues get easier as they go, and the order comes from our own games (Dec 2026): over 2,000 of the
 // squad's games, how often a guess built on only what's shown picks the right one of the five (20% is a
 // blind guess): 3 items from the build 53% · 6 items 66% · the whole build with K/D/A and souls 75% ·
-// when and with whom 81% · the hero 84%. The hero alone is 72%, the strongest single clue, so it's last
-// (and never shown in hard mode). The first items are the cheapest of their final build: they give the
-// least away. Guess early for more points.
-const WG = { rounds: 10, round: 0, score: 0, right: 0, streak: 0, cur: null, next: null, done: false, hard: false, log: [] }, WG_BEST = "ffx-whose-best";
+// when and with whom 81% · the hero 84%. The hero alone is 72%, the strongest single clue, so it's last.
+// The first items are the cheapest of their final build: they give the least away. Guess early for more points.
+const WG = { rounds: 10, round: 0, score: 0, right: 0, streak: 0, cur: null, next: null, done: false, log: [] }, WG_BEST = "ffx-whose-best";
 const WG_CLUES = ["Three items from their build", "Three more items", "The whole build, K/D/A and souls", "When, and with whom", "The hero"];
-const wgSteps = () => WG.hard ? 4 : 5;
-const wgWorth = c => wgSteps() - c.step + 1 + (WG.hard ? 1 : 0);   // normal 5 → 1, hard 5 → 2
-const wgBestKey = () => `ffx-whose-pts-${WG.hard ? "hard" : "normal"}`;
+const wgSteps = () => WG_CLUES.length;
+const wgWorth = c => wgSteps() - c.step + 1;   // 5 points at the first clue, 1 at the last
+const wgBestKey = () => "ffx-whose-pts-normal";
 let WG_POOL = null;
 async function wgPool(d) {
   if (WG_POOL) return WG_POOL;
@@ -3005,7 +3004,7 @@ async function wgNext(pool) {
 }
 const wgBuyOrder = list => list.slice().sort((a, b) => (a.s ?? 1e9) - (b.s ?? 1e9));
 function wgCard(c, answered) {
-  const r = c.r, hero = c.hero, open = answered ? 99 : c.step, heroOn = answered || (!WG.hard && open >= 5);
+  const r = c.r, hero = c.hero, open = answered ? 99 : c.step, heroOn = answered || open >= 5;
   const art = (r.won ? hero[2] : hero[3]) || hero[1], g = r.rating != null ? gradeOf(r.rating) : null, statsOn = open >= 3;
   const items = list => `<div class="wg-items">${wgBuyOrder(list).map(x => itemTile(x)).join("")}</div>`;
   const named = list => `<div class="wg-items named">${wgBuyOrder(list).map(x => `<span class="wg-itm">${itemTile(x)}<span>${esc(x.name)}</span></span>`).join("")}</div>`;
@@ -3031,10 +3030,10 @@ function wgDraw(d) {
   const best = Number(store.get(WG_BEST)) || 0, bestPts = Number(store.get(wgBestKey())) || 0, max = WG.rounds * 5;
   if (WG.done) {
     const v = WG.score / max, verdict = v >= .8 ? "Squad historian" : v >= .6 ? "You know the squad" : v >= .4 ? "Not bad" : v >= .2 ? "Do you even play with them?" : "Stranger danger";
-    box.innerHTML = `<div class="wg-end"><small>${esc(t(WG.hard ? "Final score · hard mode" : "Final score"))}</small><b class="wg-final">${WG.score}<i>/</i>${max}</b><h2>${esc(t(verdict))}</h2>
+    box.innerHTML = `<div class="wg-end"><small>${esc(t("Final score"))}</small><b class="wg-final">${WG.score}<i>/</i>${max}</b><h2>${esc(t(verdict))}</h2>
       <div class="wg-dots">${WG.log.map(x => `<i class="${x ? "ok" : "no"}" ${x ? `title="${x}"` : ""}>${x ? x : ""}</i>`).join("")}</div>
       <p class="muted">${esc(t("{r} of {n} right. Best score on this device: {b}", { r: WG.right, n: WG.rounds, b: bestPts }))}</p>
-      <div class="row" style="justify-content:center"><button class="btn primary" type="button" data-wg="again">${esc(t("Play again"))}</button><button class="btn" type="button" data-wg="mode">${esc(t(WG.hard ? "Switch to normal" : "Try hard mode"))}</button></div></div>`;
+      <div class="row" style="justify-content:center"><button class="btn primary" type="button" data-wg="again">${esc(t("Play again"))}</button></div></div>`;
     return;
   }
   const c = WG.cur, ans = c.answer, ok = ans && ans === c.who.name, last = c.step >= wgSteps();
@@ -3049,7 +3048,7 @@ function wgDraw(d) {
 async function viewWhose() {
   wvClose();
   view.innerHTML = `<div id="wg-page"><a class="back" href="/play">${esc(t("Party games"))}</a><div class="head"><div><h1>${esc(t("Whose game?"))}</h1><p class="lede">${esc(t("A real game from the ledger, one clue at a time: three of their items first, the hero last. Guess early for more points. Ten rounds."))}</p></div>
-      <div class="wg-acts"><div class="seg wg-mode" role="group"><button type="button" data-wg="normal" aria-pressed="${!WG.hard}">${esc(t("Normal"))}</button><button type="button" data-wg="hard" aria-pressed="${WG.hard}">${esc(t("Hard: no hero"))}</button></div>${dcBtn("whose", {}, "Quiz the squad in Discord")}</div></div>
+      <div class="wg-acts">${dcBtn("whose", {}, "Quiz the squad in Discord")}</div></div>
     <div id="wg">${skeleton(2, 220)}</div></div>`;
   const d = await siteData(), pool = await wgPool(d);
   if (!$("#wg")) return;
@@ -3080,7 +3079,6 @@ async function viewWhose() {
       WG.round++; await deal(); wgDraw(d); $("#wg")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
     else if (act === "again") start();
-    else if (act === "mode" || act === "hard" || act === "normal") { WG.hard = act === "mode" ? !WG.hard : act === "hard"; view.querySelectorAll(".wg-mode button").forEach(x => x.setAttribute("aria-pressed", String((x.dataset.wg === "hard") === WG.hard))); start(); }
   };
 }
 
@@ -3090,7 +3088,7 @@ const msFmt = (key, v) => key === "souls" ? (v >= 1e6 ? `${(v / 1e6).toFixed(v %
 // Totals count what the game's own profile counts: every matchmade game (normal, ranked AND Street Brawl).
 // Custom lobbies don't count in game, so they don't count here. (Leaving Street Brawl out made zes
 // "hit 14,000 assists" when her profile already said 15,100.)
-const onRecord = r => r.mode !== 2;
+const onRecord = r => r.mode !== 2 && !r.void;   // custom lobbies and called-off matches (not scored for anyone) aren't games played
 const msVal = (key, r) => !onRecord(r) ? 0 : key === "games" ? 1 : key === "wins" ? (r.won && !r.ns ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mvp === 1 ? 1 : 0) : key === "souls" ? r.souls || 0 : r[key] || 0;
 function pulseOf(p, h) {
   // streaks and form count real, scored games only: no Street Brawl, no custom lobbies, nothing Valve forgave
