@@ -175,19 +175,6 @@ const periodText = w => !w ? "" : w.start && w.end ? `${shortDay(w.start)} – $
 // ---------- home: since you were last here ----------
 // This device remembers when you last looked. Coming back after 2+ hours starts a new visit, and the strip
 // covers everything since then (two weeks at most). A first visit gets the last 24 hours.
-const SEEN_KEY = "ffx-seen", SINCE_KEY = "ffx-since";
-(() => {
-  const now = Math.floor(Date.now() / 1000), seen = Number(store.get(SEEN_KEY)) || 0;
-  if (seen && now - seen > 2 * 3600) store.set(SINCE_KEY, String(seen));
-  const mark = () => store.set(SEEN_KEY, String(Math.floor(Date.now() / 1000)));
-  mark(); addEventListener("pagehide", mark);
-  document.addEventListener("visibilitychange", () => {
-    const s0 = Number(store.get(SEEN_KEY)) || 0, t1 = Math.floor(Date.now() / 1000);
-    // a tab left open and opened again later is a new visit too
-    if (!document.hidden && s0 && t1 - s0 > 2 * 3600) { store.set(SINCE_KEY, String(s0)); mark(); if (location.pathname === "/") siteData(true).then(() => viewHome(true)).catch(() => {}); }
-    else mark();
-  });
-})();
 async function homeSince(box, d) {
   if (!box) return;
   const now = Date.now() / 1000, s0 = Number(store.get(SINCE_KEY)) || 0, back = s0 > 0, from = Math.max(back ? s0 : now - 86400, now - 14 * 86400);
@@ -220,7 +207,7 @@ async function homeSince(box, d) {
   box.hidden = false;
   box.innerHTML = `<div class="head sn-head"><h2>${esc(t(back ? "Since you were last here" : "The last 24 hours"))}</h2>${back ? `<span class="muted">${esc(ago(s0))}</span>` : ""}</div><div class="sn-grid">${cards.join("")}</div>`;
 }
-const TIERS_BY = tier => ["common", "uncommon", "rare", "epic", "legendary"].indexOf(tier);
+const TIERS_BY = tier => -TIERS.indexOf(tier);   // bigger = rarer
 let weekTries = 0;
 async function viewHome(soft) {
   const intro = `<div class="head"><div><h1>${esc(t("The operatives"))}</h1><p class="lede">${esc(t("Ranked by their current standing. Pick someone to open their file: match history, medals and their week."))}</p></div><a class="btn vs-btn" href="/vs">${esc(t("Head to head"))}</a></div>`;
@@ -1932,6 +1919,20 @@ async function viewBoards(soft, key) {
 // password can delete. Passwords stay in this browser (localStorage) once they've worked.
 const MEM_KEY = "ffx-mem-key", MEM_ADMIN = "ffx-mem-admin", MEM_BY = "ffx-mem-by";
 const store = { get: k => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} } };
+// when this device last had the site open (the home page's "since you were last here", see homeSince)
+const SEEN_KEY = "ffx-seen", SINCE_KEY = "ffx-since";
+(() => {
+  const now = Math.floor(Date.now() / 1000), seen = Number(store.get(SEEN_KEY)) || 0;
+  if (seen && now - seen > 2 * 3600) store.set(SINCE_KEY, String(seen));
+  const mark = () => store.set(SEEN_KEY, String(Math.floor(Date.now() / 1000)));
+  mark(); addEventListener("pagehide", mark);
+  document.addEventListener("visibilitychange", () => {
+    const s0 = Number(store.get(SEEN_KEY)) || 0, t1 = Math.floor(Date.now() / 1000);
+    // a tab left open and opened again later is a new visit too
+    if (!document.hidden && s0 && t1 - s0 > 2 * 3600) { store.set(SINCE_KEY, String(s0)); mark(); if (location.pathname === "/") siteData(true).then(() => viewHome(true)).catch(() => {}); }
+    else mark();
+  });
+})();
 const memFile = (id, poster) => `/?type=memory_file&id=${encodeURIComponent(id)}${poster ? "&part=poster" : ""}`;
 const mb = b => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`;
 const clock = s => s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "";
