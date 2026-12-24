@@ -5,7 +5,7 @@
 
   // The website's files are bundled in as plain text (worker.js imports them).
   "rules": [
-    { "type": "Text", "globs": ["**/site/*.html", "**/site/*.css", "**/site/*.js"], "fallthrough": true }
+    { "type": "Text", "globs": ["**/site/*.html", "**/site/*.css", "**/site/*.js", "**/site/lib/*.js"], "fallthrough": true }
   ],
   "compatibility_date": "2026-06-08",
 

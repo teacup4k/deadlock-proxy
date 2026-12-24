@@ -92,7 +92,7 @@ html.sb-on{-webkit-user-select:none;user-select:none}
 .pz-head h2{margin:0;color:#fff}
 .pz-head p{margin:4px 0 0;font:500 16.5px/1.4 var(--body);color:#C3D8E6;max-width:60ch}
 .pz-head .linkish{color:#C3D8E6}
-.pz-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;align-items:start}
+.pz-row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;align-items:start}
 .pz{position:relative;display:flex;flex-direction:column;align-items:center;min-width:0}
 .pz-stage{position:relative;width:100%;max-width:196px;aspect-ratio:196/250;border:0;padding:0;background:none;color:inherit;display:block;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .pz-stage:focus-visible{outline:3px solid #fff;outline-offset:2px;border-radius:10px}
@@ -109,6 +109,18 @@ html.sb-on{-webkit-user-select:none;user-select:none}
 .pz-stage[data-open] .pz-lid{transform:translate(34%,-190%) rotate(48deg);opacity:0}
 .pz-stage[data-open] .pz-pop img{transform:none}
 .pz-stage[data-still] .pz-lid,.pz-stage[data-still] .pz-pop img{transition:none}
+.pz-cap{margin:12px 0 0;min-height:2.6em;text-align:center;font:600 16px/1.3 var(--cond);color:#0F1C26}
+.pz-clock{margin:0;text-align:end}.pz-clock small{display:block;font:500 16px var(--cond);color:#C3D8E6}.pz-clock b{font:400 clamp(24px,3vw,36px)/1.1 var(--display);color:#fff;font-variant-numeric:tabular-nums}
+.pz-admin{margin:10px 0 0;font:500 16px/1.4 var(--cond);color:#0F1C26}.pz-admin .linkish{color:#0F1C26}
+.pz-seal{position:absolute;z-index:5;left:50%;bottom:25%;width:21%;aspect-ratio:1;margin-left:-10.5%;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 35% 30%,#D25A4C,#8E1F1B 70%);box-shadow:0 2px 6px rgba(5,15,24,.5),inset 0 0 0 3px rgba(255,255,255,.16)}
+.pz-seal svg{width:58%;fill:#FBE3DC}
+.pz-crew{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center}.pz-crew img.ready,.pz-crew img{position:static;width:auto;height:74%;flex:1 1 0;min-width:0;object-fit:cover;object-position:50% 0}
+.pz.big .pz-tag{font-size:16px}
+.rattle{animation:rattle .5s}
+@keyframes rattle{0%,100%{transform:none}15%{transform:rotate(-4deg) translateY(-6px)}30%{transform:rotate(4deg)}45%{transform:rotate(-3deg) translateY(-3px)}60%{transform:rotate(3deg)}80%{transform:rotate(-1.500deg)}}
+.presents.shut .pz-stage{cursor:pointer}.presents.shut .pz-stage:hover .pz-lid{transform:none!important}
+.btn.snowball.banned{background:#6B7F8D;border-color:#6B7F8D}
+.sb-ban{color:var(--loss)!important;font-weight:600!important}
 .pz-info{width:100%;margin-top:10px;text-align:center;color:var(--ink);font:600 15.5px/1.35 var(--cond);display:flex;flex-direction:column;align-items:center;gap:2px}
 .pz-info b{font:400 19px/1.15 var(--display)}
 .pz-info .pz-line{display:flex;align-items:center;justify-content:center;gap:2px 9px;flex-wrap:wrap}
@@ -126,7 +138,8 @@ html.sb-on{-webkit-user-select:none;user-select:none}
 /* ---- little things ---- */
 .alm-ribbon,.toast,.sb-bar{color:var(--paper-hi)}
 .skel{background-color:#D3E0EA}
-@media (max-width:1000px){.tabs a::after{height:12px;top:-6px}}
+@media (max-width:1000px){.tabs a::after{height:12px;top:-6px}
+  .pz-row{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 12px}.presents::after{top:236px;clip-path:ellipse(150% 100% at 50% 100%)}}
 @media (max-width:720px){
   .presents::before{top:104px}
   .mast{padding:46px 0 14px}
@@ -134,7 +147,7 @@ html.sb-on{-webkit-user-select:none;user-select:none}
   body::after{background-size:820px 159px,600px 140px}
   .presents{padding:18px 12px 18px;margin-top:22px}
   .pz-row{grid-template-columns:repeat(6,minmax(0,1fr));gap:14px 8px}
-  .pz{grid-column:span 2}.pz:nth-child(4){grid-column:2/span 2}.pz:nth-child(5){grid-column:4/span 2}
+  .pz{grid-column:span 2}
   .presents::after{top:212px;clip-path:ellipse(190% 100% at 50% 100%)}
   .presents{background-position:50% 100%,30% 88px,0 0}
   .pz-tag{font-size:14px;padding:3px 7px 4px;max-width:none}
@@ -153,5 +166,5 @@ html.sb-on{-webkit-user-select:none;user-select:none}
   .snowfall,.nearsnow{display:none}
   .lights::before,.lights::after{animation:none;opacity:1}
   .hat,.pz-lid,.pz-pop img{transition:none}
-  .op.hit .hat,.op.hit .frame,.op.hit .plaque{animation:none}
+  .op.hit .hat,.op.hit .frame,.op.hit .plaque,.rattle{animation:none}
 }

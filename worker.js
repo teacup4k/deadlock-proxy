@@ -2,6 +2,11 @@ import SITE_INDEX_TPL from "./site/index.html";
 import SITE_STYLE from "./site/style.css";
 import SITE_APP from "./site/app.js";
 import SITE_WINTER from "./site/winter.css";
+import SITE_MORE from "./site/more.js";
+import SITE_INK from "./site/ink.css";
+import SITE_BOOK from "./site/book.css";
+import LIB_ROUGH from "./site/lib/rough-4.6.6.js";
+import LIB_FLIP from "./site/lib/page-flip-2.0.7.js";
 // ============================================================
 // GLOBAL CONFIGURATION & TUNING
 // Optimized for Cache-First Architecture (~10 players)
@@ -9820,7 +9825,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "78";
+const SITE_BUILD = "79";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10066,7 +10071,7 @@ async function squadLiveMatches(env) {
 }
 
 const SITE_HOSTS = new Set(["fairfaxstats.com", "www.fairfaxstats.com"]);
-const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|play|test|p|match|vs|yearbook|almanac|site)(\/|$)/;   // /almanac: the Yearbook's old address
+const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|play|test|p|match|vs|yearbook|almanac|winter|site)(\/|$)/;   // /almanac: the Yearbook's old address
 
 // One match, trimmed down for the website's scoreboard (the full scoreboard JSON is over 1 MB).
 const SITE_LANES = { 1: "Yellow", 4: "Blue", 6: "Green" };
@@ -10359,7 +10364,15 @@ async function handleSite(mode, url, env, ctx, headers, request) {
     }
     if (mode === "wave_ref") return json(await buildWaveReference(env, ctx), 200, 21600);
     if (mode === "broker") return json(await buildBroker(env, ctx), 200, 300);
-    if (mode === "presents") return json(await buildPresents(env, ctx), 200, 300);
+    if (mode === "presents") {
+      const opens = await giftsOpenAt(env), left = opens - Date.now() / 1000;
+      const peek = url.searchParams.get("peek") === "1" && (isTestSite(env) || !!(request && (await sessionUser(request, env))?.admin));
+      const v = await buildPresents(env, ctx);
+      if (left <= 0) return json({ ...v, opens_at: opens }, 200, 300);
+      const r = json(peek ? { ...v, opens_at: opens, peek: true }
+        : { event: v.event, opens_at: opens, locked: true, people: v.people.map(p => ({ id: p.id, name: p.name, games: p.games, count: p.moments.length })), squad: { games: v.squad.games, count: v.squad.moments.length } }, 200, 30);
+      r.headers.set("Cache-Control", "no-store"); return r;
+    }
     if (mode === "items_lib") return json(await buildItemLibrary(env, ctx), 200, 21600);
     if (mode === "history_all" || mode === "history_items" || mode === "player_stats") {
       const who = String(url.searchParams.get("player") || "").toLowerCase();
@@ -10402,8 +10415,25 @@ const WINTER_KEEP = new Set(["5A3420", "FFF6D2", "7A746C", "A39684", "FFF3D2"]);
 const winterize = (css, keep = null) => css
   .replace(/(#|%23)([0-9A-Fa-f]{6})\b/g, (all, p, x) => { if (keep?.has(x.toUpperCase())) return all; const v = winterColor(parseInt(x.slice(0, 2), 16), parseInt(x.slice(2, 4), 16), parseInt(x.slice(4), 16)); return v ? p + v.map(n => n.toString(16).padStart(2, "0")).join("") : all; })
   .replace(/rgba?\((\d+),\s*(\d+),\s*(\d+)/g, (all, r, g, b) => { const v = winterColor(+r, +g, +b); return v ? `${all.startsWith("rgba") ? "rgba" : "rgb"}(${v.join(",")}` : all; });
-const SITE_HTML = SITE_INDEX_TPL.replace("/*@STYLE@*/", () => SITE_SEASON === "winter" ? winterize(SITE_STYLE) + SITE_WINTER : SITE_STYLE).replace("/*@APP@*/", () => SITE_SEASON === "winter" ? winterize(SITE_APP, WINTER_KEEP) : SITE_APP)
-  .replace('<html lang="en"', () => `<html lang="en" class="${SITE_SEASON}"`).replace('content="#1A110B"', () => SITE_SEASON === "winter" ? 'content="#0E1B26"' : 'content="#1A110B"');
+const WINTER_ON = SITE_SEASON === "winter";
+// The page itself is small; its styles, script and libraries are separate files with the build number in the
+// address, so a browser downloads them once per build. more.js is part of app.js (same scope), book.css keeps
+// its own paper and leather colours in every season.
+const APP_ALL = SITE_APP.replace("/*@MORE@*/", () => SITE_MORE).replaceAll("__VERSION__", `${CONFIG.CACHE_VERSION}.${SITE_BUILD}`);
+const SITE_ASSETS = {
+  "app.js": ["text/javascript", WINTER_ON ? winterize(APP_ALL, WINTER_KEEP) : APP_ALL],
+  "style.css": ["text/css", (WINTER_ON ? winterize(SITE_STYLE + SITE_INK) + SITE_WINTER : SITE_STYLE + SITE_INK) + SITE_BOOK],
+  "rough.js": ["text/javascript", LIB_ROUGH], "page-flip.js": ["text/javascript", LIB_FLIP]
+};
+const SITE_HTML = SITE_INDEX_TPL.replace('<html lang="en"', () => `<html lang="en" class="${SITE_SEASON}"`).replace('content="#1A110B"', () => WINTER_ON ? 'content="#0E1B26"' : 'content="#1A110B"');
+function siteAsset(path) {
+  const m = /^\/assets\/([\w.]+)\/([\w.-]+)$/.exec(path), f = m && SITE_ASSETS[m[2]];
+  if (!f) return new Response("Not found", { status: 404 });
+  const v = `${CONFIG.CACHE_VERSION}.${SITE_BUILD}`;
+  // an address from another build (a page opened during a deploy) still works but isn't kept
+  return new Response(f[1], { headers: { "Content-Type": `${f[0]}; charset=utf-8`, "X-Content-Type-Options": "nosniff", "Access-Control-Allow-Origin": "*",
+    "Cache-Control": m[1] === v ? "public, max-age=31536000, immutable" : "no-store" } });
+}
 
 // ============================================================
 // WORKER EXECUTION MODULE
@@ -10545,6 +10575,7 @@ export default {
 
     const url = new URL(request.url);
     if (url.pathname.startsWith("/auth/")) return handleAuth(request, url, env);
+    if (url.pathname.startsWith("/assets/")) return siteAsset(url.pathname);
     // add-to-home-screen: the site opens full screen like an app
     if (url.pathname === "/robots.txt") return new Response("User-agent: *\nAllow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
     if (url.pathname === "/manifest.webmanifest") return new Response(JSON.stringify(SITE_MANIFEST), { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "public, max-age=86400" } });
@@ -10557,14 +10588,25 @@ export default {
       if (authConfigured(env)) { const u = await sessionUser(request, env); if (!u) return new Response(JSON.stringify({ error: "Sign in with Discord to change the cards." }), { status: 401, headers: { "Content-Type": "application/json" } }); body.by = u.name; }
       return lobby.fetch("https://wave/cards", { method: "POST", body: JSON.stringify(body) });
     }
-    // Snowball fight: who hit whom, kept in the lobby object. Anyone on the site can throw; only names and counts are stored.
+    // Snowball fight: who hit whom, kept in the lobby object. Only signed-in squad members can throw (on the test
+    // site, where nobody can sign in, whoever you say you are), and an auto clicker is out for a day.
     if (url.pathname === "/snowballs" && env.WAVE) {
-      const lobby = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY));
+      const lobby = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)), j401 = (error, status) => new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
       if (request.method !== "POST") return lobby.fetch("https://wave/snow");
       const b = await request.json().catch(() => ({})), names = Object.values(SQUAD_MAP), u = await sessionUser(request, env);
-      const from = u?.name || (names.includes(b.from) ? b.from : "guest"), hits = {};
-      for (const nm of names) { const c = Math.min(20, Math.max(0, Math.floor(Number(b.hits?.[nm]) || 0))); if (c) hits[nm] = c; }
-      return lobby.fetch("https://wave/snow", { method: "POST", body: JSON.stringify({ from, hits, ip: request.headers.get("CF-Connecting-IP") || "?" }) });
+      const from = u?.name || (isTestSite(env) && names.includes(b.from) ? b.from : null);
+      if (!from) return j401("Sign in with Discord to throw snowballs.", 401);
+      const hits = {}, times = (Array.isArray(b.times) ? b.times : []).map(Number).filter(v => Number.isFinite(v) && v > 0).slice(-120);
+      for (const nm of names) { const c = Math.min(60, Math.max(0, Math.floor(Number(b.hits?.[nm]) || 0))); if (c) hits[nm] = c; }
+      return lobby.fetch("https://wave/snow", { method: "POST", body: JSON.stringify({ from, hits, times }) });
+    }
+    // Winter settings: where the hats sit and when the gifts open. Everyone reads them, only teacup changes them.
+    if (url.pathname === "/winter/settings" && env.WAVE) {
+      const lobby = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)), u = await sessionUser(request, env), demo = isTestSite(env), can = !!u?.admin || demo;
+      if (request.method === "POST" && !can) return new Response(JSON.stringify({ error: "Only teacup can change these." }), { status: 403, headers: { "Content-Type": "application/json" } });
+      const r = await lobby.fetch("https://wave/winter", request.method === "POST" ? { method: "POST", body: JSON.stringify(await request.json().catch(() => ({}))) } : undefined), v = await r.json();
+      if (request.method === "POST") winterMemo = null;
+      return new Response(JSON.stringify({ ...v, can_edit: can, demo: demo || undefined }), { status: r.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
     if (url.pathname === "/wavelength/ws") {
       const room = String(url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
@@ -10682,7 +10724,7 @@ export default {
       return await handleGamePosts(url, env, ctx, RESPONSE_HEADERS);
     }
     // Discord: new pictures, ready-made bot messages, and posting from the site
-    if (/^(vs|pulse|whose|milestone|almanac|yearbook)_(image|svg)$/.test(mode)) return await handleDiscordImages(mode.replace(/^yearbook_/, "almanac_"), url, env, ctx, RESPONSE_HEADERS);
+    if (/^(vs|pulse|records|whose|milestone|almanac|yearbook)_(image|svg)$/.test(mode)) return await handleDiscordImages(mode.replace(/^yearbook_/, "almanac_"), url, env, ctx, RESPONSE_HEADERS);
     if (mode === "almanac") return new Response(JSON.stringify(await buildAlmanac(almanacYear(url.searchParams.get("year")), env, ctx)), { headers: { ...RESPONSE_HEADERS, "Cache-Control": "public, max-age=300" } });
     if (mode === "discord_card") return await handleDiscordCard(url, env, ctx, RESPONSE_HEADERS);
     if (mode === "discord_post") return await handleDiscordPost(request, env, ctx, RESPONSE_HEADERS);
@@ -10708,7 +10750,7 @@ export default {
       return await handleWeeklyReport(url, env, ctx, RESPONSE_HEADERS);
     }
     if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live" || mode === "wave_ref" || mode === "presents" || mode === "items_lib" || mode === "broker" || mode === "history_all" || mode === "history_items" || mode === "player_stats") {
-      return await handleSite(mode, url, env, ctx, RESPONSE_HEADERS);
+      return await handleSite(mode, url, env, ctx, RESPONSE_HEADERS, request);
     }
     if (mode === "upstream") {
       return await handleUpstreamCheck(env, RESPONSE_HEADERS);
@@ -11634,23 +11676,53 @@ async function buildItemLibrary(env, ctx) {
   }
   return { items, heroes };
 }
-// ---- winter presents: one for each of the five, holding their best game since the event began ----
+// ---- winter gifts: one each and one for the squad, holding moments from the event. Shut until opening time. ----
 async function buildPresents(env, ctx) {
-  const key = "presents:v1", hit = memoryCache.get(key);
+  const key = "presents:v2", hit = memoryCache.get(key);
   if (hit && Date.now() - hit.t < 600000) return hit.v;
-  const now = Date.now() / 1000, sum = (g, k) => g.reduce((a, r) => a + (r[k] || 0), 0);
-  const people = await Promise.all(squadIds.map(async id => {
-    const h = await hxRowsFor(id, env, ctx).catch(() => null); if (!h) return { id, name: SQUAD_MAP[id], games: null };
-    const g = h.rows.filter(r => r.start >= WINTER_EVENT.from && r.start < WINTER_EVENT.to && (r.mode === 0 || r.mode === 1) && !r.void);
-    const sc = g.filter(r => !r.ns), best = g.filter(r => r.rating != null).sort((a, b) => b.rating - a.rating || a.start - b.start)[0];
+  const hs = await Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx).catch(() => null)));
+  const P = squadIds.map((id, i) => ({ id, name: SQUAD_MAP[id], h: hs[i], g: (hs[i]?.rows || []).filter(r => r.start >= WINTER_EVENT.from && r.start < WINTER_EVENT.to && (r.mode === 0 || r.mode === 1) && !r.void).sort((a, b) => a.start - b.start) }));
+  const local = s => new Date((s + LOCAL_TZ_OFFSET_S) * 1000), dayOf = s => Math.floor((s + LOCAL_TZ_OFFSET_S - 6 * 3600) / 86400);   // a night runs until 6 am
+  const top = (a, f) => a.reduce((b, r) => b === null || f(r) > f(b) ? r : b, null), sum = (g, k) => g.reduce((a, r) => a + (r[k] || 0), 0);
+  const rec = g => { const sc = g.filter(r => !r.ns), w = sc.filter(r => r.won).length; return [w, sc.length - w]; };
+  const run = (g, want) => { let cur = [], best = []; for (const r of g.filter(r => !r.ns)) { if (!!r.won === want) { cur.push(r); if (cur.length > best.length) best = cur.slice(); } else cur = []; } return best; };
+  const days = g => { const m = new Map(); for (const r of g) { const d = dayOf(r.start); (m.get(d) || m.set(d, []).get(d)).push(r); } return top([...m.values()], a => a.length); };
+  const people = P.map(({ id, name, h, g }) => {
+    if (!h) return { id, name, games: null, moments: [] };
     const art = hid => { const x = h.heroes[hid] || []; return { hero: x[0] || heroName(hid), card: x[1] || null, gloat: x[2] || x[1] || null, crit: x[3] || x[1] || null }; };
-    const count = {}; for (const r of g) count[r.hero] = (count[r.hero] || 0) + 1;
-    const top = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
-    return { id, name: SQUAD_MAP[id], games: g.length, wins: sc.filter(r => r.won).length, losses: sc.filter(r => !r.won).length, hours: Math.round(sum(g, "dur") / 360) / 10,
-      k: sum(g, "k"), a: sum(g, "a"), top_hero: top ? { ...art(top[0]), games: top[1] } : null,
-      best: best ? { id: String(best.id), start: best.start, ...art(best.hero), k: best.k, d: best.d, a: best.a, rating: best.rating, grade: gradeFor(best.rating).grade, color: gradeFor(best.rating).grade_color, won: !!best.won, ns: !!best.ns } : null };
-  }));
-  const v = { event: { ...WINTER_EVENT, open: now < WINTER_EVENT.to }, people };
+    const row = r => ({ id: String(r.id), start: r.start, ...art(r.hero), k: r.k, d: r.d, a: r.a, dur: r.dur, rating: r.rating, grade: r.rating != null ? gradeFor(r.rating).grade : null, color: r.rating != null ? gradeFor(r.rating).grade_color : null, won: !!r.won, ns: !!r.ns });
+    const out = [], add = (key, r, extra = {}) => { if (r) out.push({ key, ...row(r), ...extra }); };
+    const rated = g.filter(r => r.rating != null), [w, l] = rec(g);
+    add("best", top(rated, r => r.rating));
+    if (g.length > 1) {
+      add("kills", top(g, r => r.k)); add("assists", top(g, r => r.a));
+      const bad = top(rated.filter(r => r.dur >= 900), r => -r.rating); if (rated.length > 3) add("coal", bad);
+      add("deaths", top(g, r => r.d)); add("long", top(g, r => r.dur));
+      const quick = top(g.filter(r => r.won && !r.ns), r => -r.dur); add("quick", quick);
+      const streak = run(g, true); if (streak.length >= 2) add("run", streak.at(-1), { n: streak.length, from: streak[0].start });
+      const late = g.filter(r => local(r.start).getUTCHours() < 6); add("late", top(late, r => local(r.start).getUTCHours() * 60 + local(r.start).getUTCMinutes()));
+      const count = {}; for (const r of g) (count[r.hero] ||= []).push(r);
+      const fav = Object.values(count).sort((a, b) => b.length - a.length)[0]; if (fav?.length >= 2) add("hero", fav.at(-1), { n: fav.length, rec: rec(fav) });
+      const big = days(g); if (big?.length >= 3) add("day", big[0], { n: big.length, rec: rec(big) });
+      const mates = P.filter(x => x.id !== id && x.h).map(x => { const ids = new Map(x.g.map(r => [r.id, r])), both = g.filter(r => ids.has(r.id) && !!ids.get(r.id).won === !!r.won); return { name: x.name, both }; }).sort((a, b) => b.both.length - a.both.length)[0];
+      if (mates?.both.length >= 2) add("mate", mates.both.at(-1), { n: mates.both.length, rec: rec(mates.both), who: mates.name });
+    }
+    return { id, name, games: g.length, wins: w, losses: l, hours: Math.round(sum(g, "dur") / 360) / 10, k: sum(g, "k"), d: sum(g, "d"), a: sum(g, "a"), moments: out };
+  });
+  // the squad's own: games where two or more of us were on the same side
+  const by = new Map(); for (const x of P) for (const r of x.g) (by.get(r.id) || by.set(r.id, []).get(r.id)).push({ ...r, name: x.name });
+  const all = [...by.values()], team = all.filter(a => a.length >= 2 && a.every(r => !!r.won === !!a[0].won)).sort((a, b) => a[0].start - b[0].start), sq = [];
+  const game = a => ({ id: String(a[0].id), start: a[0].start, dur: a[0].dur, won: !!a[0].won, ns: !!a[0].ns, who: a.map(r => r.name), k: sum(a, "k"), d: sum(a, "d"), a: sum(a, "a") });
+  const avg = a => { const r = a.filter(x => x.rating != null); return r.length ? sum(r, "rating") / r.length : 0; };
+  if (team.length) {
+    const flat = team.map(a => a[0]), wins = team.filter(a => a[0].won && !a[0].ns), big3 = wins.filter(a => a.length >= 3);
+    const best = top(big3.length ? big3 : wins, avg); if (best) sq.push({ key: "s_best", ...game(best), rating: Math.round(avg(best) * 10) / 10 });
+    sq.push({ key: "s_kills", ...game(top(team, a => sum(a, "k"))) }, { key: "s_long", ...game(top(team, a => a[0].dur)) });
+    const streak = run(flat, true); if (streak.length >= 2) sq.push({ key: "s_run", ...game(by.get(streak.at(-1).id)), n: streak.length, from: streak[0].start });
+    const d = days(all.map(a => a[0]).sort((a, b) => a.start - b.start)); if (d?.length >= 3) sq.push({ key: "s_day", id: String(d[0].id), start: d[0].start, n: d.length, rec: rec(d), who: [...new Set(d.flatMap(r => by.get(r.id).map(x => x.name)))] });
+    sq.push({ key: "s_all", n: team.length, rec: rec(flat), who: P.filter(x => x.h && x.g.length).map(x => x.name) });
+  }
+  const v = { event: { ...WINTER_EVENT, open: Date.now() / 1000 < WINTER_EVENT.to }, people, squad: { games: all.length, together: team.length, moments: sq } };
   if (people.every(p => p.games != null)) memoryCache.set(key, { t: Date.now(), v });
   return v;
 }
@@ -11693,13 +11765,14 @@ async function buildBroker(env, ctx) {
 // New pictures (2400 x 1200 posters, same look and size as every other bot image):
 //   ?type=vs_image&a=teacup&b=zes                    head to head: tale of the tape, together, rating duel
 //   ?type=pulse_image                                squad pulse: hot and cold, milestones, medals within reach
+//   ?type=records_image                              the record book: every squad record and who holds it
 //   ?type=whose_image[&player=zes&match=123][&reveal=1]   Whose game? quiz card (a random game if none given)
 //   ?type=almanac_image[&player=zes][&year=2026]     the year in review: the squad's, or one player's
 //   (each has a _svg twin that returns the raw SVG)
 // Ready-made messages for BotGhost slash commands (one API request, then use the fields in the reply):
 //   ?type=discord_card&card=<card>&...  -> { title, description, image, image_2, url, color, color_hex, footer, answer, content }
 //   cards: match (match=, player=), player (player=), week (player=, week=current), medals (player=), history (player=),
-//          board (board=), weekly (week=current), vs (a=, b=), pulse, whose (player= and match= optional),
+//          board (board=), weekly (week=current), vs (a=, b=), pulse, records, whose (player= and match= optional),
 //          almanac (player= optional: the squad's year, or one player's; year= optional)
 //   match without match= uses that player's newest squad game (or the squad's newest)
 // From the site: POST ?type=discord_post {card, ...}  - signed-in squad members only; the bot posts it to the channel.
@@ -11788,6 +11861,39 @@ async function buildVsSvg(aId, bId, env, ctx) {
   s += box(0, "TOGETHER", n2 ? `${J.wins}–${n2 - J.wins}` : "—", n2 ? `${Math.round(100 * J.wins / n2)}% · ${n2} games` : "no games yet", K.win)
     + box(1, "RATING DUEL", J.duelN ? `${J.duelA}–${J.duelB}` : "—", "same game, higher rating", K.brass)
     + box(2, "OPPOSITE SIDES", J.opp.length ? `${J.oppA}–${J.opp.length - J.oppA}` : "—", "wins against each other", K.loss);
+  return kit.finish(s);
+}
+// ---- the record book: the same records as /boards/book on the site (REC in site/more.js) ----
+// Ranked and unranked games only. The same number twice belongs to whoever got there first.
+async function dcRecords(env, ctx) {
+  const hs = await Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx).catch(() => null)));
+  const P = squadIds.map((id, i) => hs[i] && ({ id, h: hs[i], g: hs[i].rows.filter(r => (r.mode === 0 || r.mode === 1) && !r.void).sort((a, b) => a.start - b.start) })).filter(Boolean);
+  const mm = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`, p1 = v => `${v.toFixed(1)}%`, night = s => Math.floor((s + LOCAL_TZ_OFFSET_S - 8 * 3600) / 86400);
+  const one = f => g => { let b = null; for (const r of g) { const v = f(r); if (v != null && (!b || v > b.v)) b = { v, r }; } return b; };
+  const run = want => g => { let c = 0, b = null; for (const r of g) { if (r.ns) continue; c = !!r.won === want ? c + 1 : 0; if (c && (!b || c > b.v)) b = { v: c, r }; } return b; };
+  const DEF = [["Most kills", one(r => r.k), v => `${v}`], ["Most assists", one(r => r.a), v => `${v}`], ["Best rating", one(r => r.rating), p1], ["Most souls", one(r => r.souls), v => fmtNum(v)], ["Best deathless game", one(r => r.d === 0 ? r.k + r.a : null), v => `${v} K+A`],
+    ["Longest winning run", run(true), v => `${v} wins`], ["Most games, one night", g => { const m = new Map(); let b = null; for (const r of g) { const d = night(r.start), c = (m.get(d) || 0) + 1; m.set(d, c); if (!b || c > b.v) b = { v: c, r }; } return b; }, v => `${v}`], ["Longest game", one(r => r.dur), mm], ["Quickest win", one(r => r.won && !r.ns && r.dur > 300 ? -r.dur : null), v => mm(-v)],
+    ["Most deaths", one(r => r.d), v => `${v}`, 1], ["Lowest rating", one(r => r.rating != null && r.dur >= 900 ? -r.rating : null), v => p1(-v), 1], ["Longest losing run", run(false), v => `${v} losses`, 1]];
+  return DEF.map(([title, best, txt, shame]) => {
+    const l = P.map(p => { const b = best(p.g); return b && { ...b, p }; }).filter(Boolean).sort((a, b) => b.v - a.v || a.r.start - b.r.start); if (!l.length) return null;
+    const top = l[0], x = top.p.h.heroes[top.r.hero] || [];
+    return { title, shame: !!shame, txt: txt(top.v), who: l.filter(e => e.v === top.v).map(e => SQUAD_MAP[e.p.id]), id: top.p.id, hero: x[0] || heroName(top.r.hero), art: (shame ? x[3] : x[2]) || x[1] || null, at: top.r.start, k: top.r.k, d: top.r.d, a: top.r.a };
+  }).filter(Boolean);
+}
+async function buildRecordsSvg(env, ctx) {
+  const kit = posterKit(), { K, T, cut, avatar, SERIF } = kit, R = await dcRecords(env, ctx), want = {};
+  for (const id of squadIds) want[`p${id}`] = { url: SQUAD_PHOTOS[id], w: 160 };
+  R.forEach((x, i) => { if (x.art) want[`h${i}`] = { url: x.art, w: 300 }; });
+  const imgs = await posterImages(env, want), top = 202, gap = 24, cw = (PW - 2 * PM - 3 * gap) / 4, ch = (PH - 66 - top - 2 * gap) / 3;
+  let s = kit.header("THE RECORD BOOK", "Every squad record, and who holds it", [posterDate(), "Ranked and unranked games"]);
+  R.slice(0, 12).forEach((x, i) => {
+    const X = PM + (i % 4) * (cw + gap), Y = top + Math.floor(i / 4) * (ch + gap), aw = 176, tx = X + aw + 26, max = cw - aw - 44;
+    const fs = Math.min(78, Math.floor(max / Math.max(2.2, x.txt.length * .56)));
+    s += `<rect x="${X}" y="${Y}" width="${cw}" height="${ch}" rx="14" fill="${K.card}" stroke="${x.shame ? K.loss : K.rule}" stroke-width="${x.shame ? 3 : 2}"/>` + kit.bust(imgs[`h${i}`], X + 8, Y + 8, aw, ch - 16, 9)
+      + T(tx, Y + 48, cut(x.title, 24), { size: 27, fill: K.muted }) + T(tx, Y + 132, x.txt, { font: SERIF, size: fs, fill: x.shame ? K.loss : K.ink })
+      + avatar(imgs[`p${x.id}`], SQUAD_MAP[x.id], tx + 25, Y + ch - 74, 25, x.shame ? K.loss : K.brass) + T(tx + 62, Y + ch - 64, x.who.length > 2 ? `${x.who[0]} and ${x.who.length - 1} more` : x.who.join(" & "), { size: x.who.length > 1 ? 25 : 31 })
+      + T(tx, Y + ch - 20, cut(`${x.hero}, ${recordDay(x.at)}`, 32), { size: 21, weight: "normal", fill: K.muted });
+  });
   return kit.finish(s);
 }
 // ---- squad pulse ----
@@ -11952,6 +12058,7 @@ async function handleDiscordImages(mode, url, env, ctx, headers) {
       if (!SQUAD_MAP[a] || !SQUAD_MAP[b] || a === b) return new Response(JSON.stringify({ error: `Pass a= and b= (two different names: ${Object.values(SQUAD_MAP).join(", ")}).` }), { status: 400, headers });
       return mode === "vs_image" ? redirect(`type=vs_svg&a=${encodeURIComponent(SQUAD_MAP[a])}&b=${encodeURIComponent(SQUAD_MAP[b])}`) : new Response(await buildVsSvg(a, b, env, ctx), { headers: svgH });
     }
+    if (mode.startsWith("records_")) return mode === "records_image" ? redirect("type=records_svg") : new Response(await buildRecordsSvg(env, ctx), { headers: svgH });
     if (mode.startsWith("pulse_")) return mode === "pulse_image" ? redirect("type=pulse_svg") : new Response(await buildPulseSvg(env, ctx), { headers: svgH });
     if (mode.startsWith("almanac_")) {
       const year = almanacYear(q.get("year")), id = q.get("player") ? resolveSquadIdentifier(q.get("player")) : null;
@@ -12192,7 +12299,7 @@ async function buildAlmanac(year, env, ctx) {
   const add = (key, title, t0, big, detail, artOf, shame = false) => { if (!t0 || !t0.who.length || t0.who.length > 3 || !t0.v) return; awards.push({ key, title, who: t0.who.map(p => p.name), big: big(t0.v, t0.who[0]), detail: detail(t0.v, t0.who[0]), art: artOf ? artOf(t0.who[0]) : t0.who[0].photo, shame }); };
   const bestG = top(p => p.best_game?.rating ?? null);
   add("goty", "Game of the year", bestG, v => `${v.toFixed(1)}%`, (v, p) => `${p.best_game.hero} · ${p.best_game.k}/${p.best_game.d}/${p.best_game.a}`, p => p.best_game.won ? p.best_game.gloat : p.best_game.crit);
-  if (bestG) awards[awards.length - 1].match_id = bestG.who[0].best_game.id;
+  if (bestG && awards.at(-1)?.key === "goty") awards.at(-1).match_id = bestG.who[0].best_game.id;
   add("grinder", "The grinder", top(p => p.games), v => `${fmtNum(v)}`, () => "games played", null);
   add("nolife", "No life", top(p => p.hours), v => fmtH(v), () => "in game this year", null);
   add("closer", "The closer", top(p => p.wr, p => p.games >= 100), v => pctS(v), (v, p) => `win rate · ${p.wins}–${p.losses}`, null);
@@ -12357,6 +12464,10 @@ async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
       J.duelN ? `⭐ Rating duel **${J.duelA}–${J.duelB}**` : "", J.opp.length ? `🥊 Opposite sides **${J.oppA}–${J.opp.length - J.oppA}**` : ""].filter(Boolean).join("\n"),
       image: img(`type=vs_svg&a=${a.q}&b=${b.q}`), url: `${SITE_ORIGIN}/vs/${a.name.toLowerCase()}/${b.name.toLowerCase()}`, footer: "Head to head · Fairfax" });
   }
+  if (card === "records") {
+    const R = await dcRecords(env, ctx), good = R.filter(x => !x.shame);
+    return out({ title: "The record book", description: good.map(x => `**${x.title}** · ${x.txt} · ${x.who.join(" & ")}`).join("\n"), image: posterImageUrl(origin, "type=records_svg", stamp, { bucketMs: 1800000 }), url: `${SITE_ORIGIN}/boards/book`, footer: "Fairfax squad ledger" });
+  }
   if (card === "pulse") {
     const d = await dcPulseData(env, ctx);
     const hot = d.P.filter(x => x.streak >= 3).map(x => `${x.won ? "🔥" : "🧊"} **${x.name}** ${x.won ? "W" : "L"}${x.streak}`);
@@ -12389,7 +12500,7 @@ async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
       image: posterImageUrl(origin, path, 0, { bucketMs: 864e5 * 365 }), answer: name, answer_spoiler: `||${name}||`, reveal_image: posterImageUrl(origin, `${path}&reveal=1`, 0, { bucketMs: 864e5 * 365 }),
       url: `${SITE_ORIGIN}/play/whose`, color: 0x7A3F98, footer: "Whose game? · play it on fairfaxstats.com" });
   }
-  return { error: `Unknown card "${card}". Cards: match, player, week, medals, history, board, weekly, vs, pulse, whose, yearbook (or almanac).` };
+  return { error: `Unknown card "${card}". Cards: match, player, week, medals, history, board, weekly, vs, pulse, records, whose, yearbook (or almanac).` };
 }
 const dcFields = c => ({ ...c, color: String(c.color ?? ""), color_int: c.color ?? null, color_hex: c.color != null ? "#" + Number(c.color).toString(16).padStart(6, "0").toUpperCase() : "" });
 async function handleDiscordCard(url, env, ctx, headers) {
@@ -12589,6 +12700,44 @@ const WAVE_CARDS = [
 const WAVE_BANDS = [[2.5, 4], [7.5, 3], [12.5, 2]]; // half-widths on a 0-100 dial
 const waveScore = (dial, target) => { const d = Math.abs(dial - target); for (const [w, p] of WAVE_BANDS) if (d <= w) return p; return 0; };
 const WAVE_LOBBY = "__lobby__";
+// The gifts stay shut until then, on the server too, so nobody can peek (teacup can move it on /winter).
+const GIFTS_OPEN = Date.UTC(2026, 11, 24, 21) / 1000;   // midnight into 25 December, in Riyadh
+let winterMemo = null;
+async function giftsOpenAt(env) {
+  if (winterMemo && Date.now() - winterMemo.t < 20000) return winterMemo.v;
+  let v = GIFTS_OPEN;
+  try { v = Number((await (await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/winter")).json()).gifts_open_at) || GIFTS_OPEN; } catch (e) {}
+  winterMemo = { t: Date.now(), v };
+  return v;
+}
+// Is somebody using an auto clicker? `times` are the moments of their clicks (ms, newest last). A hand is never
+// this even: at ten clicks a second people drift by 10 ms or more, a program by one or two. Three ways to be caught:
+//   the last 18 gaps are all but one the same (within 2.5 ms, or 1.2% for slow clicking);
+//   the last 30 gaps are only ever one of two lengths (a clicker running on a coarse system timer);
+//   20 gaps in a row average under 40 ms, faster than any finger;
+//   60 clicks that sit on a perfectly straight beat even if each one is a little off.
+function snowCheat(times) {
+  const gaps = times.slice(1).map((v, i) => v - times[i]).slice(-40), mid = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+  const tail = n => { const g = gaps.slice(-n); return g.length === n && g.every(x => x > 0 && x < 6000) ? g : null; };
+  const tol = m => Math.max(2.5, Math.min(15, m * .012));
+  // a browser that rounds its clock to 100 ms makes every hand look even: only the speed rule is fair there
+  const coarse = times.slice(-30).every(v => Math.abs(v / 100 - Math.round(v / 100)) < 1e-6);
+  const g20 = tail(20); if (g20) { const avg = g20.reduce((a, v) => a + v, 0) / 20; if (avg < 40) return { why: "fast", gap: Math.round(avg) }; }
+  if (coarse) return null;
+  const g18 = tail(18); if (g18) { const m = mid(g18); if (g18.filter(v => Math.abs(v - m) <= tol(m)).length >= 17) return { why: "even", gap: Math.round(m) }; }
+  const g30 = tail(30); if (g30) {
+    const m = mid(g30), near = g30.filter(v => Math.abs(v - m) <= tol(m)), rest = g30.filter(v => Math.abs(v - m) > tol(m)), m2 = rest.length ? mid(rest) : m;
+    if (near.length + rest.filter(v => Math.abs(v - m2) <= tol(m2)).length >= 29) return { why: "even", gap: Math.round(m) };
+  }
+  // a clicker on a slow computer: single clicks land early or late, but over 60 of them the beat never drifts.
+  // A hand's tempo wanders: even a trained one strays several times further from a straight line than this allows.
+  const c = times.slice(-60); if (c.length === 60 && c.every((v, i) => !i || (v > c[i - 1] && v - c[i - 1] < 6000))) {
+    let x = 0, y = 0, xx = 0, xy = 0; c.forEach((v, i) => { const t = v - c[0]; x += i; y += t; xx += i * i; xy += i * t; });
+    const b = (60 * xy - x * y) / (60 * xx - x * x), a = (y - b * x) / 60, off = mid(c.map((v, i) => Math.abs(v - c[0] - a - b * i)));
+    if (off <= b * .014) return { why: "even", gap: Math.round(b) };
+  }
+  return null;
+}
 // Every room tells the lobby who's in it, so the Wavelength page can list live games to join.
 async function waveReport(env, info) { try { await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/report", { method: "POST", body: JSON.stringify(info) }); } catch (e) {} }
 export class WaveRoom {
@@ -12765,19 +12914,45 @@ export class WaveRoom {
       const all = [...builtIn, ...c.custom];
       return new Response(JSON.stringify({ cards: all.filter(x => !x.hidden), hidden: builtIn.filter(x => x.hidden), custom: c.custom.length }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
-    // the lobby object also keeps the snowball fight: { target: { thrower: hits } }
+    // the lobby object also keeps the snowball fight: { target: { thrower: hits } }, and who is sitting out
     if (url.pathname === "/snow") {
-      const snow = (await this.ctx.storage.get("snow")) || { hits: {}, since: Date.now() };
+      const S = (await this.ctx.storage.get("snow")) || { hits: {}, since: Date.now() }, G = (await this.ctx.storage.get("snowguard")) || {}, now = Date.now();
       if (request.method === "POST") {
-        const b = await request.json().catch(() => ({})), now = Date.now(), n = Object.values(b.hits || {}).reduce((a, v) => a + v, 0);
-        const R = this.snowRate ||= new Map(), r = R.get(b.ip) && now - R.get(b.ip).t < 10000 ? R.get(b.ip) : { t: now, n: 0 };
-        r.n += n; R.set(b.ip, r); if (R.size > 500) R.clear();
-        if (n && r.n <= 60) {
-          for (const [to, c] of Object.entries(b.hits)) { const x = snow.hits[to] ||= {}; x[b.from] = (x[b.from] || 0) + c; }
-          await this.ctx.storage.put("snow", snow);
+        const b = await request.json().catch(() => ({})), me = G[b.from] ||= { times: [], recent: [], until: 0 };
+        const n = Object.values(b.hits || {}).reduce((a, v) => a + v, 0);
+        if (me.until <= now && (b.times || []).length) {
+          me.times = [...me.times, ...b.times.filter(v => v > (me.times.at(-1) || 0))].slice(-60);
+          me.recent = me.recent.filter(r => now - r.t < 45000);
+          const why = snowCheat(me.times);
+          if (why) {   // out for a day, and what the clicker threw doesn't count
+            for (const r of me.recent) for (const [to, c] of Object.entries(r.hits)) if (S.hits[to]?.[b.from]) { S.hits[to][b.from] -= c; if (S.hits[to][b.from] <= 0) delete S.hits[to][b.from]; }
+            Object.assign(me, { until: now + 86400e3, why: why.why, gap: why.gap, times: [], recent: [] });
+          } else if (n && n <= b.times.length) {
+            for (const [to, c] of Object.entries(b.hits)) { const x = S.hits[to] ||= {}; x[b.from] = (x[b.from] || 0) + c; }
+            me.recent.push({ t: now, hits: b.hits });
+          }
+          await this.ctx.storage.put({ snow: S, snowguard: G });
         }
       }
-      return new Response(JSON.stringify(snow), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+      const bans = Object.entries(G).filter(([, g]) => g.until > now).map(([name, g]) => ({ name, until: g.until, why: g.why, gap: g.gap }));
+      return new Response(JSON.stringify({ ...S, bans }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+    }
+    // and the winter settings: hats by picture, and when the gifts open
+    if (url.pathname === "/winter") {
+      const W = (await this.ctx.storage.get("winter")) || { hats: {}, gifts_open_at: null };
+      if (request.method === "POST") {
+        const b = await request.json().catch(() => ({})), clamp = (v, a, z, d) => Number.isFinite(Number(v)) ? Math.round(Math.max(a, Math.min(z, Number(v))) * 10) / 10 : d;
+        for (const [key, h] of Object.entries(b.hats || {}).slice(0, 40)) {
+          if (!/^[\w&()' -]{1,60}$/.test(key)) continue;
+          if (h === null) delete W.hats[key];
+          else W.hats[key] = { x: clamp(h.x, -20, 120, 50), y: clamp(h.y, -30, 110, 12), w: clamp(h.w, 12, 150, 60), r: clamp(h.r, -180, 180, 0), c: clamp(h.c, 0, 20, null), off: h.off === true || undefined };
+        }
+        if ("gifts_open_at" in b) W.gifts_open_at = b.gifts_open_at === null ? null : clamp(b.gifts_open_at, 1.79e9, 1.82e9, W.gifts_open_at);
+        await this.ctx.storage.put("winter", W);
+        if (b.unban) { const G = (await this.ctx.storage.get("snowguard")) || {}; if (G[b.unban]) { G[b.unban] = { times: [], recent: [], until: 0 }; await this.ctx.storage.put("snowguard", G); } }
+        if (b.reset_hits === true) await this.ctx.storage.put("snow", { hits: {}, since: Date.now() });
+      }
+      return new Response(JSON.stringify({ ...W, gifts_open_at: W.gifts_open_at || GIFTS_OPEN }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
     // the lobby object: a small list of rooms with people in them
     if (url.pathname === "/report" || url.pathname === "/rooms") {
