@@ -10265,7 +10265,7 @@ async function handleSite(mode, url, env, ctx, headers, request) {
       }
     }
     if (isTestSite(env)) html = html.replace("<title>", "<title>TEST · ").replace(/<body([^>]*)>/, `<body$1><a href="https://fairfaxstats.com/" style="position:fixed;left:10px;bottom:10px;z-index:99999;padding:7px 13px;border-radius:999px;background:#B02A20;color:#FFFDF7;font:700 14px/1.2 sans-serif;text-decoration:none;box-shadow:0 3px 12px rgba(0,0,0,.45)">TEST SITE · build ${SITE_BUILD} · open the live one</a>`);
-    return new Response(html.replaceAll("__VERSION__", `${CONFIG.CACHE_VERSION}.${SITE_BUILD}`), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", ...SITE_SECURITY_HEADERS } });
+    return new Response(html.replaceAll("__VERSION__", `${CONFIG.CACHE_VERSION}.${SITE_BUILD}`), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": isTestSite(env) ? "no-store" : "public, max-age=300", ...SITE_SECURITY_HEADERS } });
   }
   const json = (body, status = 200, maxAge = 30) => new Response(JSON.stringify(body), { status, headers: { ...headers, "Cache-Control": `public, max-age=${maxAge}` } });
   try {
