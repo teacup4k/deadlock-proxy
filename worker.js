@@ -11523,11 +11523,12 @@ function libItem(it) {
     const v = p.value; if (v == null || v === "" || Number(v) === 0) continue;
     const label = plainText(p.label || "").replace(/^\W+|\W+$/g, ""); if (!label) continue;
     const num = Number(v), val = Number.isFinite(num) ? (num > 0 && p.tooltip_section === "innate" ? "+" : "") + (Math.round(num * 100) / 100) : String(v);
-    stats.push([label, `${val}${plainText(p.postfix || "")}`, p.tooltip_section === "innate" ? 1 : 0]);
+    const post = plainText(p.postfix || "");   // some values already carry their unit ("6m")
+    stats.push([label, `${val}${post && val.endsWith(post) ? "" : post}`, p.tooltip_section === "innate" ? 1 : 0]);
     if (stats.length >= 7) break;
   }
   return { id: it.id, cls: it.class_name, name: itemDisplayName(it.name), image: it.shop_image_webp || it.image_webp || it.shop_image || it.image || null, slot: normalizeItemSlot(it.item_slot_type), tier: normalizeItemTier(it.item_tier),
-    cost: it.cost ?? null, active: !!it.is_active_item, desc: (desc.length ? desc : loc).join(" ").slice(0, 420), stats,
+    cost: it.cost ?? null, active: !!it.is_active_item, desc: (desc.length ? desc : loc).join(" ").slice(0, 700), stats,
     // the shop's upgrade links: component_items are what this item is built from
     // no text from the API: keep the raw numbers, so buildItemLibrary can name them from the game's file
     ...(/^upgrade_/.test(it.name || "") ? { raw: Object.fromEntries(Object.entries(it.properties || {}).filter(([, p]) => p && p.value != null && Number(p.value) !== 0 && String(p.value) !== "").map(([k, p]) => [k, [String(p.value), p.tooltip_section || "", p.label ? 1 : 0]])) } : {}),
@@ -11535,7 +11536,7 @@ function libItem(it) {
     _keys: undefined };
 }
 async function buildItemLibrary(env, ctx) {
-  const res = await getEndpointData("assets:shoplib:v5", `${API_BASE}/assets/items/by-type/upgrade`, CONFIG.TTL.ITEM_ASSETS, env, ctx, false, raw => {
+  const res = await getEndpointData("assets:shoplib:v6", `${API_BASE}/assets/items/by-type/upgrade`, CONFIG.TTL.ITEM_ASSETS, env, ctx, false, raw => {
     const all = (Array.isArray(raw) ? raw : []).filter(it => it.name && !it.disabled && it.shopable && !ITEM_STAND_INS.has(it.class_name));
     const items = all.map(libItem), byCls = Object.fromEntries(items.map(x => [x.cls, x])), byId = Object.fromEntries(items.map(x => [String(x.id), x])), byName = Object.fromEntries(items.map(x => [x.name, x]));
     // "upgrades" can point either way; sort each link by tier into "from" (components) and "into"
@@ -11556,7 +11557,7 @@ async function buildItemLibrary(env, ctx) {
         const pre = plainText(txt[`${k}_prefix`]), post = plainText(txt[`${k}_postfix`]);
         stats.push([plainText(txt[`${k}_label`]), `${/^-/.test(v) ? "" : pre}${v}${/[a-z%]$/i.test(v) ? "" : post}`, section === "innate" ? 1 : 0]);
       }
-      return { ...x, desc: x.desc || gameTextToPlain(txt[`${cls}_desc`], vals).slice(0, 420), stats };
+      return { ...x, desc: x.desc || gameTextToPlain(txt[`${cls}_desc`], vals).slice(0, 700), stats };
     });
   }
   return { items, heroes };
