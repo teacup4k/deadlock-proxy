@@ -2929,7 +2929,8 @@ const PZ_KEY = "ffx-presents";
 async function homePresents(el) {
   if (!WINTER || !el) return el?.remove();
   const d = await api("type=presents", 300000); if (!el.isConnected) return;
-  const ppl = d.people.filter(p => p.games != null); if (!ppl.length) return el.remove();
+  const rk = p => { const i = (site?.players || []).findIndex(x => x.name === p.name); return i < 0 ? 9 : i; };   // same order as the frames above
+  const ppl = d.people.filter(p => p.games != null).sort((a, b) => rk(a) - rk(b)); if (!ppl.length) return el.remove();
   let open = {}; try { open = JSON.parse(store.get(PZ_KEY) || "{}"); } catch (e) {}
   const idOf = p => p.best?.id || "coal", art = b => b.won || b.ns ? b.gloat || b.card : b.crit || b.card;
   const wraps = ["repeating-linear-gradient(45deg,rgba(255,255,255,.15) 0 7px,transparent 7px 18px)", "radial-gradient(circle at 50% 50%,rgba(255,255,255,.26) 0 2.5px,transparent 3px) 0 0/16px 16px", "repeating-linear-gradient(90deg,rgba(255,255,255,.15) 0 4px,transparent 4px 14px)", "repeating-linear-gradient(-45deg,rgba(255,255,255,.17) 0 3px,transparent 3px 11px)", "radial-gradient(circle at 50% 50%,transparent 0 4px,rgba(255,255,255,.22) 4.5px 6px,transparent 6.5px) 0 0/22px 22px"];
@@ -2943,13 +2944,15 @@ async function homePresents(el) {
         <span class="pz-lid"><span class="pz-bow"><svg viewBox="0 0 90 44"><g fill="${r}" stroke="#2B4657" stroke-opacity=".35" stroke-width="1.5"><path d="M44 38C28 44 4 38 6 20 8 4 34 12 45 34z"/><path d="M46 38c16 6 40 0 38-18C82 4 56 12 45 34z"/><path d="M40 28h10v13H40z"/></g><path d="M16 22c8 0 18 5 26 12M74 22c-8 0-18 5-26 12" stroke="#2B4657" stroke-opacity=".3" stroke-width="2" fill="none"/></svg></span></span></button>
         <div class="pz-info" ${was ? "" : "data-hide"}>${info(p)}</div></div>`; }).join("")}</div>`;
   el.hidden = false;
+  const lit = () => el.classList.toggle("all", ppl.every(p => open[p.name] === idOf(p)));   // all five opened: the lights come on
+  lit();
   el.onclick = e => {
     if (e.target.closest("#pz-again")) { store.set(PZ_KEY, ""); return homePresents(el); }
     const b = e.target.closest("[data-pz]"); if (!b) return;
     const p = ppl.find(x => x.name === b.dataset.pz), isOpen = b.hasAttribute("data-open");
     b.removeAttribute("data-still"); b.toggleAttribute("data-open", !isOpen); b.setAttribute("aria-expanded", String(!isOpen)); b.nextElementSibling.toggleAttribute("data-hide", isOpen);
     if (isOpen) delete open[p.name]; else { open[p.name] = idOf(p); if (SFX.on) { sfxCtx(); noise(0, .22, { vol: .12, freq: 2400, to: 5200, q: .7 }); [784, 988, 1319].forEach((f, i) => tone(f, .12 + i * .08, .4, { vol: .07, type: "sine" })); } }
-    store.set(PZ_KEY, Object.keys(open).length ? JSON.stringify(open) : ""); $("#pz-again").hidden = !Object.keys(open).length;
+    store.set(PZ_KEY, Object.keys(open).length ? JSON.stringify(open) : ""); $("#pz-again").hidden = !Object.keys(open).length; lit();
   };
 }
 

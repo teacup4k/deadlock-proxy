@@ -13,6 +13,16 @@ Cloudflare Worker behind https://api.fairfaxstats.com and https://fairfaxstats.c
   Only push to `main` after Teacup has tested it and said yes.
 - The hero/rank PNGs in this repo are loaded by the Worker via raw.githubusercontent.com, so keep their names and paths.
 
+## Winter look and the winter event
+
+- `const SITE_SEASON` in `worker.js`: `"winter"` = the snowy look, `""` = the usual brown leather and paper.
+  `style.css` is shared; `winterize()` turns its browns blue and `site/winter.css` adds snow, lights and caps.
+  `winter.css` is written by `python3 tools/winter.py` from `tools/winter.tpl.css`, so edit the template.
+- `const WINTER_EVENT` in `worker.js` (and `EVENT` in `site/app.js`): when the event starts and ends. Event
+  memories can only be marked while it's on; the mark stays afterwards. Presents count games between the two dates.
+- Hats sit on the pictures listed in `HAT_AT` in `site/app.js`; a new profile picture has none until it's added there.
+- `/snowballs`: who hit whom, kept in the lobby Durable Object.
+
 ## Health and maintenance links
 - https://api.fairfaxstats.com/?type=health - cron status, KV writes today vs the free limit, CPU, crashes
 - https://api.fairfaxstats.com/?type=gap_fill - games the scan skipped and the gap fill is adding
