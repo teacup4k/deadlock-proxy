@@ -203,9 +203,11 @@ async function homeSince(box, d) {
   const med = (mc?.badges || []).flatMap(b => Object.entries(b.players || {}).filter(([, x]) => x.first_time > from).map(([nm, x]) => ({ b, nm, at: x.first_time }))).sort((a, b) => TIERS_BY(b.b.tier) - TIERS_BY(a.b.tier) || b.at - a.at);
   if (med.length) card("medal", `/medals/${med[0].b.tier}`, `<span class="sn-stamp">${medalArt(med[0].b.tier, "have", "", med[0].b.cat, med[0].b.id)}</span>`, t(med.length === 1 ? "New medal" : "{n} new medals", { n: med.length }), esc(medalName(med[0].b.id, med[0].b.name)), esc(med.length === 1 ? t("first time for {name}", { name: med[0].nm }) : t("{name} and more", { name: med[0].nm })));
   const posts = (mem?.posts || []).filter(x => x.at > from).sort((a, b) => b.at - a.at);
-  if (posts.length) card("mem", "/memories", posts[0].poster || posts[0].kind !== "video" ? `<img class="ready" src="/?type=memory_file&id=${encodeURIComponent(posts[0].id)}${posts[0].poster ? "&part=poster" : ""}" alt="" loading="lazy">` : "", t(posts.length === 1 ? "New memory" : "{n} new memories", { n: posts.length }), esc(posts[0].title || t("Untitled")), esc(t("from {name}", { name: posts[0].by || "?" })));
+  // some clips have an all-black cover (the frame was taken too early): prefer one with a real picture
+  if (posts.length) { const k0 = posts.findIndex(x => x.kind !== "video" || (x.poster && (x.poster_size || 0) > 8000)); if (k0 > 0) posts.unshift(...posts.splice(k0, 1)); }
+  if (posts.length) card("clip", "/memories", posts[0].poster || posts[0].kind !== "video" ? `<img class="ready" src="/?type=memory_file&id=${encodeURIComponent(posts[0].id)}${posts[0].poster ? "&part=poster" : ""}" alt="" loading="lazy">` : "", t(posts.length === 1 ? "New memory" : "{n} new memories", { n: posts.length }), esc(posts[0].title || t("Untitled")), esc(t("from {name}", { name: posts[0].by || "?" })));
   box.hidden = false;
-  box.innerHTML = `<div class="head sn-head"><h2>${esc(t(back ? "Since you were last here" : "The last 24 hours"))}</h2>${back ? `<span class="muted">${esc(ago(s0))}</span>` : ""}</div><div class="sn-grid">${cards.join("")}</div>`;
+  box.innerHTML = `<div class="head sn-head"><h2>${esc(t(back ? "Since you were last here" : "The last 24 hours"))}</h2>${back ? `<span class="muted">${esc(ago(s0))}</span>` : ""}</div><div class="sn-grid n${cards.length}">${cards.join("")}</div>`;
 }
 const TIERS_BY = tier => -TIERS.indexOf(tier);   // bigger = rarer
 let weekTries = 0;
