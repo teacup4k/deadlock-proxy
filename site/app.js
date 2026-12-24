@@ -172,6 +172,56 @@ const gameRow = g => gameSlip(g, true);
 const shortDay = t0 => new Date(t0 * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 const periodText = w => !w ? "" : w.start && w.end ? `${shortDay(w.start)} – ${shortDay(Math.min(w.end, Date.now() / 1000) - 1)}` : (w.period || "");
 // ---------- views ----------
+// ---------- home: since you were last here ----------
+// This device remembers when you last looked. Coming back after 2+ hours starts a new visit, and the strip
+// covers everything since then (two weeks at most). A first visit gets the last 24 hours.
+const SEEN_KEY = "ffx-seen", SINCE_KEY = "ffx-since";
+(() => {
+  const now = Math.floor(Date.now() / 1000), seen = Number(store.get(SEEN_KEY)) || 0;
+  if (seen && now - seen > 2 * 3600) store.set(SINCE_KEY, String(seen));
+  const mark = () => store.set(SEEN_KEY, String(Math.floor(Date.now() / 1000)));
+  mark(); addEventListener("pagehide", mark);
+  document.addEventListener("visibilitychange", () => {
+    const s0 = Number(store.get(SEEN_KEY)) || 0, t1 = Math.floor(Date.now() / 1000);
+    // a tab left open and opened again later is a new visit too
+    if (!document.hidden && s0 && t1 - s0 > 2 * 3600) { store.set(SINCE_KEY, String(s0)); mark(); if (location.pathname === "/") siteData(true).then(() => viewHome(true)).catch(() => {}); }
+    else mark();
+  });
+})();
+async function homeSince(box, d) {
+  if (!box) return;
+  const now = Date.now() / 1000, s0 = Number(store.get(SINCE_KEY)) || 0, back = s0 > 0, from = Math.max(back ? s0 : now - 86400, now - 14 * 86400);
+  const [hs, mc, mem] = await Promise.all([Promise.all(d.players.map(p => hxAll(p.name).catch(() => null))), api("type=medal_case", 60000).catch(() => null), api("type=memories", 60000).catch(() => null), itemLib().catch(() => null)]);
+  if (!box.isConnected) return;
+  // when a game ended, not when it started: a game you watched begin still counts as new
+  const P = d.players.map((p, i) => ({ p, h: hs[i], rows: (hs[i]?.rows || []).filter(r => onRecord(r) && r.start + r.dur > from).sort((a, b) => b.start - a.start) }));
+  const rows = P.flatMap(x => x.rows.map(r => ({ ...r, who: x.p, hero: x.h.heroes[r.hero] || [] })));
+  if (!rows.length) return;
+  const rec = list => { const sc = list.filter(scored), w = sc.filter(r => r.won).length; return [w, sc.length - w]; };
+  const recTxt = ([w, l]) => L(`${w}–${l}`), cards = [];
+  const card = (cls, href, pic, kick, big, small) => cards.push(`<a class="sn-card ${cls}" href="${href}">${pic}<span><small>${esc(kick)}</small><b>${big}</b><i>${small}</i></span></a>`);
+  const heroPic = r => img(thumb((r.ns ? r.hero[1] : r.won ? r.hero[2] : r.hero[3]) || r.hero[1], 200), r.hero[0] || "");
+  const mine = P.find(x => x.p.name === me());
+  if (mine?.rows.length) {
+    const rp = mine.rows.reduce((s, r) => s + (r.mode === 1 ? r.rp || 0 : 0), 0), r = rec(mine.rows);
+    card("you", `/p/${slug(mine.p.name)}`, img(thumb(mine.p.photo, 200), mine.p.name), t("You"), recTxt(r), `${esc(t(mine.rows.length === 1 ? "1 game" : "{n} games", { n: mine.rows.length }))}${rp ? ` · <em class="${rp > 0 ? "up" : "down"}">${signed(rp)}</em> ${esc(t("rank pts"))}` : ""}`);
+  }
+  // the squad: each game once, however many of us were in it
+  const uniq = [...new Map(rows.map(r => [r.id, r])).values()], on = P.filter(x => x.rows.length).sort((a, b) => b.rows.length - a.rows.length);
+  card("squad", "/games", `<span class="sn-faces">${on.slice(0, 5).map((x, i) => `<span style="--i:${i}">${img(thumb(x.p.photo, 96, 96), x.p.name)}</span>`).join("")}</span>`, t("The squad"), recTxt(rec(uniq)), esc(t(uniq.length === 1 ? "1 game" : "{n} games, most by {name}", { n: uniq.length, name: on[0].p.name })));
+  const rated = rows.filter(r => r.rating != null && (r.mode === 0 || r.mode === 1)).sort((a, b) => b.rating - a.rating);
+  const line = r => L(`${r.k}/${r.d}/${r.a}`) + ` · ${r.rating.toFixed(1)}%`;
+  if (rated.length) card("best", matchHref(rated[0].id, rated[0].who.name), heroPic(rated[0]), t("Best game"), esc(t("{name} on {hero}", { name: rated[0].who.name, hero: rated[0].hero[0] || "?" })), line(rated[0]));
+  if (rated.length >= 4) { const r = rated.at(-1); card("rough", matchHref(r.id, r.who.name), heroPic(r), t("Rough one"), esc(t("{name} on {hero}", { name: r.who.name, hero: r.hero[0] || "?" })), line(r)); }
+  const med = (mc?.badges || []).flatMap(b => Object.entries(b.players || {}).filter(([, x]) => x.first_time > from).map(([nm, x]) => ({ b, nm, at: x.first_time }))).sort((a, b) => TIERS_BY(b.b.tier) - TIERS_BY(a.b.tier) || b.at - a.at);
+  if (med.length) card("medal", `/medals/${med[0].b.tier}`, `<span class="sn-stamp">${medalArt(med[0].b.tier, "have", "", med[0].b.cat, med[0].b.id)}</span>`, t(med.length === 1 ? "New medal" : "{n} new medals", { n: med.length }), esc(medalName(med[0].b.id, med[0].b.name)), esc(med.length === 1 ? t("first time for {name}", { name: med[0].nm }) : t("{name} and more", { name: med[0].nm })));
+  const posts = (mem?.posts || []).filter(x => x.at > from).sort((a, b) => b.at - a.at);
+  if (posts.length) card("mem", "/memories", posts[0].poster || posts[0].kind !== "video" ? `<img class="ready" src="/?type=memory_file&id=${encodeURIComponent(posts[0].id)}${posts[0].poster ? "&part=poster" : ""}" alt="" loading="lazy">` : "", t(posts.length === 1 ? "New memory" : "{n} new memories", { n: posts.length }), esc(posts[0].title || t("Untitled")), esc(t("from {name}", { name: posts[0].by || "?" })));
+  box.hidden = false;
+  box.innerHTML = `<div class="head sn-head"><h2>${esc(t(back ? "Since you were last here" : "The last 24 hours"))}</h2>${back ? `<span class="muted">${esc(ago(s0))}</span>` : ""}</div><div class="sn-grid">${cards.join("")}</div>`;
+}
+const TIERS_BY = tier => ["common", "uncommon", "rare", "epic", "legendary"].indexOf(tier);
+let weekTries = 0;
 async function viewHome(soft) {
   const intro = `<div class="head"><div><h1>${esc(t("The operatives"))}</h1><p class="lede">${esc(t("Ranked by their current standing. Pick someone to open their file: match history, medals and their week."))}</p></div><a class="btn vs-btn" href="/vs">${esc(t("Head to head"))}</a></div>`;
   if (!soft) view.innerHTML = intro + `<div class="roster">${Array.from({ length: 5 }, () => `<div><div class="skel" style="aspect-ratio:3/4"></div><div class="skel" style="height:56px;margin-top:6px"></div></div>`).join("")}</div>`;
@@ -179,7 +229,7 @@ async function viewHome(soft) {
   const roster = d.players.map((p, i) => `<a class="op ${i === 0 && p.rank?.name ? "first" : ""}" href="/p/${slug(p.name)}">
       <div class="frame"><div class="frame-in">${img(thumb(p.photo, 480, 640), p.name)}<span class="place">${p.rank?.name ? i + 1 : ""}</span>${rankBadge(p)}</div></div>
       <div class="plaque"><div class="op-name">${esc(p.name)}</div><div class="op-rank">${rankLine(p)}</div></div>
-      ${p.week?.games ? `<div class="op-week" ${tip(esc(t("This week: {w} wins, {l} losses, average rating {r}%", { w: p.week.wins, l: p.week.games - p.week.wins, r: Number(p.week.avg_rating).toFixed(1) })))}><span class="wl">${p.week.wins}<i>–</i>${p.week.games - p.week.wins}</span><span class="bar"><i style="width:${Math.round(100 * p.week.wins / p.week.games)}%"></i></span>${p.week.rank_points ? `<b class="${p.week.rank_points > 0 ? "up" : "down"}">${p.week.rank_points > 0 ? "▲" : "▼"}${Math.abs(p.week.rank_points)}</b>` : ""}</div>` : `<div class="op-week quiet">${esc(t("No games this week"))}</div>`}
+      ${p.week?.games ? `<div class="op-week" ${tip(esc(t("This week: {w} wins, {l} losses, average rating {r}%", { w: p.week.wins, l: p.week.games - p.week.wins, r: Number(p.week.avg_rating).toFixed(1) })))}><span class="wl">${p.week.wins}<i>–</i>${p.week.games - p.week.wins}</span><span class="bar"><i style="width:${Math.round(100 * p.week.wins / p.week.games)}%"></i></span>${p.week.rank_points ? `<b class="${p.week.rank_points > 0 ? "up" : "down"}">${p.week.rank_points > 0 ? "▲" : "▼"}${Math.abs(p.week.rank_points)}</b>` : ""}</div>` : `<div class="op-week quiet">${esc(t(d.week_ready === false ? "Counting this week…" : "No games this week"))}</div>`}
       <div class="op-last">${p.last_game ? `${img(thumb(p.last_game.hero_image, 56, 56), p.last_game.hero)}<span><span class="res ${p.last_game.ns ? "ns" : p.last_game.won ? "win" : "loss"}" style="min-width:0;padding:3px 6px;font-size:12px" ${p.last_game.ns ? `title="${esc(t("Not scored"))}"` : ""}>${esc(t(p.last_game.ns ? "Void" : p.last_game.won ? "W" : "L"))}</span> ${esc(p.last_game.hero)} · ${esc(ago(p.last_game.start))}</span>` : `<span>${esc(t("No recent squad game"))}</span>`}</div>
     </a>`).join("");
   const w = d.week, s = w?.summary, potw = w?.potw ? player(w.potw.nickname) : null;
@@ -187,6 +237,7 @@ async function viewHome(soft) {
   view.innerHTML = intro + `<div id="live" hidden></div><div class="roster ${soft ? "" : "enter"}">${roster}</div>
     ${almSeason() ? `<a class="alm-ribbon" href="/yearbook" id="alm-ribbon"><span class="alm-rbusts">${d.players.map((p, i) => `<span style="--i:${i}">${img(thumb(p.photo, 200), p.name)}</span>`).join("")}</span>
       <span class="alm-rtxt"><small>${esc(t("Out now"))}</small><b>${esc(t("The Fairfax Yearbook {y}", { y: almSeason() }))}</b><span id="alm-rnums">${esc(t("Our year in review: every game, the superlatives, the duos."))}</span></span><span class="alm-rgo">${esc(t("Read the year"))}</span></a>` : ""}
+    <section class="since" id="since" hidden></section>
     <section class="pulse" id="pulse" aria-label="${esc(t("Squad pulse"))}"><div class="pl-grid">${Array.from({ length: 3 }, () => `<div class="skel" style="height:300px"></div>`).join("")}</div></section>
     ${orn()}
     <section aria-labelledby="h-latest" class="home-latest">
@@ -194,6 +245,9 @@ async function viewHome(soft) {
       <div class="slips">${d.games.length ? d.games.slice(0, 8).map(g => gameSlip(g)).join("") : `<div class="note">${esc(t("No squad games in the ledger yet. New games appear here within about ten minutes of ending."))}</div>`}</div>
     </section>`;
   startLive();
+  // the week wasn't counted yet (the server had just woken up): ask again shortly, a few times at most
+  if (d.week_ready === false && weekTries < 4) { weekTries++; setTimeout(async () => { try { await siteData(true); if (location.pathname === "/" && site.week_ready) viewHome(true); else if (location.pathname === "/") viewHome(true); } catch (e) {} }, 4000); }
+  homeSince($("#since"), d).catch(() => $("#since")?.remove());
   homePulse($("#pulse"), d).catch(() => $("#pulse")?.remove());
   if (almSeason()) api("type=almanac", 300000).then(A => { const el = $("#alm-rnums"); if (el) el.textContent = t("{g} games, {h} hours and {w} wins between us. Who carried? Who tilted?", { g: n(A.squad.games), h: n(A.squad.hours), w: n(A.squad.wins) }); }).catch(() => {});
 }
@@ -1219,7 +1273,9 @@ function syncMedalItems(map) {
   for (const [m, i] of Object.entries(MEDAL_ITEM)) ITEM_MEDAL[i] = m;
 }
 let ITEM_LIB = null, ITEM_LIB_P = null, ITEM_BY_NAME = {}, ITEM_BY_ID = {};
-const itemLib = () => ITEM_LIB_P ||= api("type=items_lib", 21600000).then(r => {
+// browsers keep the item list for 6 hours, so the build number is in the address: an update shows right away
+const BUILD = "__VERSION__";
+const itemLib = () => ITEM_LIB_P ||= api(`type=items_lib&b=${encodeURIComponent(BUILD)}`, 21600000).then(r => {
   ITEM_LIB = r; ITEM_BY_NAME = Object.fromEntries((r.items || []).map(x => [x.name, x])); ITEM_BY_ID = Object.fromEntries((r.items || []).map(x => [String(x.id), x])); return r;
 }).catch(e => { ITEM_LIB_P = null; throw e; });
 const medalItem = id => ITEM_BY_NAME[MEDAL_ITEM[id]] || null;
@@ -2700,7 +2756,7 @@ const itemIcon = (x, size = 64) => `<span class="ii s-${x.slot}" style="--sc:${S
 const costTxt = c => c == null ? "—" : n(c);
 function itemsTabs(cur) {
   return `<div class="head"><div><h1>${esc(t("Items"))}</h1><p class="lede">${esc(t(cur === "build" ? "Plan a build: what it costs, how many souls go into each type, and the investment bonuses your hero unlocks along the way." : "Every item in the shop and what it does. The ones with a stamp are the item on that medal."))}</p></div></div>
-    <nav class="subtabs" aria-label="${esc(t("Items"))}"><a href="/items" ${cur !== "build" ? 'aria-current="page"' : ""}>${esc(t("Item library"))}</a><a href="/items/build" ${cur === "build" ? 'aria-current="page"' : ""}>${esc(t("Build builder"))}</a></nav>`;
+    <nav class="subtabs" aria-label="${esc(t("Items"))}"><a href="/items" ${cur === "lib" ? 'aria-current="page"' : ""}>${esc(t("Item library"))}</a><a href="/items/build" ${cur === "build" ? 'aria-current="page"' : ""}>${esc(t("Build builder"))}</a><a href="/items/broker" ${cur === "broker" ? 'aria-current="page"' : ""}>${esc(t("Broker"))}</a></nav>`;
 }
 function itemFilters(st, extra = "") {
   return `<div class="it-bar"><input class="it-q" type="search" placeholder="${esc(t("Search items"))}" value="${esc(st.q)}" aria-label="${esc(t("Search items"))}">
@@ -2708,6 +2764,25 @@ function itemFilters(st, extra = "") {
     <div class="seg" role="group">${[0, 1, 2, 3, 4, 5].map(v => `<button type="button" data-f="tier" data-v="${v}" aria-pressed="${st.tier === v}">${v ? `T${v}` : esc(t("Every tier"))}</button>`).join("")}</div>${extra}</div>`;
 }
 const itemMatch = (x, st) => (st.slot === "all" || x.slot === st.slot) && (!st.tier || x.tier === st.tier) && (!st.medal || ITEM_MEDAL[x.name]) && (!st.q || `${x.name} ${x.desc}`.toLowerCase().includes(st.q.toLowerCase()));
+// ---------- the Broker's Christmas gifts (from 22 Dec 2026): who took what, and how it went ----------
+async function viewBroker() {
+  view.innerHTML = itemsTabs("broker") + `<div id="bk">${skeleton(3, 160)}</div>`;
+  const [b] = await Promise.all([api("type=broker", 300000), itemLib(), siteData()]);
+  const box = $("#bk"); if (!box) return;
+  if (!b.games) { box.innerHTML = `<div class="note">${esc(t("Nobody in the squad has a game with a Broker gift yet."))}</div>`; return; }
+  const byId = Object.fromEntries(b.items.map(x => [x.id, x])), face = nm => img(thumb(photoOf(nm), 72, 72), nm), wl = x => L(`${x.w}–${x.l}`);
+  const btn = (x, inner, cls) => `<button type="button" class="${cls}" data-item="${x.id}" style="--sc:${SLOT_COLOR[x.slot] || "#8C7A5B"}">${itemIcon(x)}${inner}</button>`;
+  const P = b.players.filter(p => p.games).sort((a, c) => c.games - a.games);
+  box.innerHTML = `<div class="bk-top"><div><b>${n(b.games)}</b><small>${esc(t("games with gifts"))}</small></div><div><b>${b.items.length}<i>/${b.total}</i></b><small>${esc(t("gifts tried"))}</small></div><div><b>${esc(b.items[0].name)}</b><small>${esc(t("taken most, {n} times", { n: b.items[0].n }))}</small></div></div>
+    <h2 class="bk-h">${esc(t("Favourite gifts"))}</h2>
+    <div class="bk-ppl">${P.map(p => `<section class="bk-p"><header>${face(p.name)}<div><b>${esc(p.name)}</b><small>${wl(p)} · ${esc(t(p.games === 1 ? "1 game" : "{n} games", { n: p.games }))}</small></div></header>
+      ${p.gifts.slice(0, 4).map(g => { const x = byId[g.id]; return btn(x, `<span><b>${esc(x.name)}</b><small>×${g.n} · ${wl(g)}</small></span>`, "bk-g"); }).join("")}</section>`).join("")}</div>
+    <h2 class="bk-h">${esc(t("Every gift we've taken"))}</h2>
+    <div class="bk-all">${b.items.map(x => btn(x, `<span><b>${esc(x.name)}</b><small>×${x.n} · ${wl(x)}</small></span><span class="bk-who">${Object.keys(x.who).map(face).join("")}</span>`, "bk-g")).join("")}</div>
+    ${b.untried.length ? `<h2 class="bk-h">${esc(t("Nobody has tried these"))}</h2><div class="bk-un">${b.untried.map(x => btn(x, `<span>${esc(x.name)}</span>`, "bk-u")).join("")}</div>` : ""}
+    <p class="muted" style="margin-top:16px">${esc(t("Ranked and unranked games since 22 December. The record is how the games with that gift went; a handful of games doesn't prove a gift is good or bad."))}</p>`;
+  box.onclick = e => { const c = e.target.closest("[data-item]"); if (c) openItem(c.dataset.item); };
+}
 async function viewItems() {
   view.innerHTML = itemsTabs("lib") + `<div id="it-body"><div class="skel" style="height:300px"></div></div>`;
   const [lib] = await Promise.all([itemLib(), medalsById()]);
@@ -3462,10 +3537,12 @@ async function route(restoreY) {
     else if (top === "wavelength") await viewWavelength(soft, parts[1]);
     else if (top === "imposter" && parts[1]) await viewImposter(parts[1]);
     else if (top === "items" && parts[1] === "build") await viewBuilder();
+    else if (top === "items" && parts[1] === "broker") await viewBroker();
     else if (top === "items") await viewItems();
     else if (top === "test") await viewTest();
     else if (top && top !== "site") view.innerHTML = `<div class="head"><div><h1>${esc(t("Page not found"))}</h1><p class="lede">${esc(t("There's nothing at this address. It may be an old link."))}</p></div></div><div class="row"><a class="btn" href="/">${esc(t("Go to the squad"))}</a><a class="btn" href="/games">${esc(t("Squad games"))}</a><a class="btn" href="/play">${esc(t("Party games"))}</a></div>`;
     else await viewHome(soft);
+    if (!site) siteData().catch(() => {});   // the header's "newest squad game" and your name, on every page
     const titles = { yearbook: "The Yearbook", vs: "Head to head", games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", play: "Party games", test: "Test bench", items: "Items" };
     document.title = `${(top === "p" || top === "yearbook") && parts[1] ? parts[1] + " · " : ""}${top !== "p" && titles[top] ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
     if (restoreY != null && me === token) window.scrollTo({ top: restoreY });

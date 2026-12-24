@@ -9772,6 +9772,8 @@ async function buildSiteData(env, ctx) {
     version: CONFIG.CACHE_VERSION, generated_at: Math.floor(Date.now() / 1000),
     newest_game_at: games[0]?.start || null,
     players, games,
+    // the week can take a few seconds after the worker wakes up: say so, instead of "no games this week"
+    week_ready: !!week,
     week: week ? { period: week.period, start: week.start, end: week.end, summary: week.summary, potw: week.player_of_the_week, awards: (week.awards || []).length } : null,
     boards: POSTER_BOARDS,
     medal_items: await applyMedalItems(env)
@@ -9797,7 +9799,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "76";
+const SITE_BUILD = "77";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10231,7 +10233,7 @@ async function sitePreview(url, env, ctx) {
     return { ...base, title: a && b ? `${a} vs ${b} · Head to head` : "Head to head · Fairfax", desc: "Tale of the tape, record together, rating duels and the heroes they both play." }; }
   if (top !== "p" && top !== "match") return null;
   let d = memoryCache.get("site_data:memo")?.body;
-  if (!d) { d = await siteTimeout(buildSiteData(env, ctx), 2500, null); if (d) memoryCache.set("site_data:memo", { t: Date.now(), body: d }); }
+  if (!d) { d = await siteTimeout(buildSiteData(env, ctx), 2500, null); if (d?.week_ready) memoryCache.set("site_data:memo", { t: Date.now(), body: d }); }
   if (top === "p" && parts[1]) {
     const p = d?.players?.find(x => x.name.toLowerCase() === parts[1].toLowerCase()); if (!p) return null;
     const wk = p.week?.games ? `This week ${p.week.wins}–${p.week.games - p.week.wins}, avg rating ${Number(p.week.avg_rating).toFixed(1)}%. ` : "";
@@ -10263,7 +10265,7 @@ async function handleSite(mode, url, env, ctx, headers, request) {
       }
     }
     if (isTestSite(env)) html = html.replace("<title>", "<title>TEST · ").replace(/<body([^>]*)>/, `<body$1><a href="https://fairfaxstats.com/" style="position:fixed;left:10px;bottom:10px;z-index:99999;padding:7px 13px;border-radius:999px;background:#B02A20;color:#FFFDF7;font:700 14px/1.2 sans-serif;text-decoration:none;box-shadow:0 3px 12px rgba(0,0,0,.45)">TEST SITE · build ${SITE_BUILD} · open the live one</a>`);
-    return new Response(html.replace("__VERSION__", `${CONFIG.CACHE_VERSION}.${SITE_BUILD}`), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", ...SITE_SECURITY_HEADERS } });
+    return new Response(html.replaceAll("__VERSION__", `${CONFIG.CACHE_VERSION}.${SITE_BUILD}`), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", ...SITE_SECURITY_HEADERS } });
   }
   const json = (body, status = 200, maxAge = 30) => new Response(JSON.stringify(body), { status, headers: { ...headers, "Cache-Control": `public, max-age=${maxAge}` } });
   try {
@@ -10271,6 +10273,7 @@ async function handleSite(mode, url, env, ctx, headers, request) {
       const memo = memoryCache.get("site_data:memo");
       if (memo && Date.now() - memo.t < 30000) return json(memo.body);
       const body = await buildSiteData(env, ctx);
+      if (!body.week_ready) return json(body, 200, 0);   // don't keep an answer without the week: the page asks again
       memoryCache.set("site_data:memo", { t: Date.now(), body });
       return json(body);
     }
@@ -10313,6 +10316,7 @@ async function handleSite(mode, url, env, ctx, headers, request) {
       return json(body, 200, 600);
     }
     if (mode === "wave_ref") return json(await buildWaveReference(env, ctx), 200, 21600);
+    if (mode === "broker") return json(await buildBroker(env, ctx), 200, 300);
     if (mode === "items_lib") return json(await buildItemLibrary(env, ctx), 200, 21600);
     if (mode === "history_all" || mode === "history_items" || mode === "player_stats") {
       const who = String(url.searchParams.get("player") || "").toLowerCase();
@@ -10631,7 +10635,7 @@ export default {
     if (mode === "weekly_report") {
       return await handleWeeklyReport(url, env, ctx, RESPONSE_HEADERS);
     }
-    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live" || mode === "wave_ref" || mode === "items_lib" || mode === "history_all" || mode === "history_items" || mode === "player_stats") {
+    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live" || mode === "wave_ref" || mode === "items_lib" || mode === "broker" || mode === "history_all" || mode === "history_items" || mode === "player_stats") {
       return await handleSite(mode, url, env, ctx, RESPONSE_HEADERS);
     }
     if (mode === "upstream") {
@@ -11489,6 +11493,25 @@ async function buildWaveReference(env, ctx) {
 
 // ---- The item library and build builder: every shop item, what it does, what it costs,
 // what it upgrades from and into, plus each hero's investment bonuses ("spikes").
+// Items deadlock-api lists without text (new ones, like the Christmas items) get their description and stat
+// names from the game's own English text file, as tracked on GitHub. Only read when such an item exists.
+const ITEM_TEXT_URL = "https://raw.githubusercontent.com/SteamDatabase/GameTracking-Deadlock/master/game/citadel/resource/localization/citadel_christmas_items/citadel_christmas_items_english.txt";
+async function gameItemText() {
+  const key = "item_text:v1", hit = memoryCache.get(key);
+  if (hit && Date.now() - hit.t < (hit.v ? 21600000 : 300000)) return hit.v;
+  let v = null;
+  try {
+    const r = await siteTimeout(fetch(ITEM_TEXT_URL, { cf: { cacheTtl: 21600, cacheEverything: true } }), 5000, null);
+    if (r?.ok) { v = {}; for (const m of (await r.text()).matchAll(/"([A-Za-z0-9_]+)"[ \t]+"((?:[^"\\]|\\.)*)"/g)) v[m[1]] = m[2].replace(/\\"/g, '"').replace(/\\n/g, " "); }
+  } catch (e) {}
+  memoryCache.set(key, { t: Date.now(), v });
+  return v;
+}
+// {g:citadel_inline_attribute:'FireRate'} -> Fire Rate, {s:MaxStacks} -> the item's own number
+function gameTextToPlain(txt, vals) {
+  return plainText(String(txt || "").replace(/\{g:[a-z_]+:'([A-Za-z]+)'\}/g, (_, w) => w.replace(/([a-z])([A-Z])/g, "$1 $2"))
+    .replace(/\{s:([A-Za-z0-9_]+)\}/g, (_, k) => vals?.[k] ?? ""));
+}
 const plainText = h => String(h || "").replace(/<svg[\s\S]*?<\/svg>/gi, "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, "")
   .replace(/\{[^}]*\}/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").replace(/\s+([.,%])/g, "$1").trim();
 function libItem(it) {
@@ -11506,21 +11529,69 @@ function libItem(it) {
   return { id: it.id, cls: it.class_name, name: itemDisplayName(it.name), image: it.shop_image_webp || it.image_webp || it.shop_image || it.image || null, slot: normalizeItemSlot(it.item_slot_type), tier: normalizeItemTier(it.item_tier),
     cost: it.cost ?? null, active: !!it.is_active_item, desc: (desc.length ? desc : loc).join(" ").slice(0, 420), stats,
     // the shop's upgrade links: component_items are what this item is built from
+    // no text from the API: keep the raw numbers, so buildItemLibrary can name them from the game's file
+    ...(/^upgrade_/.test(it.name || "") ? { raw: Object.fromEntries(Object.entries(it.properties || {}).filter(([, p]) => p && p.value != null && Number(p.value) !== 0 && String(p.value) !== "").map(([k, p]) => [k, [String(p.value), p.tooltip_section || "", p.label ? 1 : 0]])) } : {}),
     up: [...(Array.isArray(it.component_items) ? it.component_items : []), ...(Array.isArray(it.components) ? it.components : []), ...(Array.isArray(it.upgrades) ? it.upgrades : [])].map(u => typeof u === "string" ? u : u?.class_name || u?.name || u?.id).filter(Boolean),
     _keys: undefined };
 }
 async function buildItemLibrary(env, ctx) {
-  const res = await getEndpointData("assets:shoplib:v4", `${API_BASE}/assets/items/by-type/upgrade`, CONFIG.TTL.ITEM_ASSETS, env, ctx, false, raw => {
+  const res = await getEndpointData("assets:shoplib:v5", `${API_BASE}/assets/items/by-type/upgrade`, CONFIG.TTL.ITEM_ASSETS, env, ctx, false, raw => {
     const all = (Array.isArray(raw) ? raw : []).filter(it => it.name && !it.disabled && it.shopable && !ITEM_STAND_INS.has(it.class_name));
     const items = all.map(libItem), byCls = Object.fromEntries(items.map(x => [x.cls, x])), byId = Object.fromEntries(items.map(x => [String(x.id), x])), byName = Object.fromEntries(items.map(x => [x.name, x]));
     // "upgrades" can point either way; sort each link by tier into "from" (components) and "into"
     for (const x of items) for (const ref of x.up) { const o = byCls[ref] || byId[String(ref)] || byName[ref]; if (!o || o === x) continue;
       const lo = (o.tier || 0) < (x.tier || 0) ? o : x, hi = lo === o ? x : o; (hi.from ||= []).includes(lo.id) || hi.from.push(lo.id); (lo.into ||= []).includes(hi.id) || lo.into.push(hi.id); }
-    return items.map(({ up, cls, _keys, ...x }) => x).sort((a, b) => (a.tier || 0) - (b.tier || 0) || String(a.slot).localeCompare(String(b.slot)) || a.name.localeCompare(b.name));
+    return items.map(({ up, cls, _keys, ...x }) => x.raw ? { ...x, cls } : x).sort((a, b) => (a.tier || 0) - (b.tier || 0) || String(a.slot).localeCompare(String(b.slot)) || a.name.localeCompare(b.name));
   });
   const art = await ensureOfficialHeroArt(env, ctx) || {};
   const heroes = Object.entries(art).filter(([, h]) => h.live && h.name).map(([id, h]) => ({ id: num(id), name: h.name, image: h.small || h.card, card: h.card, spikes: h.spikes || {} })).sort((a, b) => a.name.localeCompare(b.name));
-  return { items: res.data || [], heroes };
+  let items = res.data || [];
+  if (items.some(x => x.raw)) {
+    const txt = await gameItemText();
+    items = items.map(({ raw, cls, ...x }) => {
+      if (!raw || !txt) return x;
+      const vals = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, v[0]])), stats = [...x.stats];
+      for (const [k, [v, section, named]] of Object.entries(raw)) {
+        if (named || !section || !txt[`${k}_label`] || stats.length >= 7) continue;
+        const pre = plainText(txt[`${k}_prefix`]), post = plainText(txt[`${k}_postfix`]);
+        stats.push([plainText(txt[`${k}_label`]), `${/^-/.test(v) ? "" : pre}${v}${/[a-z%]$/i.test(v) ? "" : post}`, section === "innate" ? 1 : 0]);
+      }
+      return { ...x, desc: x.desc || gameTextToPlain(txt[`${cls}_desc`], vals).slice(0, 420), stats };
+    });
+  }
+  return { items, heroes };
+}
+// ---- the Broker's Christmas gifts: which ones the squad took, and how those games went ----
+// One request for all five; only games with at least one gift count. Forgiven games are neither won nor lost.
+const BROKER_FROM = Date.UTC(2026, 11, 22) / 1000, BROKER_DAYS = 28;
+async function buildBroker(env, ctx) {
+  const key = "broker:v1", hit = memoryCache.get(key);
+  if (hit && Date.now() - hit.t < 900000) return hit.v;
+  const { map } = await getItemAssetsMap(env, ctx);
+  // stand-ins: 4022609210 = "your item was stolen" (not a gift you took), 3644184391 = Six Geese after hatching
+  const STOLEN = "4022609210", HATCHED = "3644184391", GEESE = "1708849286";
+  const gift = id => { const a = map[id]; return a && /\/seasonal\/christmas\//.test(a.image || "") && id !== STOLEN && id !== HATCHED ? a : null; };
+  const r = await siteTimeout(fetch(`${API_BASE}/matches/metadata?account_ids=${squadIds.join(",")}&only_filtered_players=true&include_player_items=true&include_info=true&include_player_info=true&game_mode=normal&min_unix_timestamp=${BROKER_FROM}&max_unix_timestamp=${BROKER_FROM + BROKER_DAYS * 86400}&limit=500`, { headers: API_HEADERS }), 9000, null);
+  if (!r?.ok) { if (hit) return hit.v; throw new Error("deadlock-api didn't answer. Try again in a minute."); }
+  const items = {}, players = Object.fromEntries(squadIds.map(id => [id, { name: SQUAD_MAP[id], games: 0, w: 0, l: 0, gifts: {} }])), seen = new Set();
+  for (const m of await r.json()) for (const p of m.players || []) {
+    const P = players[String(p.account_id)]; if (!P) continue;
+    const ids = [...new Set((p.items || []).map(i => String(i.item_id) === HATCHED ? GEESE : String(i.item_id)))].filter(gift); if (!ids.length) continue;
+    const o = p.player_match_outcome, w = o === "Win" ? 1 : 0, l = /^(Loss|Penalized)/.test(o || "") ? 1 : 0;
+    seen.add(m.match_id); P.games++; P.w += w; P.l += l;
+    for (const id of ids) {
+      const a = gift(id), x = items[id] ||= { id, name: a.name, image: a.image, slot: a.slot, tier: a.tier, n: 0, w: 0, l: 0, who: {} };
+      x.n++; x.w += w; x.l += l; x.who[P.name] = (x.who[P.name] || 0) + 1;
+      const g = P.gifts[id] ||= { id, n: 0, w: 0, l: 0 }; g.n++; g.w += w; g.l += l;
+    }
+  }
+  const all = new Map(Object.entries(map).filter(([id]) => gift(id)).map(([id, a]) => [a.name, { id: Number(id), name: a.name, image: a.image, slot: a.slot, tier: a.tier }]));
+  const taken = Object.values(items).sort((a, b) => b.n - a.n || (b.w - b.l) - (a.w - a.l) || a.name.localeCompare(b.name)), names = new Set(taken.map(x => x.name));
+  const v = { from: BROKER_FROM, games: seen.size, total: all.size, items: taken,
+    players: Object.values(players).map(P => ({ ...P, gifts: Object.values(P.gifts).sort((a, b) => b.n - a.n || (b.w - b.l) - (a.w - a.l)) })),
+    untried: [...all.values()].filter(x => !names.has(x.name)).sort((a, b) => (a.tier || 0) - (b.tier || 0) || a.name.localeCompare(b.name)) };
+  memoryCache.set(key, { t: Date.now(), v });
+  return v;
 }
 
 // ============================================================

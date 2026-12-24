@@ -3312,3 +3312,49 @@ a.wk-aw2{text-decoration:none;color:inherit}
 }
 .wg-more{justify-content:center;margin-top:14px}
 .wg-more .btn:not(:disabled){border-color:var(--gold-dk);background:linear-gradient(180deg,#F2D589,#D9B866);color:var(--ink)}
+
+/* home: since you were last here */
+.since{margin:0 0 26px}
+.sn-head{margin-bottom:12px;justify-content:flex-start;align-items:baseline}
+.sn-head h2{margin:0}
+.sn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:12px}
+.sn-card{--c:var(--brass);position:relative;display:grid;grid-template-columns:84px minmax(0,1fr);align-items:center;gap:13px;min-height:92px;padding-right:12px;border-radius:14px;overflow:hidden;text-decoration:none;color:var(--ink);background:var(--paper-hi);border:1.5px solid var(--line);box-shadow:inset 5px 0 0 var(--c);transition:transform .15s,border-color .15s}
+.sn-card:hover{transform:translateY(-2px);border-color:var(--brass)}
+.sn-card:focus-visible{outline:3px solid var(--brass-lt);outline-offset:2px}
+.sn-card.best{--c:var(--win)}.sn-card.rough{--c:var(--loss)}.sn-card.squad{--c:var(--leather)}
+.sn-card>img{width:79px;height:92px;margin-left:5px;object-fit:contain;object-position:50% 100%;align-self:end;background:radial-gradient(85% 75% at 50% 100%,rgba(94,79,59,.3),transparent 72%)}
+.sn-card.mem>img{object-fit:cover;object-position:50% 50%;align-self:stretch;height:100%}
+.sn-card>span:last-child{display:grid;gap:2px;min-width:0;padding:10px 0}
+.sn-card small{font:700 13px var(--cond);color:var(--ink-3)}
+.sn-card b{font:400 21px/1.12 var(--display);overflow-wrap:anywhere}
+.sn-card.you b,.sn-card.squad b{font:700 27px/1 var(--cond)}
+.sn-card i{font:500 14.5px/1.25 var(--cond);font-style:normal;color:var(--ink-2)}
+.sn-card em{font-style:normal;font-weight:700}.sn-card em.up{color:var(--win)}.sn-card em.down{color:var(--loss)}
+.sn-stamp{display:grid;place-items:center;padding-left:5px}.sn-stamp svg{width:56px;height:auto}
+.sn-faces{display:grid;grid-template-columns:repeat(2,34px);gap:3px;justify-content:center;padding-left:5px}
+.sn-faces img{display:block;width:34px;height:34px;border-radius:50%;object-fit:cover;object-position:50% 10%;border:1.5px solid var(--brass)}
+.sn-faces>span:nth-child(5):last-child{display:none}
+@media (max-width:640px){.sn-grid{grid-template-columns:minmax(0,1fr);gap:9px}.sn-card{min-height:80px}.sn-card>img{height:80px}}
+
+/* items: the Broker's gifts */
+.bk-top{display:flex;flex-wrap:wrap;gap:8px 34px;padding:14px 18px;border-radius:14px;background:var(--leather);color:var(--paper-hi)}
+.bk-top>div{display:grid;gap:1px}.bk-top b{font:700 28px/1.1 var(--cond)}.bk-top b i{font-style:normal;opacity:.6;font-size:.7em}
+.bk-top small{font:500 14.5px var(--cond);color:#D9C8A4}
+.bk-h{margin:24px 0 10px;font:400 26px var(--display)}
+.bk-ppl{display:grid;grid-template-columns:repeat(auto-fit,minmax(196px,1fr));gap:12px}
+.bk-p{display:grid;align-content:start;gap:4px;padding:12px;border-radius:14px;background:var(--paper-hi);border:1.5px solid var(--line)}
+.bk-p header{display:flex;align-items:center;gap:10px;margin-bottom:5px}
+.bk-p header img{width:44px;height:44px;border-radius:50%;object-fit:cover;object-position:50% 10%;border:2px solid var(--brass)}
+.bk-p header b{display:block;font:400 21px/1.1 var(--display)}.bk-p header small{font:600 14.5px var(--cond);color:var(--ink-3)}
+.bk-g{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;min-width:0;padding:5px 7px;border-radius:10px;cursor:pointer}
+.bk-g:hover,.bk-u:hover{background:rgba(176,133,55,.16)}
+.bk-g:focus-visible,.bk-u:focus-visible{outline:3px solid var(--brass-lt);outline-offset:1px}
+.bk-g .ii,.bk-u .ii{flex:none;width:40px;height:40px}
+.bk-g .ii img,.bk-u .ii img{width:100%;height:100%;object-fit:contain}
+.bk-g>span:nth-child(2){display:grid;min-width:0;flex:1}
+.bk-g>span b{font:600 16px/1.15 var(--cond);color:var(--ink)}.bk-g>span small{font:500 14px var(--cond);color:var(--ink-3)}
+.bk-all{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:8px}
+.bk-all .bk-g{background:var(--paper-hi);border:1px solid var(--line);box-shadow:inset 4px 0 0 var(--sc);padding:8px 10px 8px 13px}
+.bk-who{display:flex}.bk-who img{width:28px;height:28px;border-radius:50%;object-fit:cover;object-position:50% 10%;border:1.5px solid var(--paper-hi);margin-left:-8px}
+.bk-un{display:flex;flex-wrap:wrap;gap:4px 8px}
+.bk-u{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:7px;padding:4px 11px 4px 5px;border-radius:9px;cursor:pointer;font:500 15px var(--cond);color:var(--ink-2)}
