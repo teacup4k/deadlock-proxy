@@ -126,7 +126,7 @@ function recordChases(P) {
 function chaseCard(c) {
   const { R, top, e } = c, nm = e.x.p.name, hold = top.x.p.name, h = e.x.h, left = R.fmt ? null : top.v - e.v;
   const big = c.isNew ? recFmt(R, e.v) : c.live ? t("{n} to go", { n: top.v - e.v + 1 }) : left === 0 || Math.abs(top.v - e.v) < .05 ? t("Matched") : R.key === "rating" ? t("{n} points off", { n: (top.v - e.v).toFixed(1) }) : t("{n} short", { n: n(left ?? top.v - e.v) });
-  const line = c.isNew ? t("{name} set it on {d}.", { name: nm, d: almDay(e.at) }) : c.live ? t("{name} has won {n} in a row. The record is {m}, by {h}.", { name: nm, n: e.v, m: top.v, h: hold })
+  const line = c.isNew ? t("{name} set it on {d}.", { name: nm, d: almDay(e.at) }) : c.live ? t(nm === hold ? "{name} has won {n} in a row. The record is their own: {m}." : "{name} has won {n} in a row. The record is {m}, by {h}.", { name: nm, n: e.v, m: top.v, h: hold })
     : t(nm === hold ? (Math.abs(top.v - e.v) < .05 ? "{name} did it again on {d}." : "{name} reached {n} on {d}, chasing their own {m}.") : "{name} reached {n} on {d}. {h} holds it with {m}.", { name: nm, n: recFmt(R, e.v), d: almDay(e.at), h: hold, m: recFmt(R, top.v) });
   return `<a class="ch-card ${c.isNew ? "new" : ""}" href="${matchHref(e.r.id, nm)}"><span class="ch-art">${img(thumb(heroOf(h, e.r.hero)[2] || heroOf(h, e.r.hero)[1], 200), heroOf(h, e.r.hero)[0] || "")}</span>
     <span class="ch-txt"><small>${esc(t(R.short || R.title))}</small><b>${L(esc(big))}</b><i>${esc(line)}</i>
@@ -161,7 +161,8 @@ function paintHeat(P) {
 function nightNews(P, mc, mem) {
   const all = P.flatMap(x => x.rows.map(r => ({ ...r, x }))); if (!all.length) return null;
   const last = Math.max(...all.map(r => nightOf(r.start))), today = nightOf(Date.now() / 1000), from = (last * 86400) - 10800 + DAY0;
-  const rows = all.filter(r => nightOf(r.start) === last), by = new Map(); for (const r of rows) by.set(r.id, [...(by.get(r.id) || []), r]);
+  // Street Brawl is played for laughs: mentioned, but not in the score (the same as in streaks and records)
+  const played = all.filter(r => nightOf(r.start) === last), rows = played.some(isGame) ? played.filter(isGame) : played, brawls = rows === played ? 0 : new Set(played.filter(r => !isGame(r)).map(r => r.id)).size, so = last === today, by = new Map(); for (const r of rows) by.set(r.id, [...(by.get(r.id) || []), r]);
   const games = [...by.values()].sort((a, b) => a[0].start - b[0].start), one = games.map(a => a.find(r => !r.ns) || a[0]), split = a => new Set(a.filter(scored).map(r => !!r.won)).size > 1;
   const [w, l] = recOf(one.filter((r, i) => !split(games[i]))), S = [], T = (s, kind, head, sub, r, nm) => S.push({ s, kind, head, sub, r, nm });
   const label = last === today ? t("Today so far") : last === today - 1 ? t("Last night") : new Date((last * 86400 + 43200) * 1000).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
@@ -171,12 +172,12 @@ function nightNews(P, mc, mem) {
     const g = x.rows.filter(r => isGame(r) && scored(r)), tail = g.at(-1); if (!tail || nightOf(tail.start) !== last) continue;
     let c = 0; for (let i = g.length - 1; i >= 0 && !!g[i].won === !!tail.won; i--) c++;
     const mine = rows.filter(r => r.x === x && isGame(r)), [a, b] = recOf(mine);
-    if (tail.won && c >= 3) T(52 + c * 6, "run", t("{name} makes it {n} in a row", { name: x.p.name, n: word(c) }), t("{r} on the night, last win as {h}.", { r: `${a}–${b}`, h: heroOf(x.h, tail.hero)[0] || "?" }), { ...tail, x }, x.p.name);
+    if (tail.won && c >= 3) T(52 + c * 6, "run", t("{name} makes it {n} in a row", { name: x.p.name, n: word(c) }), t(b ? "{r} on the night, the last win as {h}." : "The last one as {h}.", { r: `${a}–${b}`, h: heroOf(x.h, tail.hero)[0] || "?" }), { ...tail, x }, x.p.name);
     if (!tail.won && c >= 3) T(44 + c * 5, "skid", t("{name} can't buy a win", { name: x.p.name }), t("{n} losses in a row, the latest as {h}.", { n: c, h: heroOf(x.h, tail.hero)[0] || "?" }), { ...tail, x }, x.p.name);
-    if (a >= 4 && b === 0) T(80, "sweep", t("A perfect night for {name}", { name: x.p.name }), t("{n} games, {n} wins.", { n: a }), { ...mine.at(-1), x }, x.p.name);
+    if (a >= 4 && b === 0) T(80, "sweep", t(so ? "A perfect day so far for {name}" : "A perfect night for {name}", { name: x.p.name }), t("{n} games, {n} wins.", { n: a }), { ...mine.at(-1), x }, x.p.name);
   }
   const rated = rows.filter(r => isGame(r) && r.rating != null).sort((a, b) => b.rating - a.rating), hero = r => heroOf(r.x.h, r.hero)[0] || "?";
-  if (rated.length) { const r = rated[0]; T(r.rating >= 85 ? 55 + (r.rating - 85) * 2.4 : 30, "best", r.rating >= 85 ? t("{name} takes the lobby apart as {h}", { name: r.x.p.name, h: hero(r) }) : t("{name} has the best game of the night", { name: r.x.p.name }), t("{k}, rated {p}{x}.", { k: `${r.k}/${r.d}/${r.a}`, p: pc1(r.rating), x: r.won ? "" : r.ns ? "" : t(", and still lost") }), r, r.x.p.name); }
+  if (rated.length) { const r = rated[0]; T(r.rating >= 85 ? 55 + (r.rating - 85) * 2.4 : 30, "best", r.rating >= 85 ? t("{name} takes the lobby apart as {h}", { name: r.x.p.name, h: hero(r) }) : t(so ? "{name} has the best game so far" : "{name} has the best game of the night", { name: r.x.p.name }), t("{k}, rated {p}{x}.", { k: `${r.k}/${r.d}/${r.a}`, p: pc1(r.rating), x: r.won ? "" : r.ns ? "" : t(", and still lost") }), r, r.x.p.name); }
   if (rated.length > 3) { const r = rated.at(-1); T(26 + Math.max(0, 25 - r.rating), "rough", t("{name} would like a word with {h}", { name: r.x.p.name, h: hero(r) }), t("{k}, rated {p}.", { k: `${r.k}/${r.d}/${r.a}`, p: pc1(r.rating) }), r, r.x.p.name); }
   if (w >= 3 && !l) T(78, "clean", t("A clean sheet: {n} games, {n} wins", { n: w }), t("Nobody lost anything all night."), { ...one.at(-1), x: rows.find(r => r.id === one.at(-1).id).x });
   if (l >= 3 && !w) T(70, "clean", t("A night to forget: {n} games, {n} losses", { n: l }), t("Tomorrow, then."), { ...one.at(-1), x: rows.find(r => r.id === one.at(-1).id).x });
@@ -189,7 +190,7 @@ function nightNews(P, mc, mem) {
   S.sort((a, b) => b.s - a.s);
   // the briefs under the headline: no kind twice, nobody more than twice
   const used = {}, kinds = new Set(), pick = S.filter(e => { if (kinds.has(e.kind) || (e.nm && (used[e.nm] || 0) >= 2)) return false; kinds.add(e.kind); if (e.nm) used[e.nm] = (used[e.nm] || 0) + 1; return true; });
-  return { label, games, split, w, l, lead: pick[0], briefs: pick.slice(1, 7), rows };
+  return { label, games, split, w, l, lead: pick[0], briefs: pick.slice(1, 7), rows, brawls };
 }
 const FP = { head: "", sub: "" };   // the last headline, so a refresh in the background doesn't blank it
 async function homeFront(d) {
@@ -205,6 +206,7 @@ async function homeFront(d) {
   box.innerHTML = `<div class="fp-night"><h2>${esc(N.label)}</h2><p class="fp-score"><b class="w">${N.w}</b><i>–</i><b class="l">${N.l}</b></p>
       <ol class="fp-games">${N.games.map(a => { const r = a.slice().sort((x, y) => (y.rating ?? -1) - (x.rating ?? -1))[0], cls = N.split(a) ? "split" : resOf(a.find(scored) || a[0]);
         return `<li><a class="${cls}" href="${matchHref(r.id, r.x.p.name)}" ${tip(`<b>${esc(N.split(a) ? t("Squad against squad") : resTxt(a.find(scored) || a[0]))}</b> · ${esc(clockOf(r.start))}<br>${a.map(x => `${esc(x.x.p.name)}: ${esc(heroOf(x.x.h, x.hero)[0] || "?")} ${x.k}/${x.d}/${x.a}`).join("<br>")}`)} aria-label="${esc(`${N.split(a) ? t("Split") : resTxt(a[0])}, ${and(a.map(x => x.x.p.name))}`)}"><span class="fp-hero">${img(thumb(artOf(r.x.h, r), 110, 130), "")}</span><span class="fp-faces">${a.map(x => face(x.x.p.name, 40)).join("")}</span></a></li>`; }).join("")}</ol>
+      ${N.brawls ? `<p class="fp-more">${esc(t(N.brawls === 1 ? "And a Street Brawl, which doesn't count towards the score." : "And {n} Street Brawls, which don't count towards the score.", { n: N.brawls }))}</p>` : ""}
       ${mine.length ? `<p class="fp-you">${face(me(), 56)}<span>${esc(t("You went"))} <b>${recTxt(recOf(mine))}</b>${(() => { const rp = mine.reduce((s, r) => s + (r.mode === 1 ? r.rp || 0 : 0), 0); return rp ? ` ${esc(t("and"))} <b class="${rp > 0 ? "up" : "down"}">${signed(rp)}</b> ${esc(t("rank points"))}` : ""; })()}</span></p>` : ""}</div>
     <div class="fp-briefs">${N.briefs.map(e => `<a class="fp-brief k-${e.kind}" href="${href(e)}"><span class="fp-pic">${pic(e)}</span><span class="fp-t"><b>${esc(e.head)}</b><i>${esc(e.sub)}</i></span></a>`).join("")}</div>`;
   wireTips(box);
