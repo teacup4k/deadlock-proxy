@@ -67,7 +67,7 @@ const REC = [
   { key: "run", title: "Longest winning run", unit: "wins in a row", run: true },
   { key: "night", title: "Most games in one night", unit: "games", night: true },
   { key: "long", title: "Longest game", f: r => r.dur, fmt: v => mmss(v) },
-  { key: "quick", title: "Quickest win", f: r => r.won && !r.ns && r.dur > 300 ? -r.dur : null, fmt: v => mmss(-v) },
+  { key: "quick", title: "Quickest win", f: r => r.won && !r.ns && r.rating != null && r.dur > 300 ? -r.dur : null, fmt: v => mmss(-v) },
   { key: "d", title: "Most deaths", unit: "deaths", f: r => r.d, shame: true },
   { key: "low", title: "Lowest rating", f: r => r.rating != null && r.dur >= 900 ? -r.rating : null, fmt: v => pc1(-v), shame: true },
   { key: "skid", title: "Longest losing run", unit: "losses in a row", run: false, shame: true }

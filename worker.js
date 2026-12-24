@@ -9825,7 +9825,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "80";
+const SITE_BUILD = "81";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10352,7 +10352,7 @@ async function handleSite(mode, url, env, ctx, headers, request) {
       let body = memoryCache.get(memoKey);
       if (!body) {
         const sb = await buildMatchScoreboard(mid, env, ctx, true);
-        if (sb?.error) return json({ error: "This match's full report isn't ready yet. Deadlock's servers usually finish it within a few minutes of the game ending." }, 404, 0);
+        if (sb?.error) return json({ error: "There's no full report for this match. New games usually get one within a few minutes, and a few older games never got one." }, 404, 0);
         body = siteMatchData(sb);
         memoryCache.set(memoKey, body);
       }
@@ -11698,7 +11698,7 @@ async function buildPresents(env, ctx) {
       add("kills", top(g, r => r.k)); add("assists", top(g, r => r.a));
       const bad = top(rated.filter(r => r.dur >= 900), r => -r.rating); if (rated.length > 3) add("coal", bad);
       add("deaths", top(g, r => r.d)); add("long", top(g, r => r.dur));
-      const quick = top(g.filter(r => r.won && !r.ns), r => -r.dur); add("quick", quick);
+      const quick = top(rated.filter(r => r.won && !r.ns), r => -r.dur); add("quick", quick);
       const streak = run(g, true); if (streak.length >= 2) add("run", streak.at(-1), { n: streak.length, from: streak[0].start });
       const late = g.filter(r => local(r.start).getUTCHours() < 6); add("late", top(late, r => local(r.start).getUTCHours() * 60 + local(r.start).getUTCMinutes()));
       const count = {}; for (const r of g) (count[r.hero] ||= []).push(r);
@@ -11872,7 +11872,7 @@ async function dcRecords(env, ctx) {
   const one = f => g => { let b = null; for (const r of g) { const v = f(r); if (v != null && (!b || v > b.v)) b = { v, r }; } return b; };
   const run = want => g => { let c = 0, b = null; for (const r of g) { if (r.ns) continue; c = !!r.won === want ? c + 1 : 0; if (c && (!b || c > b.v)) b = { v: c, r }; } return b; };
   const DEF = [["Most kills", one(r => r.k), v => `${v}`], ["Most assists", one(r => r.a), v => `${v}`], ["Best rating", one(r => r.rating), p1], ["Most souls", one(r => r.souls), v => fmtNum(v)], ["Best deathless game", one(r => r.d === 0 ? r.k + r.a : null), v => `${v} K+A`],
-    ["Longest winning run", run(true), v => `${v} wins`], ["Most games, one night", g => { const m = new Map(); let b = null; for (const r of g) { const d = night(r.start), c = (m.get(d) || 0) + 1; m.set(d, c); if (!b || c > b.v) b = { v: c, r }; } return b; }, v => `${v}`], ["Longest game", one(r => r.dur), mm], ["Quickest win", one(r => r.won && !r.ns && r.dur > 300 ? -r.dur : null), v => mm(-v)],
+    ["Longest winning run", run(true), v => `${v} wins`], ["Most games, one night", g => { const m = new Map(); let b = null; for (const r of g) { const d = night(r.start), c = (m.get(d) || 0) + 1; m.set(d, c); if (!b || c > b.v) b = { v: c, r }; } return b; }, v => `${v}`], ["Longest game", one(r => r.dur), mm], ["Quickest win", one(r => r.won && !r.ns && r.rating != null && r.dur > 300 ? -r.dur : null), v => mm(-v)],
     ["Most deaths", one(r => r.d), v => `${v}`, 1], ["Lowest rating", one(r => r.rating != null && r.dur >= 900 ? -r.rating : null), v => p1(-v), 1], ["Longest losing run", run(false), v => `${v} losses`, 1]];
   return DEF.map(([title, best, txt, shame]) => {
     const l = P.map(p => { const b = best(p.g); return b && { ...b, p }; }).filter(Boolean).sort((a, b) => b.v - a.v || a.r.start - b.r.start); if (!l.length) return null;
