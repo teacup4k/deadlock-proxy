@@ -3324,7 +3324,7 @@ a.wk-aw2{text-decoration:none;color:inherit}
 .sn-card:focus-visible{outline:3px solid var(--brass-lt);outline-offset:2px}
 .sn-card.best{--c:var(--win)}.sn-card.rough{--c:var(--loss)}.sn-card.squad{--c:var(--leather)}
 .sn-card>img{width:79px;height:92px;margin-left:5px;object-fit:contain;object-position:50% 100%;align-self:end;background:radial-gradient(85% 75% at 50% 100%,rgba(94,79,59,.3),transparent 72%)}
-.sn-card.clip>img{object-fit:cover;object-position:50% 50%;align-self:stretch;height:100%}
+.sn-card.sn-clip>img{object-fit:cover;object-position:50% 50%;align-self:stretch;height:100%}
 .sn-card>span:last-child{display:grid;gap:2px;min-width:0;padding:10px 0}
 .sn-card small{font:700 13px var(--cond);color:var(--ink-3)}
 .sn-card b{font:400 21px/1.12 var(--display);overflow-wrap:anywhere}

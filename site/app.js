@@ -205,7 +205,7 @@ async function homeSince(box, d) {
   const posts = (mem?.posts || []).filter(x => x.at > from).sort((a, b) => b.at - a.at);
   // some clips have an all-black cover (the frame was taken too early): prefer one with a real picture
   if (posts.length) { const k0 = posts.findIndex(x => x.kind !== "video" || (x.poster && (x.poster_size || 0) > 8000)); if (k0 > 0) posts.unshift(...posts.splice(k0, 1)); }
-  if (posts.length) card("clip", "/memories", posts[0].poster || posts[0].kind !== "video" ? `<img class="ready" src="/?type=memory_file&id=${encodeURIComponent(posts[0].id)}${posts[0].poster ? "&part=poster" : ""}" alt="" loading="lazy">` : "", t(posts.length === 1 ? "New memory" : "{n} new memories", { n: posts.length }), esc(posts[0].title || t("Untitled")), esc(t("from {name}", { name: posts[0].by || "?" })));
+  if (posts.length) card("sn-clip", "/memories", posts[0].poster || posts[0].kind !== "video" ? `<img class="ready" src="/?type=memory_file&id=${encodeURIComponent(posts[0].id)}${posts[0].poster ? "&part=poster" : ""}" alt="" loading="lazy">` : "", t(posts.length === 1 ? "New memory" : "{n} new memories", { n: posts.length }), esc(posts[0].title || t("Untitled")), esc(t("from {name}", { name: posts[0].by || "?" })));
   box.hidden = false;
   box.innerHTML = `<div class="head sn-head"><h2>${esc(t(back ? "Since you were last here" : "The last 24 hours"))}</h2>${back ? `<span class="muted">${esc(ago(s0))}</span>` : ""}</div><div class="sn-grid n${cards.length}">${cards.join("")}</div>`;
 }
