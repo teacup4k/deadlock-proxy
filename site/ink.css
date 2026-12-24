@@ -17,8 +17,8 @@
 .fp-top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 30px;align-items:end;margin-bottom:26px;min-height:236px}
 .fp-top>div{padding:22px 0 20px;align-self:center}
 .fp-art{position:relative;display:block;width:clamp(210px,25vw,310px);height:236px;overflow:hidden;background:repeating-conic-gradient(from 0deg at 50% 100%,rgba(176,138,62,.26) 0 5deg,transparent 5deg 10deg);-webkit-mask:linear-gradient(90deg,transparent,#000 16% 84%,transparent);mask:linear-gradient(90deg,transparent,#000 16% 84%,transparent)}
-.fp-art img{position:absolute;left:0;bottom:0;width:100%;height:100%;object-fit:contain;object-position:50% 100%}
-.fp-art img:not(.clip){filter:drop-shadow(0 4px 8px rgba(28,20,13,.3))}.fp-art img.clip{object-fit:cover;object-position:center}.fp-art .fp-stamp{position:absolute;inset:0;margin:auto;width:128px;height:max-content}
+.fp-art img{position:absolute;left:50%;bottom:0;height:100%;width:auto;max-width:none;transform:translateX(-50%)}
+.fp-art img:not(.clip){filter:drop-shadow(0 4px 8px rgba(28,20,13,.3));-webkit-mask:linear-gradient(90deg,transparent,#000 14% 86%,transparent);mask:linear-gradient(90deg,transparent,#000 14% 86%,transparent)}.fp-art img.clip{width:100%;object-fit:cover;object-position:center}.fp-art .fp-stamp{position:absolute;inset:0;margin:auto;width:128px;height:max-content}
 .fp-top h1{font-size:clamp(33px,5.1vw,62px);line-height:1.06;text-wrap:balance;max-width:20ch}
 .fp-top h1::after{display:none}
 .fp-top h1.wait{opacity:.28}
@@ -251,3 +251,7 @@
 @media (max-width:1000px){.fp-link,.df-more,.back,.linkish,.shot a,.pz-admin a,.nmx{display:inline-block;padding-block:7px}}
 /* tablets: the build sits beside the numbers instead of under them */
 @media (min-width:700px) and (max-width:1000px){table.lgr.m-flex tr.lgr-r td.c-build,table.lgr.m-flex tr.lgr-r td.h-items{flex-basis:auto;margin-inline-start:auto}}
+/* gifts: 12 cards make full rows, six by two on a computer, four by three on a tablet */
+@media (min-width:601px){.gf-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (min-width:1000px){.gf-dlg{width:min(1140px,calc(100vw - 24px))}.gf-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:20px 15px;padding:22px 22px 28px}.gf-card{aspect-ratio:160/256}.gf-face b{font-size:20px}}
+@media (max-width:600px){.fp-date{padding-top:16px}}
