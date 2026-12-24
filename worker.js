@@ -1,6 +1,7 @@
 import SITE_INDEX_TPL from "./site/index.html";
 import SITE_STYLE from "./site/style.css";
 import SITE_APP from "./site/app.js";
+import SITE_WINTER from "./site/winter.css";
 // ============================================================
 // GLOBAL CONFIGURATION & TUNING
 // Optimized for Cache-First Architecture (~10 players)
@@ -666,10 +667,12 @@ async function getSquadWindowTotals(env, ctx, startS, endS, ttlMs) {
 // carry Valve's own record stats; these are the true peaks we can still see.
 // Damage/healing peaks aren't in match-history entries, so they are null.
 function computeMatchRecords(matches) {
-  const rec = { most_kills: 0, most_assists: 0, most_deaths: 0, most_net_worth: 0, most_last_hits: 0, most_denies: 0, most_obj_damage: null, most_healing: null, most_damage: null };
+  const rec = { most_kills: 0, most_assists: 0, most_deaths: 0, most_net_worth: 0, most_last_hits: 0, most_denies: 0, most_obj_damage: null, most_healing: null, most_damage: null, most_kills_at: null };
   for (const m of matches) {
     if (isStreetBrawlMatch(m)) continue; // brawl rounds would distort single-game peaks
-    rec.most_kills = Math.max(rec.most_kills, num(m.player_kills));
+    const k = num(m.player_kills), at = num(m.start_time);
+    if (k > rec.most_kills || (k === rec.most_kills && at < (rec.most_kills_at || Infinity))) rec.most_kills_at = at || null;
+    rec.most_kills = Math.max(rec.most_kills, k);
     rec.most_assists = Math.max(rec.most_assists, num(m.player_assists));
     rec.most_deaths = Math.max(rec.most_deaths, num(m.player_deaths));
     rec.most_net_worth = Math.max(rec.most_net_worth, num(m.net_worth));
@@ -1846,11 +1849,13 @@ async function buildSingleMatchRecordLeaderboard(env, ctx, rawField, resultKey) 
 
     let best = null;
     for (const m of matches) {
-      const value = m[rawField] ?? 0;
+      if (isStreetBrawlMatch(m)) continue; // same rule as every other single-game record
+      const value = m[rawField] ?? 0, at = num(m.start_time);
       const won = m.match_result === m.player_team;
-      if (!best || value > best.value) {
+      // the same number twice: the first time it happened is the record
+      if (!best || value > best.value || (value === best.value && at < best.at)) {
         best = {
-          value,
+          value, at,
           hero: HERO_DICTIONARY[m.hero_id] || `Unknown (${m.hero_id})`,
                              hero_id: m.hero_id,
                              hero_icon: (won ? heroArt(m.hero_id, "won") : heroArt(m.hero_id, "lost")) || null, // NEW: picks won/lost art automatically based on this record match's outcome
@@ -1872,11 +1877,12 @@ async function buildSingleMatchRecordLeaderboard(env, ctx, rawField, resultKey) 
                              hero_icon: best?.hero_icon ?? null, // NEW
                              match_id: best?.match_id ?? null,
                              outcome: best?.outcome ?? null,
+                             reached_at: best?.at ?? null, // when that game started: ties go to whoever got there first
                              matches_scanned: matches.length
     };
   });
 
-  board.sort((a, b) => b[resultKey] - a[resultKey]);
+  board.sort((a, b) => b[resultKey] - a[resultKey] || (a.reached_at || Infinity) - (b.reached_at || Infinity));
   board.forEach((member, idx) => member.position = idx + 1);
   return board;
 }
@@ -1887,6 +1893,20 @@ function buildKillRecordLeaderboard(env, ctx) {
 
 function buildAssistRecordLeaderboard(env, ctx) {
   return buildSingleMatchRecordLeaderboard(env, ctx, "player_assists", "best_assists");
+}
+
+// The saved copy of a record board; one saved before dates were kept is worked out again from the match lists.
+async function recordBoard(board, env, ctx) {
+  const d = (await getCachedLeaderboard(board, env, ctx)) || [];
+  if (d.length && d.every(r => !r.has_data || r.reached_at)) return d;
+  const f = await (board === "kill_record" ? buildKillRecordLeaderboard : buildAssistRecordLeaderboard)(env, ctx).catch(() => null);
+  return f?.some(r => r.has_data) ? f : d;
+}
+// Lifetime numbers are ranked by most kills in one game, so equal players keep the kill record's order.
+async function statsBoardInOrder(env, ctx) {
+  const [d, kr] = await Promise.all([getCachedLeaderboard("stats", env, ctx), recordBoard("kill_record", env, ctx).catch(() => [])]);
+  const place = id => { const i = kr.findIndex(r => r.account_id === id); return i < 0 ? 99 : i; }, val = r => r.metrics?.records?.most_kills ?? 0;
+  return (d || []).slice().sort((a, b) => val(b) - val(a) || place(a.account_id) - place(b.account_id));
 }
 
 // Badges 2.0 points ("reputation"): rarer badges count for more.
@@ -2278,8 +2298,9 @@ async function buildWeeklyMomentsLeaderboard(env, ctx) {
         // Bloodbath: most kills in any single match this week - individual
         // stat, stays single-winner (two teammates having the exact same
         // kill count in the same match is a real tie, not a data gap).
-        if (!bloodbath || kills > bloodbath.kills) {
-          bloodbath = { nickname, mention: discordMention(id), photo_url: photoUrl, kills, hero: heroName, hero_id: heroId, match_id: String(matchId) };
+        const at = m.start_time ?? 0;
+        if (!bloodbath || kills > bloodbath.kills || (kills === bloodbath.kills && at < bloodbath.start_time)) {
+          bloodbath = { start_time: at, nickname, mention: discordMention(id), photo_url: photoUrl, kills, hero: heroName, hero_id: heroId, match_id: String(matchId) };
         }
 
         // NEW: build the match-level record (duration/hero identical
@@ -7760,7 +7781,7 @@ async function buildPosterSvg(board, env, ctx, opts = {}) {
       valueColor: r.points_delta > 0 ? K.win : r.points_delta < 0 ? K.loss : null, pct: Math.abs(r.points_delta || 0) / max,
       chips: [[r.placed_this_week ? "Placed at" : "From", cutStr(r.baseline_rank_name || "—", 13)], ["Now", cutStr(r.current_rank_name || "—", 13)]] }));
   } else if (board === "stats" || board === "commends") {
-    const d = (await getCachedLeaderboard(board, env, ctx)) || [];
+    const d = board === "stats" ? await statsBoardInOrder(env, ctx) : (await getCachedLeaderboard(board, env, ctx)) || [];
     const val = r => board === "stats" ? r.metrics?.records?.most_kills ?? 0 : r.metrics?.mvp_count ?? 0;
     const max = Math.max(...d.map(val), 1);
     sub = board === "stats" ? "Lifetime numbers · ranked by most kills in one game" : "End-of-game MVP awards · all time";
@@ -7769,12 +7790,12 @@ async function buildPosterSvg(board, env, ctx, opts = {}) {
         : [["Top 3", fmtNum(m.top3_count)], ["Games", fmtNum(m.matches_played)], ["MVP rate", m.matches_played ? `${Math.round(100 * (m.mvp_count || 0) / m.matches_played)}%` : "—"], ["Win rate", wr(m)]],
       foot: r.top_hero ? `main: ${r.top_hero}` : null }; });
   } else if (board === "kill_record" || board === "assist_record") {
-    const d = (await getCachedLeaderboard(board, env, ctx)) || [];
+    const d = await recordBoard(board, env, ctx);
     const key = board === "kill_record" ? "best_kills" : "best_assists";
     const max = Math.max(...d.map(r => r[key] || 0), 1);
     sub = board === "kill_record" ? "Most kills in a single game" : "Most assists in a single game";
     rows = d.map(r => ({ account_id: r.account_id, name: r.nickname, label: board === "kill_record" ? "Kills" : "Assists", value: String(r[key] ?? 0), pct: (r[key] || 0) / max,
-      chips: [["Hero", cutStr(r.hero || "—", 12)], ["Result", r.outcome || "—"]], tag: r.match_id ? `MATCH ${r.match_id}` : null, tagColor: r.outcome === "Victory" ? "#24502F" : r.outcome === "Defeat" ? "#6E1F18" : null }));
+      chips: [["Hero", cutStr(r.hero || "—", 12)], r.reached_at ? ["Date", recordDay(r.reached_at)] : ["Result", r.outcome || "—"]], foot: recordTieNote(d, r, key), tag: r.match_id ? `MATCH ${r.match_id}` : null, tagColor: r.outcome === "Victory" ? "#24502F" : r.outcome === "Defeat" ? "#6E1F18" : null }));
   } else if (board === "weekly_stats" || board === "weekly_recap") {
     const d = (await getCachedLeaderboard(board, env, ctx)) || [];
     const max = Math.max(...d.map(r => r.kills_delta || 0), 1);
@@ -9403,7 +9424,7 @@ async function buildAccountStatsLeaderboard(env, ctx, sortFn) {
 
 // Sorted by highest kills in a single match (true peak, from match history).
 function buildStatsLeaderboard(env, ctx) {
-  return buildAccountStatsLeaderboard(env, ctx, (a, b) => b.metrics.records.most_kills - a.metrics.records.most_kills);
+  return buildAccountStatsLeaderboard(env, ctx, (a, b) => b.metrics.records.most_kills - a.metrics.records.most_kills || (a.metrics.records.most_kills_at || Infinity) - (b.metrics.records.most_kills_at || Infinity));
 }
 
 // Commends no longer exist in the API. This board now ranks Valve's official
@@ -9799,7 +9820,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "77";
+const SITE_BUILD = "78";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9814,6 +9835,10 @@ const SITE_BUILD = "77";
 // once can't overwrite each other. Files are only ever served as the media type they were checked
 // against, with nosniff and a locked-down CSP, so an upload can never run as a page on this site.
 // =====================================================================================
+// The Deadlock winter event (Valve: 10 December 2026 to 12 January 2027, 22:00 UTC). Memories can be marked
+// as event memories until it ends; the mark stays on them afterwards.
+const WINTER_EVENT = { id: "winter-2026", name: "Winter event 2026", from: Date.UTC(2026, 11, 10) / 1000, to: Date.UTC(2027, 0, 12, 22) / 1000 };
+const eventOpen = () => { const now = Date.now() / 1000; return now >= WINTER_EVENT.from && now < WINTER_EVENT.to; };
 const MEM_INDEX = "index.json";
 const MEM_MAX_BYTES = 95 * 1024 * 1024;           // Cloudflare's free plan stops request bodies at 100 MB
 const MEM_POSTER_MAX = 3 * 1024 * 1024;
@@ -9871,7 +9896,8 @@ async function memUpdateIndex(bucket, change) {
 const memClean = (v, max) => String(v ?? "").replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 async function handleMemories(mode, request, url, env) {
   const bucket = env.MEMORIES;
-  const can = { upload: !!(env.MEMORY_UPLOAD_KEY || env.MEMORY_ADMIN_KEY) || authConfigured(env), delete: !!env.MEMORY_ADMIN_KEY || authConfigured(env), signin: authConfigured(env) };
+  const demo = isTestSite(env); // the test site shows the form and answers like the real one, but saves nothing
+  const can = { upload: demo || !!(env.MEMORY_UPLOAD_KEY || env.MEMORY_ADMIN_KEY) || authConfigured(env), delete: !!env.MEMORY_ADMIN_KEY || authConfigured(env), signin: authConfigured(env), demo: demo || undefined };
   const acc = request.method === "POST" ? await memAccess(request, env) : null;
   if (acc?.locked) return memJson({ error: "Too many wrong passwords. Try again in 15 minutes." }, 429);
   if (!bucket) return memJson({ ready: false, posts: [], can, why: "Storage isn't connected yet: the R2 bucket binding MEMORIES is missing." }, mode === "memories" ? 200 : 503);
@@ -9880,7 +9906,7 @@ async function handleMemories(mode, request, url, env) {
       const { idx } = await memReadIndex(bucket);
       const posts = idx.posts.slice().sort((a, b) => b.at - a.at);
       const bytes = posts.reduce((t, p) => t + (p.size || 0) + (p.poster_size || 0), 0);
-      return memJson({ ready: true, can, posts, bytes, limit_bytes: MEM_STORAGE_SOFT_LIMIT, max_file: MEM_MAX_BYTES });
+      return memJson({ ready: true, can, event: { ...WINTER_EVENT, open: eventOpen() }, posts, bytes, limit_bytes: MEM_STORAGE_SOFT_LIMIT, max_file: MEM_MAX_BYTES });
     }
     if (mode === "memory_check") {
       if (request.method !== "POST") return memJson({ error: "Use POST." }, 405);
@@ -9915,7 +9941,7 @@ async function handleMemories(mode, request, url, env) {
     if (request.method !== "POST") return memJson({ error: "Use POST." }, 405);
     if (mode === "memory_upload") {
       if (!can.upload) return memJson({ error: "Uploads aren't switched on yet (no MEMORY_UPLOAD_KEY secret)." }, 503);
-      if (!acc.poster) return memJson({ error: can.signin ? "Sign in with Discord to post." : "That upload password isn't right." }, 403);
+      if (!acc.poster && !demo) return memJson({ error: can.signin ? "Sign in with Discord to post." : "That upload password isn't right." }, 403);
       const type = String(request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
       const kind = MEM_TYPES[type];
       if (!kind) return memJson({ error: "Only videos (MP4, WebM, MOV) and pictures (JPG, PNG, WebP, GIF) can be added." }, 415);
@@ -9933,11 +9959,14 @@ async function handleMemories(mode, request, url, env) {
       if (used + size > MEM_STORAGE_SOFT_LIMIT) return memJson({ error: "The gallery is full (10 GB free storage). Delete some old posts first." }, 507);
       const id = (Date.now().toString(36) + crypto.getRandomValues(new Uint32Array(2)).reduce((s, v) => s + v.toString(36), "")).slice(0, 20);
       const key = `m/${id}/file.${kind[1]}`;
-      const put = await bucket.put(key, request.body, { httpMetadata: { contentType: type } });
+      const put = demo ? { size: num(meta.size) } : await bucket.put(key, request.body, { httpMetadata: { contentType: type } });
       if (!put) return memJson({ error: "The file didn't save. Try again." }, 500);
       const when = Number(meta.when) > 1.5e9 && Number(meta.when) < Date.now() / 1000 + 86400 ? Math.floor(Number(meta.when)) : Math.floor(Date.now() / 1000);
       const post = { id, key, kind: kind[0], type, size: put.size, title: memClean(meta.title, 90), by: acc.user?.name || Object.values(SQUAD_MAP).find(x => x.toLowerCase() === memClean(meta.by, 24).toLowerCase()) || "", with: people.map(x => Object.values(SQUAD_MAP).find(y => y.toLowerCase() === x.toLowerCase()) || x),
-        when, at: Math.floor(Date.now() / 1000), poster: false, match_id: /^\d{5,12}$/.test(String(meta.match_id || "")) ? String(meta.match_id) : undefined, w: Number(meta.w) | 0 || null, h: Number(meta.h) | 0 || null, secs: Math.round(Number(meta.secs) || 0) || null };
+        when, at: Math.floor(Date.now() / 1000), poster: false, match_id: /^\d{5,12}$/.test(String(meta.match_id || "")) ? String(meta.match_id) : undefined, w: Number(meta.w) | 0 || null, h: Number(meta.h) | 0 || null, secs: Math.round(Number(meta.secs) || 0) || null,
+        // the box only counts while the event is on, and only for something that happened during it
+        event: meta.event === true && eventOpen() && when >= WINTER_EVENT.from ? WINTER_EVENT.id : undefined };
+      if (demo) return memJson({ ok: true, demo: true, post });
       await memUpdateIndex(bucket, idx => { idx.posts.push(post); });
       return memJson({ ok: true, post });
     }
@@ -9949,10 +9978,13 @@ async function handleMemories(mode, request, url, env) {
       const { idx: now } = await memReadIndex(bucket);
       const post = now.posts.find(p => p.id === id);
       if (!post) return memJson({ error: "No such memory." }, 404);
-      if (post.poster || Date.now() / 1000 - post.at > 3600) return memJson({ error: "That cover is already set." }, 409);
+      // a new cover for an older clip: whoever posted it, or the admin
+      const swap = url.searchParams.get("replace") === "1" && (acc.admin || (acc.user && acc.user.name === post.by));
+      if (!swap && (post.poster || Date.now() / 1000 - post.at > 3600)) return memJson({ error: "That cover is already set." }, 409);
       const put = await bucket.put(`m/${id}/poster.jpg`, request.body, { httpMetadata: { contentType: "image/jpeg" } });
-      await memUpdateIndex(bucket, idx => { const p = idx.posts.find(x => x.id === id); if (!p) return false; p.poster = true; p.poster_size = put?.size || size; });
-      return memJson({ ok: true });
+      const now2 = Math.floor(Date.now() / 1000);
+      await memUpdateIndex(bucket, idx => { const p = idx.posts.find(x => x.id === id); if (!p) return false; p.poster = true; p.poster_size = put?.size || size; if (swap) p.cover_v = now2; });
+      return memJson({ ok: true, cover_v: swap ? now2 : undefined });
     }
     if (mode === "memory_delete") {
       if (!can.delete) return memJson({ error: "Deleting isn't switched on yet (no MEMORY_ADMIN_KEY secret)." }, 503);
@@ -9970,7 +10002,14 @@ async function handleMemories(mode, request, url, env) {
       if (!acc.poster) return memJson({ error: "Not allowed." }, 403);
       const id = String(url.searchParams.get("id") || ""), body = await request.json().catch(() => ({}));
       const mid = /^\d{5,12}$/.test(String(body.match_id || "")) ? String(body.match_id) : null;
-      const idx = await memUpdateIndex(bucket, x => { const p = x.posts.find(q => q.id === id); if (!p) return false; if (mid) p.match_id = mid; else delete p.match_id; });
+      if ("event" in body && !eventOpen() && !(acc.admin && !body.event)) return memJson({ error: "The winter event is over, so event memories are closed." }, 409);
+      const old = "event" in body && body.event ? (await memReadIndex(bucket)).idx.posts.find(q => q.id === id) : null;
+      if (old && old.when < WINTER_EVENT.from) return memJson({ error: "That one happened before the event started." }, 409);
+      const idx = await memUpdateIndex(bucket, x => {
+        const p = x.posts.find(q => q.id === id); if (!p) return false;
+        if ("match_id" in body) { if (mid) p.match_id = mid; else delete p.match_id; }
+        if ("event" in body) { if (body.event) p.event = WINTER_EVENT.id; else delete p.event; }
+      });
       return memJson({ ok: true, post: idx.posts.find(q => q.id === id) || null });
     }
     return memJson({ error: "Unknown memories request." }, 400);
@@ -10093,6 +10132,9 @@ const SITE_BOARD_SUB = {
   weekly_moments: "The games worth remembering since Friday", lineup: "Who plays best together: every lineup, duo and hero pair, filtered by who, mode and time",
   synergy: "Two of you, one hero each: which picks win together", badges: "Medal points: Legendary 50, Rare 15, Uncommon 5, Common 1"
 };
+const recordDay = s => { const d = new Date((s + LOCAL_TZ_OFFSET_S) * 1000); return `${d.getUTCDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+// two players on the same number: say who got there first
+const recordTieNote = (d, r, key) => { const same = d.filter(x => x[key] && x[key] === r[key]); return same.length < 2 || !r.reached_at ? null : same[0] === r ? `first to ${r[key]}` : `matched ${same[0].nickname}'s ${r[key]}`; };
 async function buildSiteBoard(board, env, ctx) {
   if (!SITE_BOARDS.some(b => b[0] === board)) board = "squad";
   const photo = id => SQUAD_PHOTOS[id] || null;
@@ -10141,7 +10183,7 @@ async function buildSiteBoard(board, env, ctx) {
     out.rows = d.map(r => pr(r.account_id, { label: gl(r), value: sign(r.points_delta), tone: r.points_delta > 0 ? "win" : r.points_delta < 0 ? "loss" : null, pct: Math.abs(r.points_delta || 0) / max,
       chips: [[r.placed_this_week ? "Placed at" : "From", r.baseline_rank_name || "—"], ["Now", r.current_rank_name || "—"]] }));
   } else if (board === "stats" || board === "commends") {
-    const d = (await getCachedLeaderboard(board, env, ctx)) || [];
+    const d = board === "stats" ? await statsBoardInOrder(env, ctx) : (await getCachedLeaderboard(board, env, ctx)) || [];
     const val = r => board === "stats" ? r.metrics?.records?.most_kills ?? 0 : r.metrics?.mvp_count ?? 0;
     const max = Math.max(...d.map(val), 1);
     out.rows = d.map(r => { const m = r.metrics || {}; return pr(r.account_id, { label: board === "stats" ? "Most kills, one game" : "MVP awards", value: fmtNum(val(r)), pct: val(r) / max,
@@ -10149,11 +10191,11 @@ async function buildSiteBoard(board, env, ctx) {
         : [["Top 3", fmtNum(m.top3_count)], ["Games", fmtNum(m.matches_played)], ["MVP rate", m.matches_played ? `${Math.round(100 * (m.mvp_count || 0) / m.matches_played)}%` : "—"], ["Win rate", wr(m)]],
       foot: r.top_hero ? `main: ${r.top_hero}` : null, empty: r.data_fetched === false }); });
   } else if (board === "kill_record" || board === "assist_record") {
-    const d = (await getCachedLeaderboard(board, env, ctx)) || [];
+    const d = await recordBoard(board, env, ctx);
     const key = board === "kill_record" ? "best_kills" : "best_assists";
     const max = Math.max(...d.map(r => r[key] || 0), 1);
     out.rows = d.map(r => pr(r.account_id, { label: board === "kill_record" ? "Kills" : "Assists", value: String(r[key] ?? 0), pct: (r[key] || 0) / max, hero_image: r.hero_id ? heroArt(r.hero_id, "card") : null,
-      chips: [["Hero", r.hero || "—"], ["Result", r.outcome || "—"]], match_id: r.match_id || null, won: r.outcome === "Victory" ? true : r.outcome === "Defeat" ? false : null }));
+      chips: [["Hero", r.hero || "—"], ["Result", r.outcome || "—"], ["Date", r.reached_at ? recordDay(r.reached_at) : "—"]], foot: recordTieNote(d, r, key), match_id: r.match_id || null, won: r.outcome === "Victory" ? true : r.outcome === "Defeat" ? false : null }));
   } else if (board === "weekly_stats" || board === "weekly_recap") {
     const d = (await getCachedLeaderboard(board, env, ctx)) || [];
     const max = Math.max(...d.map(r => r.kills_delta || 0), 1);
@@ -10173,7 +10215,7 @@ async function buildSiteBoard(board, env, ctx) {
   } else if (board === "best_game") {
     const st = await readBestGames(env);
     out.rows = squadIds.map(id => ({ id, pl: st?.players?.[id] })).map(({ id, pl }) => ({ id, best: pl?.top?.[0] || null, avg: pl?.games ? pl.rating_sum / pl.games : null }))
-      .sort((a, b) => (b.best?.rating ?? -1) - (a.best?.rating ?? -1))
+      .sort((a, b) => (b.best?.rating ?? -1) - (a.best?.rating ?? -1) || num(a.best?.match_id) - num(b.best?.match_id))
       .map(e => pr(e.id, { label: "Best rating", value: e.best ? `${Number(e.best.rating).toFixed(1)}%` : "—", pct: e.best ? e.best.rating / 100 : 0,
         grade: e.best ? gradeFor(e.best.rating).grade : null, grade_color: e.best ? gradeFor(e.best.rating).grade_color : null, hero_image: e.best ? heroArt(e.best.hero_id, "card") : null,
         chips: e.best ? [["K/D/A", `${e.best.kills}/${e.best.deaths}/${e.best.assists}`], ["Hero", heroName(e.best.hero_id)], ["Average", e.avg != null ? `${e.avg.toFixed(1)}%` : "—"]] : [],
@@ -10317,6 +10359,7 @@ async function handleSite(mode, url, env, ctx, headers, request) {
     }
     if (mode === "wave_ref") return json(await buildWaveReference(env, ctx), 200, 21600);
     if (mode === "broker") return json(await buildBroker(env, ctx), 200, 300);
+    if (mode === "presents") return json(await buildPresents(env, ctx), 200, 300);
     if (mode === "items_lib") return json(await buildItemLibrary(env, ctx), 200, 21600);
     if (mode === "history_all" || mode === "history_items" || mode === "player_stats") {
       const who = String(url.searchParams.get("player") || "").toLowerCase();
@@ -10340,7 +10383,27 @@ async function handleSite(mode, url, env, ctx, headers, request) {
 
 // The website lives in site/ (index.html, style.css, app.js) and is bundled in as text at deploy
 // time (see "rules" in wrangler.jsonc). Edit those files - not this line.
-const SITE_HTML = SITE_INDEX_TPL.replace("/*@STYLE@*/", () => SITE_STYLE).replace("/*@APP@*/", () => SITE_APP);
+// THE WINTER LOOK. "winter" = snow, night-blue desk and frosted paper; "" = the usual brown leather and paper.
+// style.css stays as it is: its warm browns and creams are turned into cool blues and whites here, golds, reds
+// and greens are left alone, and site/winter.css adds the snow, the lights and the caps on top.
+const SITE_SEASON = "winter";
+function winterColor(r, g, b) {
+  const max = Math.max(r, g, b) / 255, min = Math.min(r, g, b) / 255, c = max - min, l = (max + min) / 2;
+  if (c < .012 || c > .245) return null;                       // plain grey, or a real colour (gold, red, green...)
+  let h = max === r / 255 ? ((g - b) / 255 / c) % 6 : max === g / 255 ? (b - r) / 255 / c + 2 : (r - g) / 255 / c + 4;
+  h = (h * 60 + 360) % 360;
+  if (h < 16 || h > 62) return null;                           // only the warm browns and creams
+  const L = l < .6 ? l * .96 + .04 : l + (1 - l) * .42, C = l < .35 ? c * 1.15 + .025 : l < .7 ? c * .8 : c * .42, H = 206;
+  const x = C * (1 - Math.abs((H / 60) % 2 - 1)), m = L - C / 2;   // sector 3: green to blue
+  return [0, x, C].map(v => Math.max(0, Math.min(255, Math.round((v + m) * 255))));
+}
+// colours in app.js that mean something (grades, ranks, gold stamps) keep their own
+const WINTER_KEEP = new Set(["5A3420", "FFF6D2", "7A746C", "A39684", "FFF3D2"]);
+const winterize = (css, keep = null) => css
+  .replace(/(#|%23)([0-9A-Fa-f]{6})\b/g, (all, p, x) => { if (keep?.has(x.toUpperCase())) return all; const v = winterColor(parseInt(x.slice(0, 2), 16), parseInt(x.slice(2, 4), 16), parseInt(x.slice(4), 16)); return v ? p + v.map(n => n.toString(16).padStart(2, "0")).join("") : all; })
+  .replace(/rgba?\((\d+),\s*(\d+),\s*(\d+)/g, (all, r, g, b) => { const v = winterColor(+r, +g, +b); return v ? `${all.startsWith("rgba") ? "rgba" : "rgb"}(${v.join(",")}` : all; });
+const SITE_HTML = SITE_INDEX_TPL.replace("/*@STYLE@*/", () => SITE_SEASON === "winter" ? winterize(SITE_STYLE) + SITE_WINTER : SITE_STYLE).replace("/*@APP@*/", () => SITE_SEASON === "winter" ? winterize(SITE_APP, WINTER_KEEP) : SITE_APP)
+  .replace('<html lang="en"', () => `<html lang="en" class="${SITE_SEASON}"`).replace('content="#1A110B"', () => SITE_SEASON === "winter" ? 'content="#0E1B26"' : 'content="#1A110B"');
 
 // ============================================================
 // WORKER EXECUTION MODULE
@@ -10494,6 +10557,15 @@ export default {
       if (authConfigured(env)) { const u = await sessionUser(request, env); if (!u) return new Response(JSON.stringify({ error: "Sign in with Discord to change the cards." }), { status: 401, headers: { "Content-Type": "application/json" } }); body.by = u.name; }
       return lobby.fetch("https://wave/cards", { method: "POST", body: JSON.stringify(body) });
     }
+    // Snowball fight: who hit whom, kept in the lobby object. Anyone on the site can throw; only names and counts are stored.
+    if (url.pathname === "/snowballs" && env.WAVE) {
+      const lobby = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY));
+      if (request.method !== "POST") return lobby.fetch("https://wave/snow");
+      const b = await request.json().catch(() => ({})), names = Object.values(SQUAD_MAP), u = await sessionUser(request, env);
+      const from = u?.name || (names.includes(b.from) ? b.from : "guest"), hits = {};
+      for (const nm of names) { const c = Math.min(20, Math.max(0, Math.floor(Number(b.hits?.[nm]) || 0))); if (c) hits[nm] = c; }
+      return lobby.fetch("https://wave/snow", { method: "POST", body: JSON.stringify({ from, hits, ip: request.headers.get("CF-Connecting-IP") || "?" }) });
+    }
     if (url.pathname === "/wavelength/ws") {
       const room = String(url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
       if (!room || !env.WAVE) return new Response("No room", { status: 400 });
@@ -10635,7 +10707,7 @@ export default {
     if (mode === "weekly_report") {
       return await handleWeeklyReport(url, env, ctx, RESPONSE_HEADERS);
     }
-    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live" || mode === "wave_ref" || mode === "items_lib" || mode === "broker" || mode === "history_all" || mode === "history_items" || mode === "player_stats") {
+    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live" || mode === "wave_ref" || mode === "presents" || mode === "items_lib" || mode === "broker" || mode === "history_all" || mode === "history_items" || mode === "player_stats") {
       return await handleSite(mode, url, env, ctx, RESPONSE_HEADERS);
     }
     if (mode === "upstream") {
@@ -11562,6 +11634,26 @@ async function buildItemLibrary(env, ctx) {
   }
   return { items, heroes };
 }
+// ---- winter presents: one for each of the five, holding their best game since the event began ----
+async function buildPresents(env, ctx) {
+  const key = "presents:v1", hit = memoryCache.get(key);
+  if (hit && Date.now() - hit.t < 600000) return hit.v;
+  const now = Date.now() / 1000, sum = (g, k) => g.reduce((a, r) => a + (r[k] || 0), 0);
+  const people = await Promise.all(squadIds.map(async id => {
+    const h = await hxRowsFor(id, env, ctx).catch(() => null); if (!h) return { id, name: SQUAD_MAP[id], games: null };
+    const g = h.rows.filter(r => r.start >= WINTER_EVENT.from && r.start < WINTER_EVENT.to && (r.mode === 0 || r.mode === 1) && !r.void);
+    const sc = g.filter(r => !r.ns), best = g.filter(r => r.rating != null).sort((a, b) => b.rating - a.rating || a.start - b.start)[0];
+    const art = hid => { const x = h.heroes[hid] || []; return { hero: x[0] || heroName(hid), card: x[1] || null, gloat: x[2] || x[1] || null, crit: x[3] || x[1] || null }; };
+    const count = {}; for (const r of g) count[r.hero] = (count[r.hero] || 0) + 1;
+    const top = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
+    return { id, name: SQUAD_MAP[id], games: g.length, wins: sc.filter(r => r.won).length, losses: sc.filter(r => !r.won).length, hours: Math.round(sum(g, "dur") / 360) / 10,
+      k: sum(g, "k"), a: sum(g, "a"), top_hero: top ? { ...art(top[0]), games: top[1] } : null,
+      best: best ? { id: String(best.id), start: best.start, ...art(best.hero), k: best.k, d: best.d, a: best.a, rating: best.rating, grade: gradeFor(best.rating).grade, color: gradeFor(best.rating).grade_color, won: !!best.won, ns: !!best.ns } : null };
+  }));
+  const v = { event: { ...WINTER_EVENT, open: now < WINTER_EVENT.to }, people };
+  if (people.every(p => p.games != null)) memoryCache.set(key, { t: Date.now(), v });
+  return v;
+}
 // ---- the Broker's Christmas gifts: which ones the squad took, and how those games went ----
 // One request for all five; only games with at least one gift count. Forgiven games are neither won nor lost.
 const BROKER_FROM = Date.UTC(2026, 11, 22) / 1000, BROKER_DAYS = 28;
@@ -12022,7 +12114,7 @@ function almanacPlayer(id, h, y0, y1, mc) {
   const night = real.length ? real.filter(r => almanacLocal(r.start).h < 5).length / real.length : 0;
   const favHour = clock.indexOf(Math.max(...clock));
   const best = rated.slice().sort((a, b) => b.rating - a.rating)[0], worst = rated.filter(r => r.dur >= 900).sort((a, b) => a.rating - b.rating)[0];
-  const maxBy = k => real.slice().sort((a, b) => (b[k] || 0) - (a[k] || 0) || (b.rating || 0) - (a.rating || 0))[0];
+  const maxBy = k => real.slice().sort((a, b) => (b[k] || 0) - (a[k] || 0) || a.start - b.start)[0]; // the same number twice: the first time
   const ranked = real.filter(r => r.mode === 1);
   const medals = mc ? mc.badges.filter(b => { const x = b.players[name]; return x?.times && num(x.first_time) >= y0 && num(x.first_time) < y1; }).map(b => ({ id: b.id, name: b.name, tier: b.tier, at: b.players[name].first_time })) : [];
   return {
@@ -12042,7 +12134,7 @@ function almanacPlayer(id, h, y0, y1, mc) {
 }
 
 async function buildAlmanac(year, env, ctx) {
-  const key = `almanac:v3:${year}`, hit = memoryCache.get(key);
+  const key = `almanac:v4:${year}`, hit = memoryCache.get(key);
   if (hit && Date.now() - hit.t < ALMANAC_TTL) return hit.v;
   // a finished year never changes; this year's is kept for 10 minutes
   const edge = await edgeGet(key), maxAge = year < almanacYear() ? 86400 : ALMANAC_TTL / 1000;
@@ -12672,6 +12764,20 @@ export class WaveRoom {
       const builtIn = WAVE_CARDS.map(([l, r], i) => ({ id: `b${i}`, l, r, builtin: true, hidden: c.hidden.includes(i) }));
       const all = [...builtIn, ...c.custom];
       return new Response(JSON.stringify({ cards: all.filter(x => !x.hidden), hidden: builtIn.filter(x => x.hidden), custom: c.custom.length }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+    }
+    // the lobby object also keeps the snowball fight: { target: { thrower: hits } }
+    if (url.pathname === "/snow") {
+      const snow = (await this.ctx.storage.get("snow")) || { hits: {}, since: Date.now() };
+      if (request.method === "POST") {
+        const b = await request.json().catch(() => ({})), now = Date.now(), n = Object.values(b.hits || {}).reduce((a, v) => a + v, 0);
+        const R = this.snowRate ||= new Map(), r = R.get(b.ip) && now - R.get(b.ip).t < 10000 ? R.get(b.ip) : { t: now, n: 0 };
+        r.n += n; R.set(b.ip, r); if (R.size > 500) R.clear();
+        if (n && r.n <= 60) {
+          for (const [to, c] of Object.entries(b.hits)) { const x = snow.hits[to] ||= {}; x[b.from] = (x[b.from] || 0) + c; }
+          await this.ctx.storage.put("snow", snow);
+        }
+      }
+      return new Response(JSON.stringify(snow), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
     // the lobby object: a small list of rooms with people in them
     if (url.pathname === "/report" || url.pathname === "/rooms") {
