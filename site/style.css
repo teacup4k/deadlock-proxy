@@ -12,7 +12,7 @@
   --line:rgba(156,135,99,.5);
 }
 *{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;color-scheme:only light;scrollbar-color:var(--leather-3) var(--desk)}
 body{margin:0;min-height:100vh;color:var(--paper);font:400 16px/1.5 var(--body);
   background:
     radial-gradient(1500px 900px at 50% -220px, rgba(232,196,120,.26), rgba(232,196,120,.08) 45%, transparent 75%),
@@ -889,6 +889,9 @@ footer a{color:var(--brass-lt)}
   box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 10px 22px rgba(58,40,24,.22),0 2px 4px rgba(58,40,24,.18);transition:transform .35s cubic-bezier(.2,.8,.2,1),box-shadow .35s}
 .mem:hover,.mem:focus-within{transform:rotate(0) translateY(-5px);box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 20px 34px rgba(58,40,24,.3)}
 .mem::before{content:"";position:absolute;top:-10px;left:50%;width:78px;height:22px;margin-left:-39px;background:rgba(231,214,168,.75);transform:rotate(calc(var(--tilt,0deg) * -2));box-shadow:0 1px 2px rgba(0,0,0,.1)}
+/* tick boxes drawn by us: some browsers fill an empty one in with black */
+.it-check input,.mem-evbox input,.lb-ev input{appearance:none;-webkit-appearance:none;flex:none;width:20px;height:20px;margin:0;border:2px solid var(--ink-3);border-radius:5px;background:#fff center/13px no-repeat;cursor:pointer}
+.it-check input:checked,.mem-evbox input:checked,.lb-ev input:checked{border-color:#B3322F;background-color:#B3322F;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M2 7.5l3.4 3.4L12 3.6' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
 #mem-list{margin-top:20px}
 .mem-bar2{display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px;padding:12px 14px;border-radius:12px;background:rgba(216,198,163,.4);border:1px solid var(--line)}
 .mem-kinds{display:flex;flex-wrap:wrap;gap:6px}
@@ -904,7 +907,6 @@ footer a{color:var(--brass-lt)}
 .mem-ev{position:absolute;z-index:2;top:-13px;inset-inline-end:14px;width:46px;height:46px;display:grid;place-items:center;border-radius:50%;background:radial-gradient(circle at 35% 30%,#C9453F,#93231F);border:2px solid #FBF6EA;box-shadow:0 3px 8px rgba(0,0,0,.35);transform:rotate(9deg)}
 .mem-ev svg{width:27px;height:27px;fill:none;stroke:#fff;stroke-width:1.7;stroke-linecap:round}
 .mem-evbox{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center;gap:12px;grid-column:1/-1;padding:10px 14px;border-radius:10px;border:1.5px solid var(--line);background:var(--paper-hi);cursor:pointer}
-.mem-evbox input{width:20px;height:20px;margin:0;accent-color:#B3322F}
 .mem-evbox i{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#B3322F}
 .mem-evbox i svg{width:21px;height:21px;fill:none;stroke:#fff;stroke-width:1.8;stroke-linecap:round}
 .mem-evbox b{display:block;font:600 17px/1.2 var(--cond)}
@@ -912,7 +914,6 @@ footer a{color:var(--brass-lt)}
 .mem-evbox:has(input:checked){border-color:#B3322F;box-shadow:0 0 0 2px rgba(179,50,47,.18)}
 .mem-evbox.off{opacity:.5;cursor:default}
 .lb-ev{display:inline-flex;align-items:center;gap:8px;font:600 16px var(--cond);cursor:pointer}
-.lb-ev input{width:18px;height:18px;accent-color:#B3322F}
 .it-tabs .sm{display:none}
 .it-who{display:flex;align-items:center;gap:0;margin-top:7px}
 .it-who img{width:24px;height:24px;border-radius:50%;object-fit:cover;object-position:top;border:2px solid var(--paper-hi);background:var(--paper-lo);margin-inline-end:-6px}
