@@ -295,7 +295,7 @@ h3{font:600 20px/1.25 var(--cond);letter-spacing:.3px}
 .rs-chunk{position:absolute;z-index:1;pointer-events:none;overflow:visible;transform:translate(calc(var(--dx) * .3),calc(var(--dy) * .3)) rotate(calc(var(--rot) * .3));translate:0 0;transition:translate .5s cubic-bezier(.2,1.35,.4,1);filter:drop-shadow(0 0 4px var(--rc)) drop-shadow(0 0 9px var(--rc));will-change:transform}
 .rs-chunk polygon{fill:color-mix(in srgb,var(--rc) 34%,#22170F);stroke:color-mix(in srgb,var(--rc) 65%,#fff);stroke-width:1.6;stroke-linejoin:round}
 .rs-chunk .rim{fill:none;stroke:rgba(217,184,102,.75);stroke-width:1.6}
-@media (max-width:720px){.sheet{overflow-x:clip}}
+@media (max-width:1180px){.sheet{overflow-x:clip}}
 @keyframes rs-breathe{50%{opacity:.7}}
 @keyframes rs-float{0%,100%{translate:0 2px;rotate:-2deg}50%{translate:0 -9px;rotate:2.5deg}}
 .subtabs{clear:both}
@@ -1994,7 +1994,9 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
   .sheet{border-start-start-radius:8px}
   .me-chip .lg{display:none}
   .me-chip span{max-width:none}
-  /* tables become one block per row: who + rating on top, stats underneath, build at the bottom */
+}
+/* phones and tablets: tables become one block per row: who + rating on top, stats underneath, build at the bottom */
+@media (max-width:1000px){
   table.lgr.m-flex{display:block;width:100%;min-width:0!important}
   table.lgr.m-flex thead,table.lgr.m-flex tfoot{display:none}
   table.lgr.m-flex tbody{display:block}
@@ -2015,6 +2017,8 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
   .hx-sheet .lgr-scroll,.mx .lgr-scroll{overflow:visible}
   table.lgr.m-flex tr:not(.lgr-r){display:block}
   table.lgr.m-flex tr:not(.lgr-r)>td{display:block;width:100%}
+}
+@media (max-width:600px){
   /* lineups: faces on top, names under them */
   .tg-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"faces pct" "info info";row-gap:6px}
   .tg-row .tg-faces{grid-area:faces}.tg-row .tg-info{grid-area:info}.tg-row .pct{grid-area:pct}
@@ -2674,11 +2678,13 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
   .wk-box td a{gap:5px}.wk-box td a img{width:24px;height:24px}
   .wk-box .wk-rec{display:none}
 }
-/* tables on phones: one block per row, nothing to scroll sideways */
-@media (max-width:600px){
+/* tables on phones and tablets: one block per row, nothing to scroll sideways */
+@media (max-width:1000px){
   .lgr-scroll:has(>table.m-flex),.lgr-scroll:has(>table.st){overflow:visible}
   .lgr.hz.m-flex{min-width:0}
   table.lgr.hz.m-flex tr.lgr-r td[data-l]{font-size:15px}
+}
+@media (max-width:600px){
   table.lgr.st{display:block;width:100%;min-width:0}
   table.lgr.st thead{display:none}
   table.lgr.st tbody{display:block}

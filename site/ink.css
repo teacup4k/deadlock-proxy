@@ -240,3 +240,14 @@
 @media (max-width:560px){.tale-beats{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:420px){.rb-num b{font-size:32px}}
 @media (prefers-reduced-motion:reduce){.embers{display:none}.gf-back,.gf-face{transition:none}}
+/* tablets: all nine sections fit across, nothing to swipe */
+@media (min-width:601px) and (max-width:1000px){
+  .tabs{gap:3px;overflow:visible;padding-inline:2px}.tabs a{flex:1 1 auto;padding:10px 4px 9px;font-size:16px;letter-spacing:0;text-align:center}
+  .tabs .lg{display:none}.tabs .sm{display:inline}
+  .subtabs{flex-wrap:wrap;overflow:visible;row-gap:0}
+  .ptabs{gap:2px}.ptabs a{flex:1 1 auto;text-align:center;padding:9px 6px;font-size:16px}
+}
+/* links you tap with a thumb */
+@media (max-width:1000px){.fp-link,.df-more,.back,.linkish,.shot a,.pz-admin a,.nmx{display:inline-block;padding-block:7px}}
+/* tablets: the build sits beside the numbers instead of under them */
+@media (min-width:700px) and (max-width:1000px){table.lgr.m-flex tr.lgr-r td.c-build,table.lgr.m-flex tr.lgr-r td.h-items{flex-basis:auto;margin-inline-start:auto}}

@@ -83,8 +83,10 @@ function recBest(R, rows, from = 0) {
 const recordBook = P => REC.map(R => ({ R, list: P.map(x => ({ ...recBest(R, x.rows), x })).filter(e => e.v != null).sort((a, b) => b.v - a.v || a.at - b.at) })).filter(e => e.list.length);
 function recRuler(R, list) {
   const top = list[0].v, low = list.at(-1).v, span = Math.max(1e-9, top - low), at = v => 7 + 86 * (v - low) / span;
-  let last = 106;   // from the record down, each face at least one face's width to the left of the last
-  const marks = list.map(e => { const x = last = Math.min(span < 1e-6 ? 93 : at(e.v), last - 13); return `<span class="rb-mark ${e.v === top ? "top" : ""}" style="left:${x.toFixed(1)}%">${face(e.x.p.name, 72)}<b>${L(esc(recFmt(R, e.v)))}</b></span>`; }).join("");
+  // from the record down, each face at least one face's width to the left of the last; then back up if that ran off the end
+  const xs = []; list.forEach((e, i) => xs.push(Math.min(span < 1e-6 ? 93 : at(e.v), i ? xs[i - 1] - 13 : 93)));
+  for (let i = xs.length - 1, lo = 7; i >= 0; i--, lo += 13) xs[i] = Math.max(xs[i], lo);
+  const marks = list.map((e, i) => { const x = xs[i]; return `<span class="rb-mark ${e.v === top ? "top" : ""}" style="left:${x.toFixed(1)}%">${face(e.x.p.name, 72)}<b>${L(esc(recFmt(R, e.v)))}</b></span>`; }).join("");
   return `<div class="rb-rule" role="img" aria-label="${esc(list.map(e => `${e.x.p.name} ${recFmt(R, e.v)}`).join(", "))}"><span class="rb-line"></span>${marks}</div>`;
 }
 async function viewRecordBook(box) {
