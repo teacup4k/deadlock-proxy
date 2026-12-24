@@ -853,8 +853,28 @@ async function getAbilityAssetsMap(env) {
   if (Object.keys(map).length > 20) { memoryCache.set(key, map); try { kv && await kv.put(key, JSON.stringify(map), { expirationTtl: 86400 }); } catch (e) {} }
   return map;
 }
+// New items can reach deadlock-api before their names do (the 67 Christmas items, Dec 2026): the "name" is then
+// the game's own code, like upgrade_nutcracker. Turn the code into the name shown in game. Most are just the
+// words of the code; the ones that aren't are listed, taken from the game's text file
+// (citadel_christmas_items_english.txt). Once the API sends a real name, that one is used.
+const ITEM_NAME_EXCEPTIONS = {
+  new_years_countdown: "New Year's Countdown", scrooges_ledger: "Scrooge's Ledger", to_all_a_good_night: "To All A Good Night",
+  return_to_sender: "Return To Sender", long_winters_nap: "Long Winter's Nap", santas_suit: "Santa's Suit", santas_sleigh: "Santa's Sleigh",
+  santas_workshop: "Santa's Workshop", eight_maids_a_milking: "Eight Maids a-Milking", jack_in_the_box: "Jack-in-the-Box",
+  ghost_of_christmas_yet_to_come: "Ghost of Christmas Yet To Come", wind_up_toy: "Wind-Up Toy", white_elephant_gift: "White Elephant",
+  shake_the_globe: "Shake The Globe", not_a_snowman: "Not A Snowman", six_geese_a_laying: "Six Geese A-Laying",
+  six_geese_a_laying_hatched: "Six Geese A-Laying (Hatched)"
+};
+// stand-ins the game swaps in mid-match (a stolen item, eggs already hatched), never sold in the shop
+const ITEM_STAND_INS = new Set(["upgrade_white_elephant_gift", "upgrade_six_geese_a_laying_hatched"]);
+function itemDisplayName(raw) {
+  const m = /^upgrade_([a-z0-9_]+)$/i.exec(String(raw || ""));
+  if (!m) return raw || null;
+  const code = m[1].toLowerCase(), small = new Set(["a", "an", "and", "for", "in", "of", "the", "to"]);
+  return ITEM_NAME_EXCEPTIONS[code] || code.split("_").filter(Boolean).map((w, i) => i && small.has(w) ? w : w[0].toUpperCase() + w.slice(1)).join(" ");
+}
 async function getItemAssetsMap(env, ctx) {
-  const slimKey = "assets:items:slim:v56";
+  const slimKey = "assets:items:slim:v57";   // v57: real names for items the API lists by code
   if (memoryCache.has(slimKey)) {
     return { map: memoryCache.get(slimKey), error: null };
   }
@@ -900,7 +920,7 @@ async function getItemAssetsMap(env, ctx) {
         if (iconPath.includes("/abilities/") && !slotRaw) continue;
 
         map[id] = {
-          name: pickField(it, ["name", "display_name", "class_name"]) || `Item ${id}`,
+          name: itemDisplayName(pickField(it, ["name", "display_name", "class_name"])) || `Item ${id}`,
           image: pickField(it, ["shop_image_webp", "shop_image", "shop_image_small_webp", "shop_image_small", "image_webp", "image", "icon_url"]) || null,
           image_png: (pickField(it, ["shop_image_small", "shop_image", "image", "icon_url", "shop_image_small_webp", "shop_image_webp", "image_webp"]) || "").replace(/\.webp$/i, ".png") || null,
           icon: iconPath || null,
@@ -9755,7 +9775,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "75";
+const SITE_BUILD = "76";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -11434,9 +11454,9 @@ async function buildWaveReference(env, ctx) {
     .sort((a, b) => a.name.localeCompare(b.name));
   let items = [];
   try {
-    const res = await getEndpointData("assets:shop:v1", `${API_BASE}/assets/items/by-type/upgrade`, CONFIG.TTL.ITEM_ASSETS, env, ctx, false,
-      raw => { const all = (Array.isArray(raw) ? raw : []).filter(it => it.name && !it.disabled), shop = all.filter(it => it.shopable); return (shop.length >= 20 ? shop : all)
-        .map(it => ({ name: it.name, image: it.shop_image_small_webp || it.shop_image_webp || it.image_webp || it.image || null, slot: normalizeItemSlot(it.item_slot_type), tier: normalizeItemTier(it.item_tier), cost: it.cost ?? null, active: !!it.is_active_item })); });
+    const res = await getEndpointData("assets:shop:v2", `${API_BASE}/assets/items/by-type/upgrade`, CONFIG.TTL.ITEM_ASSETS, env, ctx, false,
+      raw => { const all = (Array.isArray(raw) ? raw : []).filter(it => it.name && !it.disabled && !ITEM_STAND_INS.has(it.class_name)), shop = all.filter(it => it.shopable); return (shop.length >= 20 ? shop : all)
+        .map(it => ({ name: itemDisplayName(it.name), image: it.shop_image_small_webp || it.shop_image_webp || it.image_webp || it.image || null, slot: normalizeItemSlot(it.item_slot_type), tier: normalizeItemTier(it.item_tier), cost: it.cost ?? null, active: !!it.is_active_item })); });
     items = (res.data || []).slice().sort((a, b) => (a.tier || 0) - (b.tier || 0) || String(a.slot).localeCompare(String(b.slot)) || a.name.localeCompare(b.name));
   } catch (e) {}
   return { heroes, items };
@@ -11459,15 +11479,15 @@ function libItem(it) {
     stats.push([label, `${val}${plainText(p.postfix || "")}`, p.tooltip_section === "innate" ? 1 : 0]);
     if (stats.length >= 7) break;
   }
-  return { id: it.id, cls: it.class_name, name: it.name, image: it.shop_image_webp || it.image_webp || it.shop_image || it.image || null, slot: normalizeItemSlot(it.item_slot_type), tier: normalizeItemTier(it.item_tier),
+  return { id: it.id, cls: it.class_name, name: itemDisplayName(it.name), image: it.shop_image_webp || it.image_webp || it.shop_image || it.image || null, slot: normalizeItemSlot(it.item_slot_type), tier: normalizeItemTier(it.item_tier),
     cost: it.cost ?? null, active: !!it.is_active_item, desc: (desc.length ? desc : loc).join(" ").slice(0, 420), stats,
     // the shop's upgrade links: component_items are what this item is built from
     up: [...(Array.isArray(it.component_items) ? it.component_items : []), ...(Array.isArray(it.components) ? it.components : []), ...(Array.isArray(it.upgrades) ? it.upgrades : [])].map(u => typeof u === "string" ? u : u?.class_name || u?.name || u?.id).filter(Boolean),
     _keys: undefined };
 }
 async function buildItemLibrary(env, ctx) {
-  const res = await getEndpointData("assets:shoplib:v3", `${API_BASE}/assets/items/by-type/upgrade`, CONFIG.TTL.ITEM_ASSETS, env, ctx, false, raw => {
-    const all = (Array.isArray(raw) ? raw : []).filter(it => it.name && !it.disabled && it.shopable);
+  const res = await getEndpointData("assets:shoplib:v4", `${API_BASE}/assets/items/by-type/upgrade`, CONFIG.TTL.ITEM_ASSETS, env, ctx, false, raw => {
+    const all = (Array.isArray(raw) ? raw : []).filter(it => it.name && !it.disabled && it.shopable && !ITEM_STAND_INS.has(it.class_name));
     const items = all.map(libItem), byCls = Object.fromEntries(items.map(x => [x.cls, x])), byId = Object.fromEntries(items.map(x => [String(x.id), x])), byName = Object.fromEntries(items.map(x => [x.name, x]));
     // "upgrades" can point either way; sort each link by tier into "from" (components) and "into"
     for (const x of items) for (const ref of x.up) { const o = byCls[ref] || byId[String(ref)] || byName[ref]; if (!o || o === x) continue;
