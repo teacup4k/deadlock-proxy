@@ -81,9 +81,13 @@ const NAMES = ["Hidden King", "Archmother"];
 const seatOf = (s, id) => s.cw.seats[id] || null;
 const onTeam = (s, on, t, role) => s.players.filter(p => on.has(p.id) && seatOf(s, p.id)?.t === t && (!role || seatOf(s, p.id).r === role));
 export const cnLeft = (cw, t) => cw.board.filter(c => c.k === t && !c.open).length;
+// The game isn't open yet (rules.solo) and teacup is at the table by himself: he does everything, so one person can play it through.
+// He sits wherever something has to happen: the spymaster of the side whose turn it is, then the one who guesses.
+const alone = (s, on) => !!s.rules?.solo && on.size === 1;
+export function cnSeat(s, on) { const cw = s.cw; if (cw?.phase === "play" && alone(s, on)) cw.seats[[...on][0]] = { t: cw.turn, r: cw.step === "clue" ? "spy" : "op" }; }
 export function cnView(s, on, forId, now = Date.now()) {
   const cw = cnInit(s), seat = seatOf(s, forId), all = cw.phase === "over" || (seat?.r === "spy" && cw.phase === "play");
-  return { t: "state", game: "codename", code: s.code, phase: cw.phase === "play" ? "play" : cw.phase === "over" ? "over" : "lobby", round: s.round || 0, you: forId, now,
+  return { t: "state", game: "codename", code: s.code, phase: cw.phase === "play" ? "play" : cw.phase === "over" ? "over" : "lobby", round: s.round || 0, you: forId, now, solo: alone(s, on) || undefined,
     mode: cw.mode, timer: cw.timer, first: cw.first, turn: cw.turn, step: cw.step, clue: cw.clue || null, picks: cw.picks || 0, ends: cw.ends || 0, winner: cw.winner ?? null, why: cw.why || null,
     left: cw.board.length ? [cnLeft(cw, 0), cnLeft(cw, 1)] : [9, 8], wins: cw.wins || [0, 0],
     board: cw.board.map(c => ({ w: c.w, id: c.id, pic: c.pic || undefined, cut: c.cut || undefined, open: !!c.open, by: c.by ?? null, k: c.open || all ? c.k : null, at: c.marks || [] })), log: (cw.log || []).slice(-40),
@@ -99,13 +103,14 @@ function nextTurn(s, now) { const cw = s.cw; wipe(cw); cw.turn = 1 - cw.turn; cw
 // why this table can't start yet, or null
 export function cnMissing(s, on, lists) {
   const T = [0, 1].map(t => ({ spy: onTeam(s, on, t, "spy").length, op: onTeam(s, on, t, "op").length })), n = lists?.[s.cw.mode]?.length;
-  if (T[0].spy + T[0].op + T[1].spy + T[1].op < 4) return "It takes four: a spymaster and a guesser on each side.";
-  for (const t of [0, 1]) if (!T[t].spy) return `The ${NAMES[t]} needs a spymaster.`; else if (!T[t].op) return `The ${NAMES[t]} needs somebody to guess.`;
+  const one = alone(s, on); if (!one && T[0].spy + T[0].op + T[1].spy + T[1].op < 4) return "It takes four: a spymaster and a guesser on each side.";
+  if (!one) for (const t of [0, 1]) if (!T[t].spy) return `The ${NAMES[t]} needs a spymaster.`; else if (!T[t].op) return `The ${NAMES[t]} needs somebody to guess.`;
   if (n != null && n < NEED) return `${s.cw.mode === "hard" ? "Hard" : "Easy"} has ${n} cards, and it takes ${NEED} to deal a table.`;
   return null;
 }
 export function cnDeal(s, lists, now = Date.now()) {
   const cw = s.cw, all = lists[cw.mode], was = new Set(cw.used || []);
+  if (s.rules?.solo) cw.tried = 1; else if (cw.tried) { delete cw.tried; cw.wins = [0, 0]; for (const p of s.players) p.pts = 0; }   // what was won while trying it out doesn't count
   // cards that weren't on the table last time come first
   const deck = [...shuffle(all.filter(c => !was.has(c.id))), ...shuffle(all.filter(c => was.has(c.id)))].slice(0, NEED);
   cw.used = [...(cw.used || []).filter(id => !deck.some(c => c.id === id)), ...deck.map(c => c.id)].slice(-Math.max(NEED, all.length - NEED));

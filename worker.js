@@ -3,8 +3,8 @@ import { PAGE, FILES, APP, PARTS, ART, FONT, DYED, OFFICE } from "./dist/site.mj
 // what the Durable Object does for the builds and the word game
 import { Builds, fromGame, countItems } from "./server/builds.mjs";
 import { notesOf, noteWrite, noteDrop, closesAt, BOOK_CLOSES } from "./server/yearbook.mjs";
-import { Office, EMPTY as NO_BOOK, POSTS as POST_KINDS, dressPage, dressPost } from "./server/admin.mjs";
-import { cnInit, cnView, cnMessage, cnMissing, cnDeal, cnTimeUp, cardsOf, cardsEdit, cardsFirst, cardsPublic, cardPicPut, cardPicGet, CARD_EDITORS } from "./server/codename.mjs";
+import { Office, EMPTY as NO_BOOK, POSTS as POST_KINDS, dressPage, dressPost, shutGames } from "./server/admin.mjs";
+import { cnInit, cnView, cnMessage, cnMissing, cnDeal, cnSeat, cnTimeUp, cardsOf, cardsEdit, cardsFirst, cardsPublic, cardPicPut, cardPicGet, CARD_EDITORS } from "./server/codename.mjs";
 // ============================================================
 // GLOBAL CONFIGURATION & TUNING
 // Optimized for Cache-First Architecture (~10 players)
@@ -9853,7 +9853,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "114";
+const SITE_BUILD = "115";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10672,8 +10672,9 @@ export default {
       if (!who) { const [client, server] = Object.values(new WebSocketPair()); server.accept(); server.send('{"t":"door"}'); server.close(4401, "Sign in or join as a guest"); return new Response(null, { status: 101, webSocket: client }); }
       const req = new Request(request); req.headers.set("X-Who", encodeURIComponent(JSON.stringify(who)));
       const G = (await siteBook(env)).games, gk = game === "codename" || game === "imposter" ? game : "wavelength";
-      if (G.off?.includes(gk) && !who.admin) { const [client, server] = Object.values(new WebSocketPair()); server.accept(); server.send(JSON.stringify({ t: "err", text: "This game is put away for now." })); server.close(4403, "Put away"); return new Response(null, { status: 101, webSocket: client }); }
-      req.headers.set("X-Rules", encodeURIComponent(JSON.stringify(G.rules?.[gk] || {})));
+      const shut = shutGames(G).includes(gk);   // teacup is still working on it: only he gets in, and he can play it through on his own
+      if ((G.off?.includes(gk) || shut) && !who.admin) { const [client, server] = Object.values(new WebSocketPair()); server.accept(); server.send('{"t":"shut"}'); server.close(4403, "Not open"); return new Response(null, { status: 101, webSocket: client }); }
+      req.headers.set("X-Rules", encodeURIComponent(JSON.stringify({ ...G.rules?.[gk], ...(shut ? { solo: true } : {}) })));
       if (game === "codename") return env.WAVE.get(env.WAVE.idFromName(`cw:${room}`)).fetch(req);
       if (game === "imposter") {
         const ref = await siteTimeout(buildWaveReference(env, ctx), 4000, { heroes: [], items: [] });
@@ -13312,7 +13313,7 @@ export class WaveRoom {
   }
   // Code Name: save, tell everyone, and set the alarm for when the turn's time is up
   async cwAfter() {
-    const cw = this.s.cw; if (cw.phase === "play" && cw.ends && !this.online().size) cw.ends = 0;   // nobody's here: the clock waits
+    const cw = this.s.cw; cnSeat(this.s, this.online()); if (cw.phase === "play" && cw.ends && !this.online().size) cw.ends = 0;   // nobody's here: the clock waits
     await this.save(); if (cw.phase === "play" && cw.ends) await this.ctx.storage.setAlarm(cw.ends + 200); else await this.ctx.storage.deleteAlarm?.();
     this.broadcast(); this.report();
   }
