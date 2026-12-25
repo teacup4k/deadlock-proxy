@@ -41,13 +41,6 @@
 .stf__block{position:absolute;width:100%;height:100%;box-sizing:border-box;perspective:2000px}.stf__item{display:none;position:absolute;transform-style:preserve-3d}
 .stf__outerShadow,.stf__innerShadow,.stf__hardShadow,.stf__hardInnerShadow{position:absolute;left:0;top:0}
 @media (max-width:640px){.bp-lines li{font-size:15.5px;padding:5px 0}.bp-cap,.bp-note{font-size:15px}.bp-aw img{width:36px;height:36px}.bp-aw b{font-size:16.5px}.bp-aw small{font-size:14px}.book-nav{gap:10px;font-size:15px}}
-.bko{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:20px;margin:22px 0 6px;padding:14px 20px 14px 18px;border-radius:4px;text-decoration:none;color:#EBCF87;border:1.5px solid #D9B866;background:radial-gradient(70% 160% at 20% 0,rgba(255,190,150,.16),transparent 70%),#6E1C19}
-.bko-book{position:relative;display:grid;place-items:center;width:62px;height:82px;border-radius:2px 5px 5px 2px;background:#7C231F;border:1.5px solid #D9B866;box-shadow:5px 4px 0 -1px #EFE4CB,6px 5px 0 0 #B9A67E,0 6px 12px rgba(0,0,0,.45);transition:transform .35s}
-.bko-book i{position:absolute;inset:5px;border:1.5px solid rgba(217,184,102,.8);border-radius:2px}.bko .bko-book b{font:400 17px/1 var(--display)}
-.bko:hover .bko-book{transform:rotate(-4deg) translateY(-3px)}
-.bko>span>b{display:block;font:400 clamp(21px,2.6vw,29px)/1.12 var(--display)}.bko small{font:500 16.5px/1.35 var(--cond);color:#F0DDB6}
-.bko-go{padding:10px 17px;border-radius:6px;background:#EBCF87;color:#3B0C0A;font:700 16.5px var(--cond);white-space:nowrap}
-@media (max-width:600px){.bko{grid-template-columns:auto minmax(0,1fr);gap:14px 18px;padding:14px}.bko-go{grid-column:1/-1;text-align:center}}
 
 /* ============================================================
    THE SHELF: walnut, a brass lamp, and the years standing on it
@@ -99,6 +92,7 @@
 .yob-ph{display:flex;flex-wrap:wrap;justify-content:center;gap:5px;width:100%}.yob-ph i{display:block;flex:none;width:29%;aspect-ratio:.86;background:var(--c);border:2.500px solid #FFFDF6;box-shadow:0 1px 3px rgba(42,28,10,.5)}.yob-ph img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 6%}
 .yob-sig{position:relative;display:grid;grid-template-rows:1.150em auto;font-size:clamp(19px,2.100vw,27px)}.yob-sig em{align-self:end;padding-inline-start:4px;font:400 calc(1em*var(--hs,1))/.8 var(--hf,inherit);color:var(--ik);white-space:nowrap}.yob-sig small{border-top:1.500px solid rgba(94,72,36,.6);font:500 12.500px/1.250 var(--cond);color:#5E4B2C}
 .yob-pen{position:absolute;right:-41%;bottom:0;width:48%;height:auto;transform:rotate(-2.500deg);filter:drop-shadow(0 4px 2px rgba(0,0,0,.6))}
+.ysh-slot+.ysh-slot .yob-pen{right:-9%;bottom:9%;width:40%;transform:rotate(-24deg)}
 /* ---------- handwriting: five hands, five inks ---------- */
 .yh0{--hf:"La Belle Aurore","Playpen Sans Arabic",cursive;--hs:1.080;--hl:1.180}.yh1{--hf:"Caveat","Playpen Sans Arabic",cursive;--hs:1.080;--hl:1.140}.yh2{--hf:"Homemade Apple","Playpen Sans Arabic",cursive;--hs:.76;--hl:1.720}.yh3{--hf:"Covered By Your Grace","Playpen Sans Arabic",cursive;--hs:1.020;--hl:1.200}.yh4{--hf:"Rock Salt","Playpen Sans Arabic",cursive;--hs:.64;--hl:1.950}
 .yk0{--ik:#1D3076}.yk1{--ik:#231F1A}.yk2{--ik:#9E1F1A}.yk3{--ik:#1C5A38}.yk4{--ik:#5B2A87}
@@ -124,7 +118,7 @@ textarea.yn-tx{display:block;width:100%;box-sizing:border-box;flex:1;min-height:
 .bp.p-photo.noted .bp-photo{width:var(--pw)}.bp.p-photo.noted h2{margin-top:3.500%;font-size:clamp(26px,3.200vw,38px)}.bp.p-photo.noted .bp-quote{margin:1% 0 0}.bp.p-photo.noted .bp-cap{margin:0 0 3%}.bp.p-photo.noted .bp-in{justify-content:flex-start}
 .bp-class{flex:1;min-height:0;display:flex;flex-direction:column;margin:4% 0 0;padding:8px 8px 0;background:#FBF6EA;box-shadow:0 5px 14px rgba(42,28,10,.42)}.bp-class div{flex:1;min-height:0;display:flex;overflow:hidden;background:repeating-conic-gradient(from 0deg at 50% 100%,rgba(255,240,200,.13) 0 5deg,transparent 5deg 10deg),#4A3420}.bp-class img{flex:1 1 0;min-width:0;height:112%;object-fit:cover;object-position:50% 6%;margin-inline:-3.500%;filter:sepia(.3) saturate(.9)}.bp-class figcaption{padding:5px 0 6px;text-align:center;font:italic 400 17px/1.200 "Old Standard TT",Georgia,serif;color:#4D3C20}
 .bp .yn-tx{text-align:center;text-wrap:pretty}.bp.p-hand .bp-in{justify-content:center;gap:5%}.bp-by{--ts:30px;align-self:flex-end}
-@media (max-width:1000px){.ysh-wall{height:270px;padding:0 18px}.ysh-desk{width:150px}.ysh-globe{width:88px;margin:0 8px -1px 18px}.ysh-row{gap:22px}.vol{--w:134px;--h:182px;--d:34px}.yn-grid .yn,.yn-grid.n5:not(.w) .yn:nth-child(n+4){grid-column:span 3}.yn-grid .yn.me,.yn-grid.n5:not(.w) .yn:last-child{grid-column:1/-1}.yob-pen{right:-9%;bottom:3%;width:40%;transform:rotate(-24deg)}}
+@media (max-width:1000px){.ysh-wall{height:270px;padding:0 18px}.ysh-desk{width:150px}.ysh-globe{width:88px;margin:0 8px -1px 18px}.ysh-row{gap:22px}.vol{--w:134px;--h:182px;--d:34px}.yn-grid .yn,.yn-grid.n5:not(.w) .yn:nth-child(n+4){grid-column:span 3}.yn-grid .yn.me,.yn-grid.n5:not(.w) .yn:last-child{grid-column:1/-1}.yob-pen{right:-9%;bottom:9%;width:40%;transform:rotate(-24deg)}}
 @media (max-width:700px){
   .ysh{padding:9px 9px 0;border-radius:10px}.ysh-board{margin:0 -9px}.ysh-wall{height:236px;padding:0 8px}.ysh-desk{display:none}.ysh-lamp{width:180px;margin-left:-90px}.ysh-globe{position:absolute;right:12px;bottom:0;width:62px;margin:0 0 -1px}.ysh:not(.shut) .ysh-globe{display:none}.shut .ysh-row{padding-inline-end:56px}
   .yob{width:min(290px,75vw)}.yob-sig{font-size:17px}.yob-p b{font-size:32px}

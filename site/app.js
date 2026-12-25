@@ -257,7 +257,6 @@ function gameSlip(g, compact = false) {
     <span class="stamp" aria-hidden="true"><span>${esc(stamp)}</span></span>
   </a>`;
 }
-const gameRow = g => gameSlip(g, true);
 
 const shortDay = t0 => new Date(t0 * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 const periodText = w => !w ? "" : w.start && w.end ? `${shortDay(w.start)} – ${shortDay(Math.min(w.end, Date.now() / 1000) - 1)}` : (w.period || "");
@@ -917,7 +916,6 @@ async function fillTab(box, p, tab, arg) {
 // History loads every game the player has on record once; filters, sorting and pages all run here.
 const HS = { who: null, mode: "all", result: "all", hero: 0, sort: "date", dir: -1, per: 20 };
 const HX_ITEMS = new Map(); // "player:match" -> items in buy order
-const HX_COLS = [["date", "Game"], ["hero", "Hero"], ["k", "K"], ["d", "D"], ["a", "A"], ["kda", "KDA"], ["souls", "Souls"], ["dur", "Time"], ["rating", "Rating"], ["rp", "Rank"]];
 const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1, pts: g[16] ?? null, void: g[17] === 1 });
 // Ranked hero points, like the Heroes tab of the in-game profile: 30 points unlock a hero for ranked.
 // The server works out what each game gave (win 2, loss 1; Street Brawl, custom lobbies, abandoned and
@@ -1590,7 +1588,6 @@ const cluster = names => { const l = (names || []).slice(0, 4); return `<span cl
 const awardCard = (a, crown) => `<div class="award ${a.shame ? "shame" : ""} ${crown ? "crown" : ""}">${cluster(a.who)}<div><small>${esc(tx(a.title))}</small><b>${esc(tx(a.name || (a.who || []).join(" & ")))}</b><div><span class="big">${L(esc(a.big ?? ""))}</span> <span class="detail">${esc(tx(a.detail))}</span></div></div></div>`;
 // ---------- The Fairfax Weekly: a front page ----------
 const SEASON_FRI = Date.UTC(2026, 6, 31, 8) / 1000; // issue No. 1 = the first Friday-to-Friday week of the season
-const md = str => esc(str).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");          // the report's **bold** marks
 const STORY = {
   gotw: "Game of the week belonged to {name}: {big} on {detail}.",
   climber: "{name} climbed {big} rank points.",
@@ -1681,7 +1678,6 @@ async function viewWeekly(soft, which = "last") {
 const RANK_TIERS = ["Obscurus", "Initiate", "Seeker", "Acolyte", "Sentinel", "Mystic", "Ritualist", "Emissary", "Oracle", "Phantom", "Ascendant", "Eternus"];
 const RANK_COLOR = ["#7A746C", "#A39684", "#C58D5C", "#8FB8A2", "#CDAA68", "#72B4DE", "#E2B04A", "#A3D6F2", "#E8605A", "#A487FF", "#FFD873", "#7FF6FF"];
 const rankTier = name => Math.max(0, RANK_TIERS.findIndex(x => String(name || "").startsWith(x)));
-const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
 function rankShow(p) {
   const r = p.rank;
   if (!r?.name) return "";
@@ -2847,7 +2843,6 @@ async function openItem(id) {
   dlg.addEventListener("click", e => { const g = e.target.closest("[data-goto]"); if (g) { dlg.close(); return openItem(g.dataset.goto); } if (e.target === dlg || e.target.closest(".it-x") || e.target.closest("a")) dlg.close(); });
 }
 
-const MEDAL_TIER_OF = mid => MEDALS_BY_ID?.[mid]?.tier || TIER_MEDAL[ITEM_BY_NAME[MEDAL_ITEM[mid]]?.tier] || "common";
 function openHeroPick(lib, done) {
   const dlg = document.createElement("dialog"); dlg.className = "it-dlg hero-dlg";
   dlg.innerHTML = `<button type="button" class="it-x" aria-label="${esc(t("Close"))}">×</button><h2>${esc(t("Pick a hero"))}</h2><div class="hero-grid">${lib.heroes.map(h => `<button type="button" data-h="${h.id}" class="${h.id === BE?.b.hero ? "on" : ""}">${img(thumb(h.card || h.image, 160, 200), h.name)}<span>${esc(h.name)}</span></button>`).join("")}</div>`;
@@ -3190,7 +3185,7 @@ async function viewAlmanac(soft, who, year = 0) {
     </section>
     ${ybCase(A, P)}
     <section id="notes" class="yn-wrap" hidden></section>
-    <h2 class="wk-sec">${esc(t("The year, month by month"))}</h2>
+    ${!sq.games ? `<div class="note" style="margin-top:22px">${esc(t("No games yet this year. The pages fill up by themselves once we play."))}</div>` : `<h2 class="wk-sec">${esc(t("The year, month by month"))}</h2>
     <section class="alm-card alm-chart">${almMonths(months, { stacked: true, P })}
       <div class="alm-legend">${P.map(p => `<span><i style="background:${esc(p.color)}"></i>${esc(p.name)}</span>`).join("")}${busiest?.total ? `<span class="alm-busy">${esc(t("Busiest: {m}, {n} games", { m: ALM_MON[busiest.m], n: busiest.total }))}</span>` : ""}</div></section>
     <h2 class="wk-sec">${esc(t("Five files"))}</h2>
@@ -3205,7 +3200,7 @@ async function viewAlmanac(soft, who, year = 0) {
     <h2 class="wk-sec">${esc(t("Together"))}</h2>${almTogether(A)}
     <h2 class="wk-sec">${esc(t("Pictures for Discord"))}</h2>
     <div class="dc-row wk-dc">${dcBtn("almanac", { year: A.year }, "Post the Yearbook to Discord")}</div>
-    <div class="shots">${shot(`/?type=almanac_image&year=${A.year}`, t("The Fairfax Yearbook · {y}", { y: A.year }), `/?type=almanac_image&year=${A.year}`)}</div>
+    <div class="shots">${shot(`/?type=almanac_image&year=${A.year}`, t("The Fairfax Yearbook · {y}", { y: A.year }), `/?type=almanac_image&year=${A.year}`)}</div>`}
   </article>`;
   wireTips(); ybWire($(".ysh").parentElement, ybAgain); ybNotesInto($("#notes"), A, P); if (!soft && location.hash === "#notes") setTimeout(ybToNote, 60);
 }

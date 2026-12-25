@@ -43,3 +43,21 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+------------------------------------------------------------
+TYPEFACES (site/fonts), each from the npm package @fontsource/<name>, unchanged
+
+Under the SIL Open Font License 1.1 (https://openfontlicense.org):
+  Barlow, Barlow Condensed    Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
+  Caveat                      Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat)
+  Covered By Your Grace       Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com)
+  Josefin Sans                Copyright 2010 The Josefin Sans Project Authors, with Reserved Font Name "Josefin Sans"
+  La Belle Aurore             Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com)
+  Limelight                   Copyright (c) 2010 by Sorkin Type Co, with Reserved Font Name Limelight
+  Old Standard TT             Copyright 2011 The Old Standard Project Authors (amkryukov@gmail.com)
+  Playfair Display SC         Copyright 2017 The Playfair Display Project Authors, with Reserved Font Name "Playfair Display"
+  Playpen Sans Arabic         Copyright 2023 The Playpen Sans Project Authors (https://github.com/TypeTogether/Playpen-Sans)
+  UnifrakturMaguntia          Copyright (c) 2010 j. 'mach' wust, with Reserved Font Name UnifrakturMaguntia, and (c) 2009 Peter Wiegel
+
+Under the Apache License 2.0 (http://www.apache.org/licenses/LICENSE-2.0):
+  Homemade Apple, Rock Salt

@@ -52,7 +52,6 @@ const face = (nm, s = 72) => img(thumb(photoOf(nm), s, s), nm);
 const and = a => a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a.at(-1)}`;
 const NUMS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 const word = v => NUMS[v] || String(v);
-const dayFull = s => new Date(s * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 
 // ============================================================
 // THE RECORD BOOK (/boards/book): every squad record, who holds it, and how close the others are
@@ -536,7 +535,7 @@ async function viewBook(year = 0) {
   const ln = (l, v) => `<li><span>${esc(l)}</span><b>${L(esc(v))}</b></li>`, game = (g, l) => g ? `<a class="bp-game" href="${matchHref(g.id)}" data-out><span>${img(thumb(g.won ? g.gloat : g.crit, 200), g.hero)}</span><i>${esc(l)}</i><b>${g.rating != null ? pc1(g.rating) : "—"}</b><small>${esc(g.hero)} ${g.k}/${g.d}/${g.a}, ${esc(almDay(g.start))}</small></a>` : "";
   const pages = [
     page("p-cover p-front", `<span class="cv-rule"></span><h1>${esc(t("The Fairfax Yearbook"))}</h1><b class="cv-year">${Y}</b><span class="cv-crew">${P.map(p => img(thumb(p.photo, 200, 240), p.name)).join("")}</span><small>${esc(t("Property of teacup, elyas, SamaBv, zes and ali"))}</small>`),
-    page("p-ends", ""),
+    phone ? "" : page("p-ends", ""),
     page("p-title", `<h2>${esc(t("What we did in {y}", { y: Y }))}</h2><p class="bp-huge">${n(S.games)}</p><p class="bp-cap">${esc(t("games between the five of us"))}</p><ul class="bp-lines">${ln(t("Hours"), n(S.hours))}${ln(t("Won and lost"), `${n(S.wins)}–${n(S.losses)}`)}${ln(t("Kills"), n(S.k))}${ln(t("Assists"), n(S.a))}${ln(t("MVPs"), n(S.mvps))}${ln(t("Medals"), n(S.medals))}</ul>${phone ? "" : `<figure class="bp-class"><div>${P.map(p => img(thumb(p.photo, 260, 320), p.name)).join("")}</div><figcaption>${esc(t("The class of {y}", { y: Y }))}</figcaption></figure>`}`),
     page("p-months", `<h2>${esc(t("Month by month"))}</h2><div class="bp-bars">${S.months.map(m => `<span><i style="height:${(100 * m.total / mon).toFixed(1)}%"></i><b>${m.total || ""}</b><small>${ALM_MON[m.m]}</small></span>`).join("")}</div><p class="bp-note">${esc(t("Busiest: {m}, with {n} games.", { m: ALM_MON[S.months.reduce((a, b) => b.total > a.total ? b : a).m], n: mon }))}</p>`),
     page("p-duos", `<h2>${esc(t("Who ran with whom"))}</h2><ul class="bp-aw">${S.pairs.slice().sort((a, b) => b.games - a.games).slice(0, phone ? 6 : 8).map(x => `<li><span class="bp-2">${face(x.a, 64)}${face(x.b, 64)}</span><span><b>${esc(`${x.a} & ${x.b}`)}</b><small>${esc(t("{n} games, {w} won", { n: x.games, w: almPct(x.wr) }))}</small></span></li>`).join("")}</ul>`),
@@ -547,10 +546,10 @@ async function viewBook(year = 0) {
         <div class="bp-heroes">${top.map(h => `<span>${img(thumb(h.card, 150, 180), h.hero)}<b>${esc(h.hero)}</b><small>${esc(t("{n} games", { n: h.games }))}</small></span>`).join("")}</div><div class="bp-games">${game(p.best_game, t("Best"))}${game(p.worst_game, t("Worst"))}</div>`)]; }),
     ...Array.from({ length: Math.max(1, Math.ceil(aw.length / per)) }, (_, k0) => page("p-awards", `<h2>${esc(t(k0 ? "And the rest" : "Superlatives"))}</h2><ul class="bp-aw">${aw.slice(k0 * per, k0 * per + per).map(a => `<li>${a.who[0] ? face(a.who[0], 64) : ""}<span><b>${esc(a.title)}</b><small>${esc(`${and(a.who)}, ${a.big}`)}</small></span></li>`).join("")}</ul>`)),
     page("p-sign", `<h2>${esc(t("Same time next year"))}</h2><div class="bp-sign">${P.map((p, i) => `<span class="yn-tx ${ybCls(N[p.name])}" style="--i:${i}">${esc(p.name)}</span>`).join("")}</div><p class="bp-note">${esc(t("{n} games together, {w} of them won.", { n: n(S.together), w: n(S.together_wins) }))}</p>`),
-    page("p-ends", ""),
+    phone ? "" : page("p-ends", ""),
     page("p-cover p-back", `<span class="cv-rule"></span><b class="cv-year">${Y}</b>`)
-  ];
-  if (pages.length % 2) pages.splice(-2, 0, page("p-blank", ""));
+  ].filter(Boolean);
+  if (!phone && pages.length % 2) pages.splice(-2, 0, page("p-blank", ""));
   wrap.innerHTML = `<div class="book-mid" style="width:${phone ? W : 2 * W}px"><div class="book" id="book">${pages.join("")}</div></div><div class="book-nav"><button class="btn" type="button" data-pg="-1">${esc(t("Turn back"))}</button><span id="book-at" role="status"></span><button class="btn solid" type="button" data-pg="1">${esc(t("Turn the page"))}</button></div>`;
   const flip = new St.PageFlip($("#book"), { width: W, height: H, size: "fixed", showCover: true, usePortrait: true, maxShadowOpacity: .45, flippingTime: calm() ? 1 : 850, mobileScrollSupport: true, useMouseEvents: true, clickEventForward: true, showPageCorners: !calm() });
   flip.loadFromHTML(wrap.querySelectorAll(".bp"));
@@ -561,6 +560,8 @@ async function viewBook(year = 0) {
   at(); flip.on("flip", at); flip.on("changeState", e => { if (e.data === "flipping") play("page"); });
   wrap.addEventListener("click", e => { const b = e.target.closest("[data-pg]"); if (b) { sfxCtx(); turn(Number(b.dataset.pg)); } });
   const key = e => { if (!wrap.isConnected) return document.removeEventListener("keydown", key); if (document.querySelector("dialog[open]")) return; if (e.key === "ArrowRight") turn(1); if (e.key === "ArrowLeft") turn(-1); }; document.addEventListener("keydown", key);
+  // the whole book and its buttons in sight, as far as the screen allows
+  { const a = wrap.getBoundingClientRect(), off = Math.min(a.bottom + 14 - innerHeight, a.top - 10); if (off > 0) scrollBy({ top: off, behavior: "instant" }); }
   // straight from the shelf: it's laid down here and opens
   if (YB.air) await ybLand(phone ? mid : { getBoundingClientRect: () => { const r = mid.getBoundingClientRect(); return { left: r.left + r.width / 2, top: r.top, width: r.width / 2, height: r.height }; } });
   if (YB.unfold) { YB.unfold = false; setTimeout(() => { if (wrap.isConnected && flip.getCurrentPageIndex() === 0) turn(1); }, calm() ? 0 : 380); }
