@@ -17,8 +17,8 @@
 .fp-top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 30px;align-items:end;margin-bottom:26px;min-height:236px}
 .fp-top>div{padding:22px 0 20px;align-self:center}
 .fp-art{position:relative;display:block;width:clamp(210px,25vw,310px);height:236px;overflow:hidden;background:repeating-conic-gradient(from 0deg at 50% 100%,rgba(176,138,62,.26) 0 5deg,transparent 5deg 10deg);-webkit-mask:linear-gradient(90deg,transparent,#000 16% 84%,transparent);mask:linear-gradient(90deg,transparent,#000 16% 84%,transparent)}
-.fp-art img{position:absolute;left:50%;bottom:0;height:100%;width:auto;max-width:none;transform:translateX(-50%)}
-.fp-art img:not(.clip){filter:drop-shadow(0 4px 8px rgba(28,20,13,.3));-webkit-mask:linear-gradient(90deg,transparent,#000 14% 86%,transparent);mask:linear-gradient(90deg,transparent,#000 14% 86%,transparent)}.fp-art img.clip{width:100%;object-fit:cover;object-position:center}.fp-art .fp-stamp{position:absolute;inset:0;margin:auto;width:128px;height:max-content}
+.fp-art :is(img,video){position:absolute;left:50%;bottom:0;height:100%;width:auto;max-width:none;transform:translateX(-50%)}
+.fp-art img:not(.clip){filter:drop-shadow(0 4px 8px rgba(28,20,13,.3));-webkit-mask:linear-gradient(90deg,transparent,#000 14% 86%,transparent);mask:linear-gradient(90deg,transparent,#000 14% 86%,transparent)}.fp-art :is(img,video).clip{width:100%;object-fit:cover;object-position:center}.fp-art .fp-stamp{position:absolute;inset:0;margin:auto;width:128px;height:max-content}
 .fp-top h1{font-size:clamp(33px,5.1vw,62px);line-height:1.06;text-wrap:balance;max-width:20ch}
 .fp-top h1::after{display:none}
 .fp-top h1.wait{opacity:.28}
@@ -48,7 +48,7 @@
 .fp-brief:last-child:nth-child(odd){grid-column:1/-1}
 .fp-pic{position:relative;overflow:hidden;background:repeating-conic-gradient(from 0deg at 50% 90%,rgba(217,184,102,.2) 0 6deg,transparent 6deg 12deg),var(--leather);display:grid;place-items:end center}
 .fp-pic img{width:100%;height:100%;object-fit:contain;object-position:50% 100%}
-.fp-pic img.clip{object-fit:cover;object-position:center}
+.fp-pic :is(img,video).clip{width:100%;height:100%;object-fit:cover;object-position:center}
 .fp-brief .fp-pic img:not(.clip){object-fit:cover;object-position:50% 8%}
 .fp-stamp{align-self:center;width:66px;display:block}
 .fp-stamp>*{width:100%!important;height:auto!important}
@@ -164,7 +164,7 @@
 .lb-n{font:600 16px var(--cond);opacity:.8}
 .lb-strip{display:flex;gap:6px;padding:10px 14px 14px;overflow-x:auto;scrollbar-width:none}
 .lb-strip::-webkit-scrollbar{display:none}
-.lb-strip button{flex:0 0 92px;height:54px;padding:0;border:2px solid transparent;border-radius:4px;overflow:hidden;background:var(--leather-3);opacity:.6;cursor:pointer}.lb-strip button img{width:100%;height:100%;object-fit:cover}.lb-strip [aria-current]{border-color:var(--gold);opacity:1}.lb-strip button:hover{opacity:1}
+.lb-strip button{flex:0 0 92px;height:54px;padding:0;border:2px solid transparent;border-radius:4px;overflow:hidden;background:var(--leather-3);opacity:.6;cursor:pointer}.lb-strip button :is(img,video){width:100%;height:100%;object-fit:cover;pointer-events:none}.lb-strip [aria-current]{border-color:var(--gold);opacity:1}.lb-strip button:hover{opacity:1}
 
 /* ---- the gift cards ---- */
 .gf-dlg{width:min(1080px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);padding:0;border:0;border-radius:8px;overflow:auto;color:var(--ink);background:var(--paper)}

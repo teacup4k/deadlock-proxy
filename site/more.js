@@ -205,7 +205,7 @@ async function homeFront(d) {
   const N = nightNews(P, mc, mem, legendStage(P, mc)); if (!N) { box.remove(); return; }
   const H = $("#fp-head"), mine = N.rows.filter(r => r.x.p.name === me()), lead = N.lead;
   if (H) { H.textContent = `${lead.head}.`; H.classList.remove("wait"); FP.head = H.textContent; $("#fp-sub").textContent = FP.sub = `${lead.sub} ${t(N.label === t("Last night") ? "The squad went {r} last night." : N.label === t("Today so far") ? "The squad is {r} today." : "The squad went {r} on {d}.", { r: `${N.w}–${N.l}`, d: N.label })}`; }
-  const pic = e => e.medal ? `<span class="fp-stamp">${medalArt(e.medal.tier, "have", "", e.medal.cat, e.medal.id)}</span>` : e.clip ? `<img class="ready clip" src="${esc(memCoverSrc(e.clip))}" alt="" loading="lazy">` : e.r ? img(thumb(artOf(e.r.x.h, e.r), 420), heroOf(e.r.x.h, e.r.hero)[0] || "") : "";
+  const pic = e => e.medal ? `<span class="fp-stamp">${medalArt(e.medal.tier, "have", "", e.medal.cat, e.medal.id)}</span>` : e.clip ? memPic(e.clip).replace(/^<(\w+)/, '<$1 class="ready clip"') : e.r ? img(thumb(artOf(e.r.x.h, e.r), 420), heroOf(e.r.x.h, e.r.hero)[0] || "") : "";
   const href = e => e.medal ? `/medals/${e.medal.tier}` : e.clip ? "/memories" : matchHref(e.r.id, e.r.x.p.name);
   const art = $("#fp-art"), go = $("#fp-go"); if (art) { art.innerHTML = pic(lead); art.href = go.href = href(lead); go.hidden = false; go.textContent = t(lead.medal ? "See the medal" : lead.clip ? "Watch it" : "Open the game"); }
   box.innerHTML = `<div class="fp-night"><h2>${esc(N.label)}</h2><p class="fp-score"><b class="w">${N.w}</b><i>–</i><b class="l">${N.l}</b></p>
@@ -498,7 +498,7 @@ function memOpen(p, after, posts = [p]) {
         ${canPost && site ? `<label class="lb-link"><span>${esc(t("From which game?"))}</span><select data-lblink>${memGameOptions(site, q.match_id || "")}</select></label>` : ""}
         ${canPost && !q.local && EVENT.to * 1000 > Date.now() && (q.when || q.at) >= EVENT.from ? `<label class="lb-ev"><input type="checkbox" data-lbev ${q.event ? "checked" : ""}> ${esc(t("Winter event memory"))}</label>` : ""}
         ${q.kind === "video" && !q.local && (memState.admin || (AUTH.user && AUTH.user.name === q.by)) ? `<button class="lb-close" type="button" data-lbcover>${esc(t("Use this frame as the cover"))}</button>` : ""}</div>
-      ${many ? `<div class="lb-strip">${posts.map((x, j) => `<button type="button" data-at="${j}" ${j === i ? 'aria-current="true"' : ""} aria-label="${esc(x.title || t("Untitled"))}">${memCoverSrc(x) ? `<img src="${esc(memCoverSrc(x))}" alt="" loading="lazy">` : ""}</button>`).join("")}</div>` : ""}`;
+      ${many ? `<div class="lb-strip">${posts.map((x, j) => `<button type="button" data-at="${j}" ${j === i ? 'aria-current="true"' : ""} aria-label="${esc(x.title || t("Untitled"))}">${memCoverSrc(x) ? memPic(x) : ""}</button>`).join("")}</div>` : ""}`;
     wire(q); const cur = dlg.querySelector(".lb-strip [aria-current]"), st = dlg.querySelector(".lb-strip"); if (cur && st) st.scrollLeft = cur.offsetLeft - st.clientWidth / 2 + cur.clientWidth / 2;
   };
   const go = d => { i = (i + d + posts.length) % posts.length; draw(); (dlg.querySelector(`[data-go="${d}"]`) || dlg).focus({ preventScroll: true }); };

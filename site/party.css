@@ -12,12 +12,12 @@
 .pg-h{position:absolute;left:50%;top:1cqw;width:103cqw;height:auto;max-width:none;aspect-ratio:280/380;translate:-50% 0;z-index:1;transition:transform .35s cubic-bezier(.3,1.3,.5,1);transform-origin:50% 70%}
 .pg:hover .pg-art>.pg-h{transform:scale(1.040)}
 .pg-t{position:relative;z-index:5;flex:1;display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 16px 18px;margin-top:-11cqw}
-.pg-t h2{margin:0;font:400 min(38px,13.200cqw)/1.050 var(--display);white-space:nowrap;color:#FFF9EA;text-shadow:0 2px 0 rgba(0,0,0,.4)}
+.pg-t h2{margin:0;font:400 min(38px,13.200cqw)/min(40px,13.860cqw) var(--display);white-space:nowrap;color:#FFF9EA;text-shadow:0 2px 0 rgba(0,0,0,.4)}
 .pg-t p{margin:8px 0 12px;font:500 17px/1.350 var(--cond);color:#F2E6CC;text-wrap:balance}
 .pg-n{display:inline-flex;align-items:center;gap:7px;margin-top:auto;font:600 16px/1.200 var(--cond);color:#FFE3A0}.pg-n svg{width:19px;height:19px;fill:currentColor}
 .pg .pg-go{width:100%;justify-content:center;text-align:center;margin-top:12px;min-height:48px;display:flex;align-items:center;font:600 19px/1.150 var(--cond);color:#2A1A05;border:0;border-radius:8px;background:linear-gradient(#FFE3A0,#E0A43A);box-shadow:0 3px 0 #7A5210;padding:6px 10px}
 .pg .pg-go:hover{background:linear-gradient(#FFEDC0,#ECB24A);color:#2A1A05}.pg .pg-go:active{transform:translateY(2px);box-shadow:0 1px 0 #7A5210}
-.pg-own,.pg-best{margin-top:9px;min-height:26px;font:500 16px/1.300 var(--cond);color:#EBDCBC}.pg-own{padding:4px 8px;border:0;background:none;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.pg-own:hover{color:#fff}
+.pg-own,.pg-best{margin-top:9px;min-height:29px;font:500 16px/1.300 var(--cond);color:#EBDCBC}.pg-own{padding:4px 8px;border:0;background:none;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.pg-own:hover{color:#fff}
 /* Code Name: the two sides, and a hand of cards with the assassin in the middle */
 .pg.codename .pg-art{background:radial-gradient(70% 60% at 50% 46%,rgba(255,255,255,.34),transparent),linear-gradient(112deg,#EDA93A 0 49.300%,#FFF1CF 49.300% 50.700%,#2F67BC 50.700%)}
 .pg-fan{position:absolute;z-index:5;left:50%;bottom:13.500cqw;width:0;height:0}

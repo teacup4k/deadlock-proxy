@@ -9758,10 +9758,23 @@ async function notScoredSet(env, ctx, hists = null) {
   const hit = memoryCache.get("ns:set");
   if (!hists && hit && Date.now() - hit.t < 120000) return hit.v;
   const list = hists || await Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, historyUrl(id), CONFIG.TTL.HISTORY, env, ctx, false, null, { staleOk: true }).catch(() => ({}))));
-  const out = new Set();
-  list.forEach((h, i) => { for (const m of extractMatchList(h?.data)) if (notScored(m.player_match_outcome)) out.add(`${squadIds[i]}:${m.match_id}`); });
-  memoryCache.set("ns:set", { t: Date.now(), v: out });
+  const out = new Set(), late = new Map(), since = Date.now() / 1000 - 4 * 86400;
+  list.forEach((h, i) => { for (const m of extractMatchList(h?.data)) {
+    if (notScored(m.player_match_outcome)) out.add(`${squadIds[i]}:${m.match_id}`);
+    const st = unixTime(m.start_time); if (!(st > since) || isStreetBrawlMatch(m) || (m.match_mode != null && ![1, 4, 8].includes(m.match_mode)) || num(m.match_duration_s) < 480) continue;
+    const e = late.get(num(m.match_id)) || { match_id: num(m.match_id), start: st, dur_s: num(m.match_duration_s), mm: m.match_mode ?? null, late: 1, rows: [] }; late.set(e.match_id, e);
+    e.rows.push({ id: squadIds[i], hero_id: m.hero_id, k: num(m.player_kills), d: num(m.player_deaths), a: num(m.player_assists), rating: null, won: matchWon(m) ? 1 : 0, nw: m.net_worth ?? null, lh: m.last_hits ?? null, new: [] });
+  } });
+  memoryCache.set("ns:set", { t: Date.now(), v: out, late: [...late.values()] });
   return out;
+}
+// The newest games as the site lists them. deadlock-api can take minutes or hours to hand a game over in full, and only
+// then can the scan rate it. The five match histories know about it at once, so it's listed right away, without a rating.
+const LIST_GAMES = 25;
+function listedGames(idx, late = memoryCache.get("ns:set")?.late) {
+  const games = [...(idx?.recent || [])], have = new Set(games.map(e => num(e.match_id))), from = games.length ? Math.min(...games.map(e => num(e.start))) : 0;
+  for (const e of late || []) if (!have.has(e.match_id) && e.start > from) games.push(e);
+  return games.sort((a, b) => b.match_id - a.match_id).slice(0, LIST_GAMES);
 }
 function siteGameEntry(e, modes = {}, ns = new Set()) {
   const isNs = r => !!r.ns || ns.has(`${r.id}:${e.match_id}`);
@@ -9774,11 +9787,11 @@ function siteGameEntry(e, modes = {}, ns = new Set()) {
   return {
     match_id: String(e.match_id), start: e.start || null, duration: fmtTime(num(e.dur_s)),
     result: !scored.length ? "not_scored" : allWon ? "win" : allLost ? "loss" : "split", together: squadTogether(e).short,
-    mode: modeKind(e.mm ?? modes[e.match_id] ?? null),
+    mode: modeKind(e.mm ?? modes[e.match_id] ?? null), ...(e.late ? { late: true } : {}),
     image: img.image, page: img.page,
     rows: rows.map(r => ({
       id: String(r.id), name: SQUAD_MAP[r.id] || String(r.id), hero_id: r.hero_id, hero: heroName(r.hero_id), hero_image: heroArt(r.hero_id, isNs(r) ? "card" : r.won === 1 ? "won" : "lost") || heroArt(r.hero_id, "card"), hero_card: heroArt(r.hero_id, "card"),
-      k: num(r.k), d: num(r.d), a: num(r.a), rating: Math.round(num(r.rating) * 10) / 10, grade: gradeFor(num(r.rating)).grade, grade_color: gradeFor(num(r.rating)).grade_color, won: r.won === 1, ...(isNs(r) ? { ns: true } : {}),
+      k: num(r.k), d: num(r.d), a: num(r.a), rating: r.rating == null ? null : Math.round(num(r.rating) * 10) / 10, grade: r.rating == null ? null : gradeFor(num(r.rating)).grade, grade_color: r.rating == null ? null : gradeFor(num(r.rating)).grade_color, won: r.won === 1, ...(isNs(r) ? { ns: true } : {}),
       souls: r.nw != null ? num(r.nw) : null,
       new_badges: (r.new || []).map(id => BADGES_V2.find(b => b.id === id)).filter(Boolean).map(b => ({ id: b.id, name: b.name, tier: b.tier, cat: b.l }))
     }))
@@ -9792,8 +9805,7 @@ async function buildSiteData(env, ctx) {
     siteTimeout(getCachedLeaderboard("rank", env, ctx), 4000, []),
     siteTimeout(buildWeeklyReport(env, ctx, "current"), 4000, null) // the home page never waits long on the week
   ]);
-  const recent = [...(idx?.recent || [])].sort((a, b) => b.match_id - a.match_id);
-  const [modes, ns] = await Promise.all([siteMatchModes(env, recent).catch(() => ({})), notScoredSet(env, ctx).catch(() => new Set())]);
+  const ns = await siteTimeout(notScoredSet(env, ctx), 5000, new Set()), recent = listedGames(idx), modes = await siteMatchModes(env, recent).catch(() => ({}));
   const games = recent.map(e => siteGameEntry(e, modes, ns));
   const rankOf = id => (Array.isArray(rankLb) ? rankLb : []).find(r => String(r.account_id) === id) || null;
   const players = squadIds.map(id => {
@@ -9842,7 +9854,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "102";
+const SITE_BUILD = "103";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10330,7 +10342,7 @@ const OWN_PATH = /^\/(auth|assets|a|i|wavelength\/(rooms|cards|ws)|snowballs|win
 const PAGE_DATA = { "": ["type=site_data", "type=medal_case", "type=memories", ...Object.values(SQUAD_MAP).map(n => `type=history_all&player=${encodeURIComponent(n)}`)], games: ["type=site_data"], medals: ["type=site_data", "type=medal_case"], weekly: ["type=site_data", "type=weekly_report"],
   boards: ["type=site_data"], memories: ["type=site_data", "type=memories"], p: ["type=site_data"], match: ["type=site_data"], yearbook: ["type=site_data", "type=almanac"], play: ["type=site_data"], vs: ["type=site_data"], items: ["type=site_data"] };
 async function sitePage(url, env, request, m = null) {
-  const [, top = "", ...rest] = url.pathname.split("/"), data = [...(PAGE_DATA[top] || [])], known = /(^|;\s*)ffx_k=1/.test(request.headers.get("Cookie") || "");
+  const [, top = "", ...rest] = url.pathname.split("/"), data = [...(Object.hasOwn(PAGE_DATA, top) ? PAGE_DATA[top] : [])], known = /(^|;\s*)ffx_k=1/.test(request.headers.get("Cookie") || "");
   if (top === "yearbook" && /^20\d\d$/.test(rest[0] || "")) data[1] = `type=almanac&year=${rest[0]}`;
   if (top === "p" || top === "vs") for (const x of rest.slice(0, top === "p" ? 1 : 2)) { const nm = Object.values(SQUAD_MAP).find(v => v.toLowerCase() === x.toLowerCase()); if (nm) data.push(`type=history_all&player=${encodeURIComponent(nm)}`); }
   let html = PAGE.replace("<!--part-->", () => partLinks(url.pathname) + (known ? data.slice(0, 1) : data).map(q => `<link rel="preload" href="/?${q.replace(/&/g, "&amp;")}" as="fetch" crossorigin="anonymous">`).join(""));
@@ -10386,7 +10398,7 @@ async function handleSite(mode, url, env, ctx, headers, request) {
       let body = memoryCache.get(memoKey);
       if (!body) {
         const sb = await buildMatchScoreboard(mid, env, ctx, true);
-        if (sb?.error) return json({ error: "There's no full report for this match. New games usually get one within a few minutes, and a few older games never got one." }, 404, 0);
+        if (sb?.error) return json({ error: "The full report for this game isn't in yet. New games usually get one within minutes, sometimes it takes a few hours, and a few old games never got one." }, 404, 0);
         body = siteMatchData(sb);
         memoryCache.set(memoKey, body);
       }
@@ -10430,10 +10442,16 @@ async function siteAsset(path, env) {
   const r = await env.ASSETS.fetch(new Request(`https://site${to}`)), h = new Headers(r.headers); h.set("Cache-Control", "no-store"); h.set("Access-Control-Allow-Origin", "*");
   return new Response(r.body, { status: r.status, headers: h });
 }
+// the names on the tabs, and the five themselves, work as addresses too: /party, /history, /zes
+const SHORT = { party: "/play", history: "/games", squad: "/", home: "/", gifts: "/santa", builds: "/items/build", builder: "/items/build/edit", office: "/admin", cards: "/edit", book: "/yearbook/book", whose: "/play/whose" };
+function shortAddress(path) {
+  const [a, more] = path.toLowerCase().split("/").filter(Boolean); if (!a || more) return null;
+  return Object.hasOwn(SHORT, a) ? SHORT[a] : Object.values(SQUAD_MAP).some(n => n.toLowerCase() === a) ? `/p/${a}` : null;
+}
 // which part of the script a page needs (PAGES in tools/build.mjs): the browser is told at once, so it's there when it's wanted
 const PAGE_PART = { games: "games", match: "match", p: "player", boards: "boards", weekly: "weekly", medals: "medals", memories: "memories", items: "items", b: "builds", play: "party", wavelength: "party", imposter: "party", codename: "codename", words: "codename", edit: "cards", yearbook: "book", almanac: "book", vs: "vs", santa: "santa", winter: "winter", test: "test", admin: "admin" };
 function partLinks(pathname) {
-  const [a, b] = pathname.split("/").filter(Boolean), first = a === "items" && b === "build" ? "builds" : a === "play" && b === "words" ? "cards" : PAGE_PART[a], all = new Set();
+  const [a, b] = pathname.split("/").filter(Boolean), first = a === "items" && b === "build" ? "builds" : a === "play" && b === "words" ? "cards" : Object.hasOwn(PAGE_PART, a ?? "") ? PAGE_PART[a] : "", all = new Set();
   (function take(p) { if (!PARTS[p] || all.has(p)) return; all.add(p); (PARTS[p].on || []).forEach(take); })(first);
   const title = ["book", "weekly"].includes(first) ? `<link rel="preload" href="${FONT.unifrakturmaguntia}" as="font" type="font/woff2" crossorigin>` : "";   // the newspaper's own title face
   return title + [...all].map(p => `<link rel="preload" href="${PARTS[p].js}" as="script">${PARTS[p].css ? `<link rel="preload" href="${PARTS[p].css}" as="style">` : ""}`).join("");
@@ -10579,6 +10597,7 @@ export default {
     // page paths show the site there.
     const isPage = !url.searchParams.get("type") && !url.searchParams.get("account_id") && !url.searchParams.get("accountId") && (request.method === "GET" || request.method === "HEAD")
       && !OWN_PATH.test(url.pathname) && (SITE_HOSTS.has(url.hostname) || isTestSite(env) || SITE_PATH.test(url.pathname));
+    const other = isPage && (SITE_HOSTS.has(url.hostname) || isTestSite(env)) && shortAddress(url.pathname); if (other) return new Response(null, { status: 302, headers: { Location: other + url.search, "Cache-Control": "no-store" } });
     if (isPage && !PREVIEW_BOTS.test(request.headers.get("User-Agent") || "")) return sitePage(url, env, request);
     if (url.pathname.startsWith("/auth/")) return handleAuth(request, url, env);
     if (/^\/(assets|a|i)\//.test(url.pathname)) return siteAsset(url.pathname, env);

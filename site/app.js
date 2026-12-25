@@ -256,11 +256,11 @@ function gameSlip(g, compact = false) {
   const stamp = g.result === "split" ? t("VS") : word;
   // the whole hero card art (no server-side crop); CSS shows head and shoulders
   const fan = g.rows.slice(0, 5).map((r, i) => `<span class="panel" style="--i:${i}">${img(thumb(r.hero_image, compact ? 160 : 220), r.hero)}</span>`).join("");
-  const lines = g.rows.map(r => `<li${compact && g.rows.length > 3 ? ' class="tight"' : ""}><b>${esc(r.name)}</b><span class="hero">${esc(r.hero)}</span><span class="kda">${L(`${r.k}/${r.d}/${r.a}`)}</span>${seal(r.grade, r.grade_color)}<span class="rt">${pct(r.rating)}</span><span class="rbar" aria-hidden="true"><i style="width:${Math.max(3, Math.min(100, r.rating || 0)).toFixed(1)}%;background:${esc(r.grade_color || "#9C8763")}"></i></span><span class="souls">${r.souls != null ? `${k(r.souls)} <small>${esc(t("souls"))}</small>` : ""}</span></li>`).join("");
+  const lines = g.rows.map(r => `<li${compact && g.rows.length > 3 ? ' class="tight"' : ""}><b>${esc(r.name)}</b><span class="hero">${esc(r.hero)}</span><span class="kda">${L(`${r.k}/${r.d}/${r.a}`)}</span>${seal(r.grade, r.grade_color) || "<span></span>"}<span class="rt">${pct(r.rating)}</span><span class="rbar" aria-hidden="true">${r.rating == null ? "" : `<i style="width:${Math.max(3, Math.min(100, r.rating || 0)).toFixed(1)}%;background:${esc(r.grade_color || "#9C8763")}"></i>`}</span><span class="souls">${r.souls != null ? `${k(r.souls)} <small>${esc(t("souls"))}</small>` : ""}</span></li>`).join("");
   return `<a class="slip ${g.result} ${compact ? "compact" : ""}" href="${matchHref(g.match_id, lead?.name)}" style="--n:${Math.min(n, 5)}" aria-label="${esc(t("Open the scoreboard: {who}, {res}", { who: tx(g.together), res: word }))}">
     <span class="fan" aria-hidden="true">${fan}</span>
     <span class="slip-body">
-      <span class="slip-head"><span class="size">${esc(sizeWord(n))}</span>${modeTag(g.mode)}<span class="when">${esc(ago(g.start))} · ${L(esc(g.duration))}</span></span>
+      <span class="slip-head"><span class="size">${esc(sizeWord(n))}</span>${modeTag(g.mode)}${g.late ? `<span class="mode late" title="${esc(t("The full report for this game isn't in yet. The rating comes with it."))}">${esc(t("Not rated yet"))}</span>` : ""}<span class="when">${esc(ago(g.start))} · ${L(esc(g.duration))}</span></span>
       <ul class="who">${lines}</ul>
       ${badges.length ? `<span class="g-badges">${badges.slice(0, 4).map(b => `<span class="chip"><span class="dot" style="background:${TIER_COLOR[b.tier]}"></span>${esc(b.who)}: ${esc(medalName(b.id, b.name))}</span>`).join("")}${badges.length > 4 ? `<span class="chip">+${badges.length - 4}</span>` : ""}</span>` : ""}
     </span>
@@ -328,10 +328,10 @@ async function viewHome(soft) {
 }
 
 let gamesWho = "", gamesRes = "all";
-const dayKey = t0 => { const d = new Date(t0 * 1000); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
-function dayLabel(t0) {
-  const today = dayKey(Date.now() / 1000), yest = dayKey(Date.now() / 1000 - 86400), k0 = dayKey(t0);
-  return k0 === today ? t("Today") : k0 === yest ? t("Yesterday") : new Date(t0 * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+// a day runs from 8 to 8, the same as on the front page: a night's games stay together
+function dayLabel(games) {
+  const at = nightOf(games[0].start), q = nightOf(Date.now() / 1000) - at, late = games.some(g => Math.floor((g.start + 10800) / 86400) > at);
+  return q <= 0 ? t("Today") : q === 1 ? t(late ? "Last night" : "Yesterday") : new Date((at * 86400 + 43200) * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 }
 async function viewGames(soft) {
   const mine = token;
@@ -342,14 +342,14 @@ async function viewGames(soft) {
   const draw = () => {
     const list = d.games.filter(g => (!gamesWho || g.rows.some(r => r.name === gamesWho)) && (gamesRes === "all" || g.result === gamesRes));
     const days = [];
-    for (const g of list) { const key = dayKey(g.start); let dd = days.at(-1); if (!dd || dd.key !== key) days.push(dd = { key, start: g.start, games: [] }); dd.games.push(g); }
+    for (const g of list) { const key = nightOf(g.start); let dd = days.at(-1); if (!dd || dd.key !== key) days.push(dd = { key, games: [] }); dd.games.push(g); }
     const faces = `<div class="who-pick" role="group" aria-label="${esc(t("Show games with"))}">
       <button type="button" data-who="" aria-pressed="${!gamesWho}" class="all">${esc(t("Everyone"))}</button>
       ${d.players.map(p => `<button type="button" data-who="${esc(p.name)}" aria-pressed="${gamesWho === p.name}" title="${esc(p.name)}">${img(thumb(p.photo, 72, 72), p.name)}<span>${esc(p.name)}</span></button>`).join("")}</div>`;
     const res = `<div class="filters" role="group" aria-label="${esc(t("Result"))}">${[["all", "All"], ["win", "Wins"], ["loss", "Losses"]].map(([key, l]) => `<button type="button" data-res="${key}" aria-pressed="${gamesRes === key}">${esc(t(l))}</button>`).join("")}</div>`;
     view.innerHTML = intro + `<div class="toolbar games-tools">${faces}${res}</div>
       ${days.length ? days.map(dd => { const w = dd.games.filter(g => g.result === "win").length, l = dd.games.filter(g => g.result === "loss").length;
-        return `<section class="day"><h3 class="day-head"><span>${esc(dayLabel(dd.start))}</span><small>${L(esc(t("{w}–{l} that day", { w, l })))}</small></h3><div class="slips">${dd.games.map(g => gameSlip(g)).join("")}</div></section>`; }).join("")
+        return `<section class="day"><h3 class="day-head"><span>${esc(dayLabel(dd.games))}</span><small>${L(esc(t("{w}–{l} that day", { w, l })))}</small></h3><div class="slips">${dd.games.map(g => gameSlip(g)).join("")}</div></section>`; }).join("")
         : `<div class="note">${esc(d.games.length ? t("No games match this filter.") : t("No squad games in the ledger yet."))}</div>`}
       <p class="muted num" style="margin-top:18px">${esc(t("The last {n} squad games are kept here. For older games, open a player's match history.", { n: d.games.length }))}</p>`;
     view.querySelectorAll("[data-who]").forEach(btn => btn.addEventListener("click", () => { gamesWho = btn.dataset.who; draw(); }));
@@ -2050,6 +2050,8 @@ const SEEN_KEY = "ffx-seen", SINCE_KEY = "ffx-since";
 })();
 const memFile = (id, poster, v) => `/?type=memory_file&id=${encodeURIComponent(id)}${poster ? "&part=poster" : ""}${v ? `&v=${v}` : ""}`;
 const memSrc = p => p.local || memFile(p.id), memCoverSrc = p => p.local_cover || (p.poster ? memFile(p.id, true, p.cover_v) : p.kind === "image" ? memSrc(p) : "");
+// a cover that came out black (a file this small has nothing on it): show the clip itself, stopped halfway
+const memPic = p => p.kind === "video" && p.poster && !p.local && (p.poster_size || 9e9) < 8000 ? `<video src="${esc(memSrc(p))}#t=${((p.secs || 8) * .5).toFixed(1)}" muted playsinline preload="metadata" tabindex="-1" aria-hidden="true"></video>` : `<img src="${esc(memCoverSrc(p))}" alt="" loading="lazy" decoding="async">`;
 const FLAKE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9.5 3.5L12 6l2.5-2.5M9.5 20.5L12 18l2.5 2.5M3.4 10.6l3.4-.9-.9-3.4M20.6 13.4l-3.4.9.9 3.4M3.4 13.4l3.4.9-.9 3.4M20.6 10.6l-3.4-.9.9-3.4"/></svg>`;
 // how the gallery is sorted and filtered; the order is remembered on this device
 const MEM_SORTS = [["added", "Recently added"], ["new", "Newest first"], ["old", "Oldest first"], ["long", "Longest clips"], ["title", "Title, A to Z"], ["mix", "Shuffle"]];
@@ -2120,8 +2122,11 @@ function memCover(file) {
     }
     const v = document.createElement("video");
     v.muted = true; v.playsInline = true; v.preload = "auto";
-    v.onloadedmetadata = () => { v.currentTime = Math.min(Math.max(.1, v.duration * .3), 4); };
-    v.onseeked = () => draw(v, v.videoWidth, v.videoHeight, { secs: v.duration });
+    // a moment with something on it: clips often fade in, or start on a loading screen
+    const at = [], bright = () => { try { const c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true }); c.width = 32; c.height = 18; g.drawImage(v, 0, 0, 32, 18); const d = g.getImageData(0, 0, 32, 18).data; let q = 0; for (let i = 0; i < d.length; i += 4) q += d[i] * .3 + d[i + 1] * .6 + d[i + 2] * .1; return q / (d.length / 4); } catch (e) { return 99; } };
+    let tries = 0, best = [-1, 0]; const next = () => { v.currentTime = at[tries++]; };
+    v.onloadedmetadata = () => { at.push(Math.min(Math.max(.1, v.duration * .3), 4), v.duration * .5, v.duration * .7, v.duration * .2, v.duration * .9); next(); };
+    v.onseeked = () => { const b = bright(); if (b > best[0]) best = [b, v.currentTime]; if (b < 18 && tries < at.length) return next(); if (b < 18 && best[1] !== v.currentTime && tries === at.length) { tries++; v.currentTime = best[1]; return; } draw(v, v.videoWidth, v.videoHeight, { secs: v.duration }); };
     v.onerror = () => done(null);
     v.src = url;
   });
@@ -2145,7 +2150,7 @@ function memCard(p, i) {
   const faces = p.with || [];
   return `<article class="mem ${p.kind} ${p.event ? "ev" : ""}" style="--tilt:${tilt}deg">${p.event ? `<span class="mem-ev" title="${esc(t("Winter event 2026"))}">${FLAKE}</span>` : ""}
     <button class="mem-shot" type="button" data-mem="${esc(p.id)}" aria-label="${esc(p.title || t(p.kind === "video" ? "Play clip" : "Open picture"))}">
-      ${cover ? `<img src="${esc(cover)}" alt="" loading="lazy" decoding="async">` : `<span class="mem-none">${esc(t(p.kind === "video" ? "Clip" : "Picture"))}</span>`}
+      ${cover ? memPic(p) : `<span class="mem-none">${esc(t(p.kind === "video" ? "Clip" : "Picture"))}</span>`}
       ${p.kind === "video" ? `<span class="mem-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>${p.secs ? `<span class="mem-len">${L(clock(p.secs))}</span>` : ""}` : ""}
     </button>
     <div class="mem-cap">
@@ -3492,7 +3497,7 @@ async function route(restoreY) {
     else await viewHome(soft);
     if (!site) siteData().catch(() => {});   // the header's "newest squad game" and your name, on every page
     const titles = { admin: "The office", yearbook: "The Yearbook", vs: "Head to head", games: "History", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", codename: "Code Name", edit: "Code Name cards", santa: "Santa's workshop", winter: "Winter workshop", b: "Build", play: "Party games", test: "Test bench", items: "Items" };
-    document.title = `${(top === "p" || top === "yearbook") && parts[1] ? parts.slice(1, top === "p" ? 2 : 3).reverse().join(" ") + " · " : ""}${top !== "p" && titles[top] ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
+    document.title = `${(top === "p" || top === "yearbook") && parts[1] ? parts.slice(1, top === "p" ? 2 : 3).reverse().join(" ") + " · " : ""}${top !== "p" && Object.hasOwn(titles, top) ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
     if (restoreY != null && me === token) window.scrollTo({ top: restoreY });
   } catch (e) {
     if (me !== token) return;
