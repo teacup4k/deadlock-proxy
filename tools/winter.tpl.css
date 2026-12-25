@@ -17,12 +17,15 @@ body::after{z-index:-2;background:@NEAR@ repeat-x 30% 100%/1240px 240px,@FAR@ re
 .snowfall i:nth-child(2){--h:640px;background-image:@SNOW2@;animation-duration:12.500s,6.500s}
 @keyframes snowfall{to{translate:0 var(--h)}}
 @keyframes snowsway{from{transform:translateX(-16px)}to{transform:translateX(16px)}}
+/* without a graphics chip to slide it (see fx in app.js) one sheet hangs still and the other comes down in small steps */
+html:not(.fx) .snowfall i{animation:none}html:not(.fx) .snowfall i:nth-child(2){animation:snowfall 56s steps(256) infinite}
 html.snow-off .snowfall{display:none}
 
 /* ---- the lights over the masthead ---- */
 .lights{position:absolute;top:0;left:0;right:0;height:56px;pointer-events:none;background:@LIGHTS0@ repeat-x 50% 0;z-index:0}
 .lights::before,.lights::after{content:"";position:absolute;inset:0;background:@LIGHTSA@ repeat-x 50% 0;animation:lamps 3.2s ease-in-out infinite}
 .lights::after{background-image:@LIGHTSB@;animation-delay:-1.6s}
+html:not(.fx) .lights::before,html:not(.fx) .lights::after{animation-timing-function:steps(1)}
 @keyframes lamps{0%,45%{opacity:1}55%,95%{opacity:.12}100%{opacity:1}}
 html.snow-off .lights::before,html.snow-off .lights::after{animation:none;opacity:1}
 .mast{padding:52px 0 20px;position:relative}

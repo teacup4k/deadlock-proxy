@@ -168,7 +168,7 @@ const REDRAW = /^\/($|games|memories|medals(?!\/edit)|weekly|boards|p\/|vs|yearb
 function redraw() { clearTimeout(redrawT); redrawT = setTimeout(() => { if (flying.size && !flying.has("type=live")) return redraw(); if (!touched && !SB.on && REDRAW.test(location.pathname) && !document.querySelector("dialog[open]") && !document.hidden) route(); }, 80); }
 for (const e of ["pointerdown", "keydown"]) view.addEventListener(e, () => { touched = true; }, { passive: true });
 // a loading picture only when there's nothing to show within a blink
-const waitWith = html => { const was = view.firstElementChild, me = token; if (!was) document.documentElement.classList.add("first"); setTimeout(() => { if (me === token && view.firstElementChild === was) view.innerHTML = html; }, was ? 140 : 70); };
+const waitWith = html => { const was = view.firstElementChild, me = token; setTimeout(() => { if (me === token && view.firstElementChild === was) view.innerHTML = html; }, was ? 140 : 70); };
 
 // WHAT NOBODY SEES STANDS STILL: animated parts further than a finger's width off the screen are paused
 const stillEye = "IntersectionObserver" in window ? new IntersectionObserver(es => { for (const e of es) e.target.classList.toggle("still", !e.isIntersecting); }, { rootMargin: "60px" }) : null;
@@ -3493,6 +3493,22 @@ applyLang();
 snowInit();
 // keep the status line honest while the page stays open
 setInterval(() => { if (!document.hidden) grab("type=site_data").then(r => { if (r.changed) redraw(); }).catch(() => {}); }, 120000);
+// ---------- how much may move ----------
+// Snow, glitter and auras are moved by the graphics chip and cost nothing there. A browser without one (or with it switched off)
+// draws every frame with the processor, and then they'd make the whole page stutter. So they start once the page is up and the
+// browser has shown it can take them: a quick question to the chip first, then two looks at the frame rate. The answer is kept.
+const FX = "ffx-fx", fx = on => document.documentElement.classList.toggle("fx", on && !calm());
+const frames = (ms = 900) => new Promise(ok => { let c = 0, t0 = 0; const f = now => { t0 ||= now; c++; now - t0 < ms ? requestAnimationFrame(f) : ok((c - 1) * 1000 / (now - t0)); }; requestAnimationFrame(f); });
+async function fxTest() {
+  if (calm() || document.hidden) return;
+  let gl = null; try { gl = document.createElement("canvas").getContext("webgl", { failIfMajorPerformanceCaveat: true }); gl?.getExtension("WEBGL_lose_context")?.loseContext(); } catch (e) {}
+  if (!gl) { store.set(FX, "0"); return fx(false); }
+  if (store.get(FX) === "0" && Math.random() > .2) return;      // it was too slow here before: only try again now and then
+  fx(true); let slow = 0;
+  for (const wait of [1500, 4000]) { await new Promise(r => setTimeout(r, wait)); if (document.hidden) return; if (await frames() < 42) slow++; }
+  store.set(FX, slow === 2 ? "0" : "1"); if (slow === 2) fx(false);
+}
+addEventListener("load", () => { if (store.get(FX) === "1") setTimeout(fx, 250, true); setTimeout(() => (window.requestIdleCallback || setTimeout)(fxTest), 1200); });
 // the masthead goes on the screen first, then the page; what it will need is already on its way
 siteData().catch(() => {});
 if (document.hidden) route(); else requestAnimationFrame(() => setTimeout(route));

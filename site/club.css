@@ -181,8 +181,8 @@
 /* pets */
 .gx-over{position:absolute;left:0;top:0;width:100%;aspect-ratio:3/4;z-index:4;pointer-events:none}.gx-over>*{pointer-events:auto}.gx-over>.hat,.gx-over>.gx-bubble{pointer-events:none}.hwk-op .gx-over>.hat{pointer-events:auto}
 .file>.gx-over{grid-area:1/1/2/2;aspect-ratio:4/5}.file>.hatbox{aspect-ratio:3/4}
-.gx-pet{position:absolute;z-index:5;cursor:pointer;width:27%;min-width:44px}.plaque .gx-pet{bottom:calc(100% - 3px);left:4%;animation:petwalk 26s ease-in-out infinite}.plaque .gx-pet~.gx-pet{left:auto;right:4%;animation:none}
-@keyframes petwalk{0%,30%{left:4%}46%,78%{left:66%}94%,100%{left:4%}}.gx-petin{display:block;transform-origin:50% 100%;animation:petface 26s steps(1) infinite}@keyframes petface{0%{transform:none}30%,46%{transform:none}78%,94%{transform:scaleX(-1)}95%{transform:none}}
+.gx-pet{position:absolute;z-index:5;cursor:pointer;width:27%;min-width:44px}.plaque:has(.gx-pet){container-type:inline-size}.plaque .gx-pet{bottom:calc(100% - 3px);left:4%;animation:petwalk 26s ease-in-out infinite}.plaque .gx-pet~.gx-pet{left:auto;right:4%;animation:none}
+@keyframes petwalk{0%,30%{translate:0}46%,78%{translate:62cqw}94%,100%{translate:0}}.gx-petin{display:block;transform-origin:50% 100%;animation:petface 26s steps(1) infinite}@keyframes petface{0%{transform:none}30%,46%{transform:none}78%,94%{transform:scaleX(-1)}95%{transform:none}}
 .plaque .gx-pet~.gx-pet .gx-petin{animation:none;transform:scaleX(-1)}
 .gx-pet svg{display:block;width:100%;height:auto;overflow:visible;filter:drop-shadow(0 0 1px rgba(255,255,255,.9)) drop-shadow(0 2px 2px rgba(4,12,19,.45))}.p-ghost svg{opacity:.9}
 .gx-pet .tl{transform-origin:12px 32px;animation:tail 1.600s ease-in-out infinite}@keyframes tail{50%{transform:rotate(14deg)}}.gx-pet .hop{animation:hop 2.200s infinite}@keyframes hop{0%,70%,100%{transform:none}80%{transform:translateY(-9px) scaleY(1.060)}90%{transform:translateY(0) scaleY(.9)}}.gx-pet .flo{animation:flo 2.600s ease-in-out infinite}@keyframes flo{50%{transform:translateY(-4px)}}.gx-pet .wg{transform-origin:20px 26px;animation:wing 3.400s infinite}@keyframes wing{0%,82%,94%,100%{transform:none}88%{transform:rotate(-16deg)}}
@@ -502,3 +502,11 @@ body.wide .wrap{max-width:1640px}
   .front,.chase,.pulse,.santa,.home-latest,.alm-ribbon,.wk-awards2,.wk-fs{content-visibility:auto;overflow-clip-margin:36px;contain-intrinsic-size:auto 420px}
   .home-latest{contain-intrinsic-size:auto 1100px}.alm-ribbon{contain-intrinsic-size:auto 150px}
 }
+
+/* ============================================================
+   HOW MUCH MAY MOVE. html.fx is set once a browser has shown it can take it (app.js, "how much may move"). Without it the glitter,
+   the auras and the weather hang still: a browser that draws with the processor alone would pay for them with every scroll.
+   ============================================================ */
+html:not(.fx) :is(.rs-rays,.rs-halo,.rs-emblem,.rs-cracks,.rs-flare,.rs-chunk,.rs-aura,.rs-parts i,.rs-parts b,.holo-in,.spark,.embers i,.gd-ray,.gneon,.gx-aura i,.gx-spark i,.gx-wx i,.nm-neon,.nm-foil,.nm-fire,.nm-rainbow,.nm-ghost,.lgs-glow,.lgs-rays,.gl),
+html:not(.fx) .holo-foil::before,html:not(.fx) .op.lgd::after,html:not(.fx) .pl-st.big.w>b::after,html:not(.fx) .lgs:not(.lift) .lgs-stamp{animation-play-state:paused}
+html:not(.fx) .holo.on *{animation-play-state:running}html:not(.fx) .lgs-dust i{animation:none;opacity:.8}
