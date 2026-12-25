@@ -41,7 +41,9 @@
 .pass-no{position:absolute;right:16px;top:13px;font:700 15px var(--cond);color:#A3262A;letter-spacing:.500px}
 
 .nb{white-space:nowrap}
-@media (max-width:720px){.roster .op-rank .rk-dot{display:none}.roster .op-rank .nb{display:block}.roster .op-last .lg{display:none}.roster>.op{margin-bottom:26px}}
+@media (max-width:1000px){.roster .op-rank .rk-dot{display:none}.roster .op-rank .nb{display:block}.roster .op-last .lg{display:none}}@media (max-width:720px){.roster>.op{margin-bottom:26px}}
+@media (min-width:721px) and (max-width:1000px){.lv-h{width:38px;height:38px}.live-side>div{gap:5px}}
+.alm-tile{container-type:inline-size}.alm-tile b:has(.muted){font-size:clamp(18px,15cqw,32px);white-space:nowrap}
 
 /* ---- the tree ---- */
 .santa{position:relative;margin:28px 0 8px;border-radius:14px;overflow:hidden;color:#F2F8FC;border:1.500px solid var(--brass);background:radial-gradient(44% 60% at 50% 46%,rgba(255,214,120,.26),transparent 70%),linear-gradient(#0B1A27,#17364C 330px,#17364C)}
@@ -478,3 +480,15 @@ body.wide .wrap{max-width:1640px}
 }
 @media (prefers-reduced-motion:reduce){.cw-board.deal .cw-c,.cw-at *,.cw-turnit,.cw-clock.hurry b,.cw-c.hit::before,.cw-kill img,.cw-crew>span,.cw-tell.bad .cw-type{animation:none}.cw-hit,.cw-table::before,.cw-table::after{transition:none}}
 @media (max-width:430px){.me-chip small{display:none}}
+@media (max-width:720px){.st-scene{margin-top:22px}.st-pile:nth-child(n+4) .st-boxes.n0{min-height:10px;margin:0}}
+@media (max-width:400px){.st-who{column-gap:5px}.st-who b{overflow:visible;white-space:nowrap}.st-who img{width:28px;height:28px}.st-who b{font-size:14.500px}.st-who small{font-size:13.500px}}
+/* game slips on a tablet: narrower pictures and no bar, so names and ratings stay clear of the stamp */
+@media (min-width:701px) and (max-width:1000px){
+  .slip:not(.compact){--pw:84px}.slip:not(.compact)[style*="--n:3"]{--pw:68px}.slip:not(.compact)[style*="--n:4"],.slip:not(.compact)[style*="--n:5"]{--pw:54px}
+  .slip .rbar,.slip .souls{display:none}.slip:not(.compact) .slip-body{padding-inline-end:116px}.slip:not(.compact) .who li{grid-template-columns:70px minmax(0,1fr) 72px 24px 52px;gap:8px}.slip.compact .who li{grid-template-columns:62px minmax(0,1fr) 66px 22px 48px}
+  .slip:not(.compact)[style*="--n:4"] .who li,.slip:not(.compact)[style*="--n:5"] .who li{grid-template-columns:minmax(0,1fr) 72px 24px 52px}.slip:not(.compact)[style*="--n:4"] .hero,.slip:not(.compact)[style*="--n:5"] .hero{display:none}
+  .slip:not(.compact) .stamp{scale:.84;transform-origin:100% 50%;inset-inline-end:14px}.wk-aw2 .aw-txt b{font-size:18px}.st-who b{font-size:16px}
+}
+.alm-rbusts img{-webkit-mask:linear-gradient(90deg,transparent,#000 13% 87%,transparent);mask:linear-gradient(90deg,transparent,#000 13% 87%,transparent)}
+@media (max-width:600px){.alm-ribbon{grid-template-columns:minmax(0,1fr);gap:4px}.alm-rbusts{height:92px;margin:6px 0 0;padding:0;justify-content:center}.alm-rbusts span{width:68px;height:92px;margin-inline:-6px}.alm-rtxt{padding-inline:4px;text-align:center}.alm-rgo{margin-top:8px}}
+.imp-vote button>b:first-child:not(:last-of-type){display:grid;place-items:center}

@@ -1553,7 +1553,7 @@ async function viewWeekly(soft, which = "last") {
   const awards = r.awards.filter(a => a !== potw);
   view.innerHTML = `<article class="wk">${mast}
     <section class="wk-top">
-      ${pw ? `<a class="wk-potw" href="/p/${slug(pw.nickname)}/week/${which}">${img(thumb(photoOf(pw.nickname), 460, 560), pw.nickname)}<span class="wk-potw-t"><small>${esc(t("Player of the week"))}</small><b>${esc(pw.nickname)}</b><span><em>${L(`${pw.avg_rating}%`)}</em> ${esc(t("avg rating"))} · ${L(`${pw.wins}–${pw.games - pw.wins}`)}</span></span></a>` : ""}
+      ${pw ? `<a class="wk-potw" href="/p/${slug(pw.nickname)}/week/${which}">${img(thumb(photoOf(pw.nickname), 460), pw.nickname)}<span class="wk-potw-t"><small>${esc(t("Player of the week"))}</small><b>${esc(pw.nickname)}</b><span><em>${L(`${pw.avg_rating}%`)}</em> ${esc(t("avg rating"))} · ${L(`${pw.wins}–${pw.games - pw.wins}`)}</span></span></a>` : ""}
       <div class="wk-main"><p class="wk-kicker">${esc(t(which === "current" ? "The week so far" : "The week in review"))}</p><h2 class="wk-head">${weeklyHeadline(s, pw ? { name: pw.nickname } : null, which)}</h2>
         <div class="wk-wl" aria-label="${esc(t("{w} wins, {l} losses", { w: s.wins, l: s.losses }))}"><i style="flex:${s.wins || 0}"></i><i style="flex:${s.losses || 0}"></i></div>
         <div class="wk-tiles">${tiles.map(([l, v, d]) => `<div class="wk-tile"><small>${esc(t(l))}</small><b>${v}</b>${d}</div>`).join("")}</div></div>
