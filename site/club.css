@@ -505,8 +505,8 @@ body.wide .wrap{max-width:1640px}
 
 /* ============================================================
    HOW MUCH MAY MOVE. html.fx is set once a browser has shown it can take it (app.js, "how much may move"). Without it the glitter,
-   the auras and the weather hang still: a browser that draws with the processor alone would pay for them with every scroll.
+   the auras and the weather hang still (no animation at all: one that's only paused is still worked out for every frame): a browser that draws with the processor alone would pay for them with every scroll.
    ============================================================ */
-html:not(.fx) :is(.rs-rays,.rs-halo,.rs-emblem,.rs-cracks,.rs-flare,.rs-chunk,.rs-aura,.rs-parts i,.rs-parts b,.holo-in,.spark,.embers i,.gd-ray,.gneon,.gx-aura i,.gx-spark i,.gx-wx i,.nm-neon,.nm-foil,.nm-fire,.nm-rainbow,.nm-ghost,.lgs-glow,.lgs-rays,.gl),
-html:not(.fx) .holo-foil::before,html:not(.fx) .op.lgd::after,html:not(.fx) .pl-st.big.w>b::after,html:not(.fx) .lgs:not(.lift) .lgs-stamp{animation-play-state:paused}
-html:not(.fx) .holo.on *{animation-play-state:running}html:not(.fx) .lgs-dust i{animation:none;opacity:.8}
+html:not(.fx) :is(.rs-rays,.rs-halo,.rs-emblem,.rs-cracks,.rs-flare,.rs-chunk,.rs-aura,.gd-ray,.gneon,.gx-aura i,.gx-wx i,.nm-neon,.nm-foil,.nm-fire,.nm-rainbow,.nm-ghost,.lgs-glow,.lgs-dust i,.lgs-rays,.gl),
+html:not(.fx) .holo:not(.on) :is(.holo-in,.spark),html:not(.fx) .holo:not(.on) .holo-foil::before,html:not(.fx) .op.lgd::after,html:not(.fx) .pl-st.big.w>b::after,html:not(.fx) .lgs:not(.lift) .lgs-stamp{animation:none}
+html:not(.fx) :is(.rs-parts,.embers,.gx-spark){display:none}html:not(.fx) .gx-wx i{top:calc(var(--s)*70%)}html:not(.fx) .lgs-dust i{opacity:.8}html:not(.fx) .holo:not(.on) .holo-foil::before{transform:translate(-31%,-28%)}html:not(.fx) .lgs .spark{opacity:.95}
