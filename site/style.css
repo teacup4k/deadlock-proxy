@@ -929,10 +929,10 @@ footer a{color:var(--brass-lt)}
 .mem-shot:focus-visible{outline:3px solid var(--brass);outline-offset:3px}
 .mem-none{display:grid;place-items:center;height:100%;font:400 22px var(--display);color:var(--brass-lt)}
 .mem-play{position:absolute;left:50%;top:50%;width:42px;height:42px;margin:-21px 0 0 -21px;border-radius:50%;display:grid;place-items:center;
-  background:rgba(20,13,8,.55);border:1.5px solid rgba(217,184,102,.85);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+  background:radial-gradient(circle at 50% 30%,rgba(58,42,28,.7),rgba(20,13,8,.68) 70%);border:1.5px solid rgba(217,184,102,.85);
   box-shadow:0 4px 12px rgba(0,0,0,.35);opacity:.9;transition:transform .25s ease,opacity .25s,background .25s}
 .mem-play svg{width:17px;height:17px;fill:#F3E2B0;margin-inline-start:2px}
-.mem:hover .mem-play,.mem-shot:focus-visible .mem-play{transform:scale(1.1);opacity:1;background:rgba(20,13,8,.72)}
+.mem:hover .mem-play,.mem-shot:focus-visible .mem-play{transform:scale(1.1);opacity:1}
 .mem-len{position:absolute;inset-inline-end:8px;bottom:8px;padding:2px 7px;border-radius:4px;background:rgba(20,13,8,.78);color:var(--paper-hi);font:600 14px var(--cond)}
 .mem-cap{display:flex;flex-direction:column;gap:4px;padding:11px 4px 0}
 .mem-cap b{font:400 21px/1.2 var(--display);color:var(--ink);overflow-wrap:anywhere}
@@ -1898,7 +1898,7 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
 .imp-tally em{font:700 11px var(--cond);text-transform:uppercase;letter-spacing:.06em;font-style:normal;background:#9A2B22;color:#fff;padding:2px 7px;border-radius:4px}
 .imp-log .lp{font-weight:700}
 /* big moments */
-.imp-moment{position:fixed;inset:0;z-index:300;display:grid;place-items:center;background:radial-gradient(circle at 50% 45%,rgba(46,32,23,.88),rgba(10,6,4,.96));cursor:pointer;animation:impFade .3s ease-out;overflow:hidden;padding:20px}
+.imp-moment{position:fixed;inset:0;z-index:300;display:grid;place-items:center;background:radial-gradient(circle at 50% 45%,rgba(46,32,23,.88),rgba(10,6,4,.96)) #1B1510;cursor:pointer;animation:impFade .3s ease-out;overflow:hidden;padding:20px}
 .imp-moment.out{animation:impFadeOut .32s ease-in forwards}
 .imp-m-in{display:grid;justify-items:center;gap:14px;text-align:center;color:var(--paper-hi);position:relative}
 .imp-m-big{margin:0;font:400 clamp(44px,9vw,96px)/1 var(--display);color:var(--paper-hi);text-shadow:0 4px 0 rgba(0,0,0,.4);animation:impSlam .6s cubic-bezier(.2,1.5,.4,1) both}
@@ -2179,7 +2179,7 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 .hz-card:hover .hz-art img{transform:scale(1.06)}
 .hz-art::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(18,11,7,.96) 0,rgba(18,11,7,.75) 34%,transparent 62%)}
 .hz-rank{position:absolute;top:10px;left:12px;font:400 30px/1 var(--display);color:var(--paper-hi);text-shadow:0 2px 6px rgba(0,0,0,.6)}
-.hz-m{position:absolute;top:10px;right:10px;display:grid;justify-items:center;padding:5px 10px 6px;border-radius:10px;background:rgba(18,11,7,.72);border:1.5px solid var(--gold);backdrop-filter:blur(3px)}
+.hz-m{position:absolute;top:10px;right:10px;display:grid;justify-items:center;padding:5px 10px 6px;border-radius:10px;background:rgba(18,11,7,.8);border:1.5px solid var(--gold)}
 .hz-m small{font:600 10.5px var(--cond);color:var(--paper-lo);letter-spacing:.04em}
 .hz-m b{font:400 22px/1 var(--display);color:var(--gold)}
 .hz-body{position:relative;grid-row:2;display:grid;gap:9px;padding:14px 16px 14px}
@@ -2297,7 +2297,7 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 .it-medal .medal-art{width:44px;height:52px;transform:rotate(4deg);filter:drop-shadow(0 2px 3px rgba(40,25,10,.35))}
 .it-medal span{font:700 10.5px/1.1 var(--cond);color:var(--ink-2)}
 .it-dlg{max-width:560px;width:calc(100% - 24px);border:0;border-radius:16px;padding:22px 24px 20px;background:var(--paper-hi);color:var(--ink);box-shadow:0 30px 60px rgba(0,0,0,.45)}
-.it-dlg::backdrop{background:rgba(18,11,7,.6);backdrop-filter:blur(2px)}
+.it-dlg::backdrop{background:rgba(18,11,7,.7)}
 .it-x{position:absolute;top:10px;right:12px;border:0;background:none;font:400 28px/1 sans-serif;color:var(--ink-3);cursor:pointer}
 .it-hero{display:flex;gap:16px;align-items:center;margin-bottom:12px}
 .it-hero .ii{width:84px;height:84px;border-radius:16px}

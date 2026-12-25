@@ -2552,8 +2552,8 @@ const impBigAv = nm => { const ph = seatPic(nm); return ph ? `<img src="${esc(th
 // ---- big moments: one at a time, each fades out before the next ----
 function impMoment(html, kind, ms, sound) { IMP.queue.push({ html, kind, ms, sound }); if (!IMP.busy) impNextMoment(); }
 function impNextMoment() {
-  const m = IMP.queue.shift(); if (!m) { IMP.busy = false; return; }
-  IMP.busy = true;
+  const m = IMP.queue.shift(); if (!m) { IMP.busy = false; SNOW.fall?.run(SNOW.on); return; }
+  IMP.busy = true; SNOW.fall?.run(false);   // it snows behind these: nobody sees it, and the moment gets the whole computer
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const el = document.createElement("div"); el.className = `imp-moment ${m.kind}`; el.innerHTML = `<div class="imp-m-in">${m.html}</div>`;
   const born = performance.now(); el.addEventListener("click", () => performance.now() - born > 700 && done()); document.body.appendChild(el);   // not by the second half of a double click

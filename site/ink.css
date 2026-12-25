@@ -8,7 +8,7 @@
 .sheet::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;opacity:.3;
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .22 0 0 0 0 .16 0 0 0 0 .09 0 0 0 -.95 .62'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23g)' opacity='.34'/%3E%3C/svg%3E")}
 [data-ink]{position:relative;display:inline-block}
-.ink-mark{position:absolute;left:-16px;top:-16px;overflow:visible;pointer-events:none;mix-blend-mode:multiply}
+.ink-mark{position:absolute;left:-16px;top:-16px;overflow:visible;pointer-events:none}
 @media (prefers-reduced-motion:no-preference){.ink-mark path{stroke-dasharray:1400;animation:inkin .9s cubic-bezier(.5,.1,.3,1) both}}
 @keyframes inkin{from{stroke-dashoffset:1400}to{stroke-dashoffset:0}}
 
