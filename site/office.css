@@ -2,7 +2,7 @@
    THE OFFICE (/admin), and what it can switch on the rest of the site
    ============================================================ */
 /* ---- switches ---- */
-html.no-snow .snowfall,html.no-snow .snow-btn,html.no-lights .lights,html.no-pines body::after,html.no-hats .hatbox,html.no-grain .sheet::after,html.no-caps .tabs a::after,html.no-caps .tabs::after,html.no-caps .op::before,html.no-caps .sheet::before{display:none!important}
+html.no-snow .snowfall,html.no-snow .snow-btn,html.no-lights .lights,html.no-pines body::after,html.no-hats .hatbox,html.no-hats .pf-hat,html.no-grain .sheet::after,html.no-caps .tabs a::after,html.no-caps .tabs::after,html.no-caps .op::before,html.no-caps .sheet::before{display:none!important}
 .wordmark.own{width:auto;height:auto;max-width:min(403px,76vw);max-height:178px;object-fit:contain}
 /* ---- a notice above the page ---- */
 .notice{position:relative;z-index:3;display:flex;gap:14px;align-items:flex-start;justify-content:space-between;margin:0 0 16px;padding:14px 16px 14px 20px;color:var(--ink);background:#FFF9E8;border-radius:6px;box-shadow:0 8px 24px rgba(4,12,19,.35);transition:opacity .3s,transform .3s}

@@ -1,7 +1,6 @@
 // the website: tools/build.mjs makes dist/ out of site/ before every deploy
 import { PAGE, FILES, APP, PARTS, ART, FONT, DYED, OFFICE } from "./dist/site.mjs";
-// what the Durable Object does for the gifts, the builds and the word game
-import { Santa, SANTA_OPEN } from "./server/santa.mjs";
+// what the Durable Object does for the builds and the word game
 import { Builds, fromGame, countItems } from "./server/builds.mjs";
 import { notesOf, noteWrite, noteDrop, closesAt, BOOK_CLOSES } from "./server/yearbook.mjs";
 import { Office, EMPTY as NO_BOOK, POSTS as POST_KINDS, dressPage, dressPost } from "./server/admin.mjs";
@@ -9854,7 +9853,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "109";
+const SITE_BUILD = "110";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10100,7 +10099,7 @@ async function squadLiveMatches(env) {
 }
 
 const SITE_HOSTS = new Set(["fairfaxstats.com", "www.fairfaxstats.com"]);
-const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|codename|words|edit|play|test|p|match|vs|yearbook|almanac|winter|santa|b|site)(\/|$)/;   // /almanac: the Yearbook's old address
+const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|codename|words|edit|play|test|p|match|vs|yearbook|almanac|winter|b|site)(\/|$)/;   // /almanac: the Yearbook's old address
 
 // One match, trimmed down for the website's scoreboard (the full scoreboard JSON is over 1 MB).
 const SITE_LANES = { 1: "Yellow", 4: "Blue", 6: "Green" };
@@ -10307,8 +10306,7 @@ async function previewOf(url, env, ctx) {
     const b = await siteTimeout(findBuild(parts[1], env, ctx).catch(() => null), 4000, null); if (!b) return null;
     return { ...base, title: `${b.name} · ${heroName(b.hero)} build`, desc: `${b.by ? `By ${b.by}. ` : ""}${countItems(b)} items${b.ab.length ? ", with the ability order" : ""}. ${b.desc}`.trim().slice(0, 240), image: posterImageUrl(PUBLIC_ORIGIN, `type=build_svg&id=${b.id}&e=${b.upd}`, 0, { bucketMs: 864e5 * 30 }) };
   }
-  if (top === "santa") return { ...base, title: "Secret Santa · Fairfax", desc: "The squad's gifts. Each one changes something on the site for the person it's for." };
-  if (top === "play") return { ...base, title: "Party games · Fairfax", desc: "Code Name, Wavelength, Imposter and Whose game?, right in the browser. Guests welcome." };
+  if (top === "play") return { ...base, title: "Party games · Fairfax", desc: "Code Name, Imposter, Wavelength and Whose game?, right in the browser. Guests welcome." };
   if (top === "yearbook" || top === "almanac") {
     const own = /^20\d\d$/.test(parts[1] || ""), year = almanacYear(own ? parts[1] : null), rest = String(parts[own ? 2 : 1] || "").toLowerCase(), nm = Object.values(SQUAD_MAP).find(v => v.toLowerCase() === rest), over = Date.now() / 1000 >= closesAt(year);
     return { ...base, url: `https://fairfaxstats.com/yearbook${own ? `/${year}` : ""}${nm || rest === "book" ? `/${rest}` : ""}`, title: nm ? `${nm}'s ${year} · The Fairfax Yearbook` : `The Fairfax Yearbook · ${year}`,
@@ -10336,7 +10334,7 @@ async function previewOf(url, env, ctx) {
   }
   return null;
 }
-const OWN_PATH = /^\/(auth|assets|a|i|wavelength\/(rooms|cards|ws)|snowballs|winter\/settings|santa\/box|play\/cards|yearnotes|site\/(admin|file)|robots\.txt|manifest\.webmanifest)(\/|$)/;   // not pages
+const OWN_PATH = /^\/(auth|assets|a|i|wavelength\/(rooms|cards|ws)|snowballs|winter\/settings|play\/cards|yearnotes|site\/(admin|file)|robots\.txt|manifest\.webmanifest)(\/|$)/;   // not pages
 // what a page is going to ask for: named in the page's head, so the browser fetches it while the script is still on its way.
 // A browser that has been here before shows what it kept (ffx_k) and only asks whether there's news.
 const PAGE_DATA = { "": ["type=site_data", "type=medal_case", "type=memories", ...Object.values(SQUAD_MAP).map(n => `type=history_all&player=${encodeURIComponent(n)}`)], games: ["type=site_data"], medals: ["type=site_data", "type=medal_case"], weekly: ["type=site_data", "type=weekly_report"],
@@ -10443,13 +10441,13 @@ async function siteAsset(path, env) {
   return new Response(r.body, { status: r.status, headers: h });
 }
 // the names on the tabs, and the five themselves, work as addresses too: /party, /history, /zes
-const SHORT = { party: "/play", history: "/games", squad: "/", home: "/", gifts: "/santa", builds: "/items/build", builder: "/items/build/edit", office: "/admin", cards: "/edit", book: "/yearbook/book", whose: "/play/whose" };
+const SHORT = { party: "/play", history: "/games", squad: "/", home: "/", hats: "/winter", builds: "/items/build", builder: "/items/build/edit", office: "/admin", cards: "/edit", book: "/yearbook/book", whose: "/play/whose" };
 function shortAddress(path) {
   const [a, more] = path.toLowerCase().split("/").filter(Boolean); if (!a || more) return null;
   return Object.hasOwn(SHORT, a) ? SHORT[a] : Object.values(SQUAD_MAP).some(n => n.toLowerCase() === a) ? `/p/${a}` : null;
 }
 // which part of the script a page needs (PAGES in tools/build.mjs): the browser is told at once, so it's there when it's wanted
-const PAGE_PART = { games: "games", match: "match", p: "player", boards: "boards", weekly: "weekly", medals: "medals", memories: "memories", items: "items", b: "builds", play: "party", wavelength: "party", imposter: "party", codename: "codename", words: "codename", edit: "cards", yearbook: "book", almanac: "book", vs: "vs", santa: "santa", winter: "winter", test: "test", admin: "admin" };
+const PAGE_PART = { games: "games", match: "match", p: "player", boards: "boards", weekly: "weekly", medals: "medals", memories: "memories", items: "items", b: "builds", play: "party", wavelength: "party", imposter: "party", codename: "codename", words: "codename", edit: "cards", yearbook: "book", almanac: "book", vs: "vs", winter: "winter", test: "test", admin: "admin" };
 function partLinks(pathname) {
   const [a, b] = pathname.split("/").filter(Boolean), first = a === "items" && b === "build" ? "builds" : a === "play" && b === "words" ? "cards" : Object.hasOwn(PAGE_PART, a ?? "") ? PAGE_PART[a] : "", all = new Set();
   (function take(p) { if (!PARTS[p] || all.has(p)) return; all.add(p); (PARTS[p].on || []).forEach(take); })(first);
@@ -10627,12 +10625,12 @@ export default {
       for (const nm of names) { const c = Math.min(60, Math.max(0, Math.floor(Number(b.hits?.[nm]) || 0))); if (c) hits[nm] = c; }
       return lobby.fetch("https://wave/snow", { method: "POST", body: JSON.stringify({ from, hits, times, free: rule.free === true }) });
     }
-    // Winter settings: where the hats sit and when the gifts open. Everyone reads them, only teacup changes them.
+    // Where the hats sit, by picture. Everyone reads them; each of the five moves their own, teacup all of them (checked in the lobby object)
     if (url.pathname === "/winter/settings" && env.WAVE) {
-      const lobby = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)), u = await sessionUser(request, env), demo = isTestSite(env), can = !!u?.admin;
-      if (request.method === "POST" && !can) return new Response(JSON.stringify({ error: "Only teacup can change these." }), { status: 403, headers: { "Content-Type": "application/json" } });
-      const r = await lobby.fetch("https://wave/winter", request.method === "POST" ? { method: "POST", body: JSON.stringify(await request.json().catch(() => ({}))) } : undefined), v = await r.json();
-      return new Response(JSON.stringify({ ...v, can_edit: can, demo: demo || undefined }), { status: r.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+      const u = await sessionUser(request, env), can = !!u?.admin, post = request.method === "POST", no = (error, status) => new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+      if (post && !u) return no("Sign in with Discord first. Everyone moves their own hat.", 401);
+      const r = await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/winter", post ? { method: "POST", body: JSON.stringify({ ...await request.json().catch(() => ({})), who: u.name, admin: can }) } : undefined), v = await r.json();
+      return new Response(JSON.stringify(r.ok ? { ...v, can_edit: can, demo: isTestSite(env) || undefined } : v), { status: r.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
     // The office: teacup's own page to change the site with. Only teacup gets an answer; what may be changed is decided in server/admin.mjs
     if (url.pathname === "/site/admin" && env.WAVE) return handleOffice(request, env, ctx);
@@ -10642,12 +10640,8 @@ export default {
       const res = new Response(await r.arrayBuffer(), { headers: { "Content-Type": r.headers.get("Content-Type"), "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" } });
       if (edge) ctx.waitUntil(edge.put(key, res.clone()).catch(() => {})); return res;
     }
-    // Secret Santa and the cards of Code Name: kept in the lobby object. Who's asking is decided here, from the cookie, never
-    // from what the page says; what they may do is decided in server/*.mjs.
-    if (url.pathname === "/santa/box" && env.WAVE) {
-      const u = await sessionUser(request, env), body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
-      return env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/santa", { method: "POST", body: JSON.stringify({ ...body, write: request.method === "POST", who: u?.name || null, admin: !!u?.admin }) });
-    }
+    // The yearbook's notes, the cards of Code Name and the builds are kept in the lobby object. Who's asking is decided here, from the cookie,
+    // never from what the page says; what they may do is decided in server/*.mjs.
     // the yearbook's notes: everybody reads them, each of the five writes their own, until the year is over
     if (url.pathname === "/yearnotes" && env.WAVE) {
       const u = await sessionUser(request, env), body = request.method === "POST" ? await request.json().catch(() => ({})) : {}, year = almanacYear(request.method === "POST" ? body.year : url.searchParams.get("year"));
@@ -13110,12 +13104,13 @@ export class WaveRoom {
     if (m.t === "reset" && (s.phase === "lobby" || s.phase === "reveal")) { s.phase = "lobby"; s.round = 0; s.log = []; for (const p of s.players) p.pts = 0; return true; }
     return false;
   }
-  // The day this version goes live the snowballs and gifts start from nothing, once ("make sure they are reset while I launch it").
-  // Not on the test site, and never again after that: the office has buttons for it.
+  // The day this version goes live the snowballs start from nothing, once ("make sure they are reset while I launch it"). Not on the test
+  // site, and never again after that: the office has a button for it. What Secret Santa left behind goes too (it was only on the test site).
   async sweep() {
-    if (this.swept) return; this.swept = true; if (isTestSite(this.env)) return; const st = this.ctx.storage; if (await st.get("swept")) return;
-    const old = [...(await st.list({ prefix: "gift:" })).keys()]; for (let i = 0; i < old.length; i += 100) await st.delete(old.slice(i, i + 100));
-    const S = await st.get("santa"); if (S) await st.put("santa", S.open_at ? { open_at: S.open_at } : {}); this.santa = null; await st.put({ snow: { hits: {}, since: Date.now() }, snowguard: {}, swept: Date.now() });
+    if (this.swept) return; this.swept = true; const st = this.ctx.storage, done = (await st.get("swept")) || {};
+    if (!done.santa) { const old = ["santa", "site:santa", ...(await st.list({ prefix: "gift:" })).keys()]; for (let i = 0; i < old.length; i += 100) await st.delete(old.slice(i, i + 100)); }
+    if (!done.snow && !isTestSite(this.env)) await st.put({ snow: { hits: {}, since: Date.now() }, snowguard: {} });
+    if (!done.santa || (!done.snow && !isTestSite(this.env))) await st.put("swept", { santa: Date.now(), snow: isTestSite(this.env) ? 0 : done.snow || Date.now() });
   }
   async officeFetch(request, url) {
     const st = this.ctx.storage, out = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }), O = await (this.office ||= new Office(st)).load();
@@ -13124,23 +13119,20 @@ export class WaveRoom {
       if (request.method === "POST") { const r = await O.addFile(url.searchParams.get("name"), await request.arrayBuffer()); return out(r, r.status || 200); }
       const f = await O.file(url.searchParams.get("id") || ""); return f ? new Response(f.b, { headers: { "Content-Type": f.type } }) : new Response("", { status: 404 });
     }
-    const b = await request.json().catch(() => ({})), names = Object.values(SQUAD_MAP), now = Date.now(), nm = names.includes(b.name) ? b.name : null, S = await (this.santa ||= new Santa(st, names)).load(); let r = { ok: true };
+    const b = await request.json().catch(() => ({})), names = Object.values(SQUAD_MAP), now = Date.now(), nm = names.includes(b.name) ? b.name : null; let r = { ok: true };
     const snow = async f => { const s = (await st.get("snow")) || { hits: {}, since: now }, g = (await st.get("snowguard")) || {}; f(s, g); await st.put({ snow: s, snowguard: g }); };
     if (b.a === "all") {}
     else if (b.a === "snow-reset") await st.put("snow", { hits: {}, since: now });
     else if (b.a === "snow-set" && nm && names.includes(b.from) && nm !== b.from) await snow(s => { const n = Math.max(0, Math.min(1e6, Math.floor(num(b.n)))), x = s.hits[nm] ||= {}; if (n) x[b.from] = n; else delete x[b.from]; });
     else if (b.a === "snow-free" && nm) await snow((s, g) => { g[nm] = { times: [], recent: [], until: 0 }; });
     else if (b.a === "snow-ban" && nm) await snow((s, g) => { g[nm] = { times: [], recent: [], until: now + Math.max(1, Math.min(720, num(b.hours) || 24)) * 36e5, why: "office" }; });
-    else if (b.a === "gift-drop" || b.a === "gifts-clear") { r = await S.sweep(b.a === "gift-drop" ? String(b.id || "") : null); }
-    else if (b.a === "gifts-redraw") r = await S.redraw();
-    else if (b.a === "gifts-open") await S.setOpen(b.at == null ? null : num(b.at));
     else if (b.a === "note-drop" && nm) r = await noteDrop(st, num(b.year), nm);
     else if (b.a === "rooms-clear") await st.put("rooms", {});
     else r = await O.act(b.who, b);
     if (r.error) return out(r, r.status || 400);
     BOOK_CLOSES.set(O.b.book.closes);
     const state = async () => { const s = (await st.get("snow")) || { hits: {}, since: now }, g = (await st.get("snowguard")) || {}, y = new Date(now + 108e5).getUTCFullYear(), notes = {}; for (const k of [y - 1, y]) { const x = await notesOf(st, k); if (Object.keys(x.notes).length || k === y) notes[k] = x; }
-      return { snow: { ...s, bans: Object.entries(g).filter(([, x]) => x.until > now).map(([name, x]) => ({ name, until: x.until, why: x.why })) }, gifts: S.forOffice(), notes, rooms: Object.values((await st.get("rooms")) || {}), files: O.files, held: O.files.reduce((a, f) => a + f.size, 0) }; };
+      return { snow: { ...s, bans: Object.entries(g).filter(([, x]) => x.until > now).map(([name, x]) => ({ name, until: x.until, why: x.why })) }, notes, rooms: Object.values((await st.get("rooms")) || {}), files: O.files, held: O.files.reduce((a, f) => a + f.size, 0) }; };
     return out({ ...r, book: O.b, log: (await O.log()).map(({ before, ...e }) => ({ ...e, undo: before !== undefined })), ...(/^(set|put)$/.test(b.a) ? {} : { state: await state() }) });
   }
   async fetch(request) {
@@ -13154,7 +13146,7 @@ export class WaveRoom {
     }
     // the office: what teacup changed (/book), one change (/admin) and the files that were put up (/sitefile)
     if (["/book", "/admin", "/sitefile"].includes(url.pathname)) return this.officeFetch(request, url);
-    if (["/snow", "/santa", "/winter"].includes(url.pathname)) await this.sweep();
+    if (["/snow", "/winter"].includes(url.pathname)) await this.sweep();
     // the lobby object also keeps the Wavelength cards: the built-in ones (some may be hidden) plus the squad's own
     if (url.pathname === "/cards") {
       const c = (await this.ctx.storage.get("cards")) || { custom: [], hidden: [] };
@@ -13193,36 +13185,35 @@ export class WaveRoom {
       const bans = Object.entries(G).filter(([, g]) => g.until > now).map(([name, g]) => ({ name, until: g.until, why: g.why, gap: g.gap }));
       return new Response(JSON.stringify({ ...S, bans }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
-    // Secret Santa, the squad's builds and the cards of Code Name (server/*.mjs). `who` was worked out from the cookie.
+    // The squad's builds and the cards of Code Name (server/*.mjs). `who` was worked out from the cookie.
     if (url.pathname === "/cardpic") {
       const q = Object.fromEntries(url.searchParams);
       if (request.method === "POST") { const r = await cardPicPut(this.ctx.storage, q.who, q, await request.arrayBuffer()); return new Response(JSON.stringify(r), { status: r.status || 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }); }
       const p = await cardPicGet(this.ctx.storage, q.id || ""); return p ? new Response(p.b, { headers: { "Content-Type": p.type } }) : new Response("", { status: 404 });
     }
-    if (["/santa", "/builds", "/codename-cards", "/yearnotes"].includes(url.pathname)) {
+    if (["/builds", "/codename-cards", "/yearnotes"].includes(url.pathname)) {
       const b = await request.json().catch(() => ({})), names = Object.values(SQUAD_MAP), out = v => new Response(JSON.stringify(v), { status: v?.status || 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
-      if (url.pathname === "/santa") { const S = await (this.santa ||= new Santa(this.ctx.storage, names)).load(); if (!b.write) return out(S.view(b.who)); if (b.action === "make" && (await (this.office ||= new Office(this.ctx.storage)).load()).b.santa.off) return out({ error: "The workshop is closed for now.", status: 409 }); const r = await S.act(b.who, b.admin, b); return out(r.error ? r : { ...r, box: S.view(b.who) }); }
       if (url.pathname === "/builds") { const B = await (this.builds ||= new Builds(this.ctx.storage, names)).load(); return out(b.write ? await B.act(b.who, b.admin, b) : b.id ? { build: B.one(b.id) } : { builds: B.list(b) }); }
       if (url.pathname === "/yearnotes") BOOK_CLOSES.set((await (this.office ||= new Office(this.ctx.storage)).load()).b.book.closes);
       if (url.pathname === "/yearnotes") return out(b.write ? await noteWrite(this.ctx.storage, b.who, b.year, b) : await notesOf(this.ctx.storage, b.year));
       return out(b.write ? await cardsEdit(this.ctx.storage, b.who, b) : await cardsOf(this.ctx.storage));
     }
-    // and the winter settings: hats by picture, and when the gifts open
+    // The hats: { "Haze_card": where it sits on that picture, "zes/Haze_card": where zes put their own }. `who` was worked out from the cookie
     if (url.pathname === "/winter") {
-      const W = (await this.ctx.storage.get("winter")) || { hats: {} }, S = await (this.santa ||= new Santa(this.ctx.storage, Object.values(SQUAD_MAP))).load();
+      const st = this.ctx.storage, W = (await st.get("winter")) || { hats: {} }, out = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
       if (request.method === "POST") {
-        const b = await request.json().catch(() => ({})), clamp = (v, a, z, d) => Number.isFinite(Number(v)) ? Math.round(Math.max(a, Math.min(z, Number(v))) * 10) / 10 : d;
+        const b = await request.json().catch(() => ({})), all = b.admin === true, names = Object.values(SQUAD_MAP), clamp = (v, a, z, d) => Number.isFinite(Number(v)) ? Math.round(Math.max(a, Math.min(z, Number(v))) * 10) / 10 : d; let did = 0;
         for (const [key, h] of Object.entries(b.hats || {}).slice(0, 40)) {
-          if (!/^[\w&()' -]{1,60}$/.test(key)) continue;
-          if (h === null) delete W.hats[key];
-          else W.hats[key] = { x: clamp(h.x, -20, 120, 50), y: clamp(h.y, -30, 110, 12), w: clamp(h.w, 12, 150, 60), r: clamp(h.r, -180, 180, 0), c: clamp(h.c, 0, 20, null), off: h.off === true || undefined };
+          const [ok, own] = /^(?:(\w{1,20})\/)?[\w&()' -]{1,60}$/.exec(key) || []; if (!ok || key === "__proto__" || !(own ? names.includes(own) && (all || own === b.who) : all)) continue;
+          delete W.hats[key]; did++;   // the newest at the end: only the last 30 of each person are kept
+          if (h && typeof h === "object") W.hats[key] = { x: clamp(h.x, -20, 120, 50), y: clamp(h.y, -30, 110, 12), w: clamp(h.w, 12, 150, 60), r: clamp(h.r, -180, 180, 0), c: clamp(h.c, 0, 20, null), off: h.off === true || undefined };
+          if (own) for (const k of Object.keys(W.hats).filter(k => k.startsWith(`${own}/`)).slice(0, -30)) delete W.hats[k];
         }
-        if ("gifts_open_at" in b) await S.setOpen(b.gifts_open_at);
-        await this.ctx.storage.put("winter", { hats: W.hats });
-        if (b.unban) { const G = (await this.ctx.storage.get("snowguard")) || {}; if (G[b.unban]) { G[b.unban] = { times: [], recent: [], until: 0 }; await this.ctx.storage.put("snowguard", G); } }
-        if (b.reset_hits === true) await this.ctx.storage.put("snow", { hits: {}, since: Date.now() });
+        if (did) await st.put("winter", { hats: W.hats }); else if (!all) return out({ error: b.hats ? "That's somebody else's hat." : "Only teacup can change that." }, 403);
+        if (all && b.unban) { const G = (await st.get("snowguard")) || {}; if (G[b.unban]) { G[b.unban] = { times: [], recent: [], until: 0 }; await st.put("snowguard", G); } }
+        if (all && b.reset_hits === true) await st.put("snow", { hits: {}, since: Date.now() });
       }
-      return new Response(JSON.stringify({ hats: W.hats, gifts_open_at: S.openAt }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+      return out({ hats: W.hats });
     }
     // the lobby object: a small list of rooms with people in them
     if (url.pathname === "/report" || url.pathname === "/rooms") {

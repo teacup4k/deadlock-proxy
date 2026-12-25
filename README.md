@@ -2,7 +2,7 @@
 
 Cloudflare Worker behind https://api.fairfaxstats.com and https://fairfaxstats.com.
 
-- Code: `worker.js` (API, bot, images, cron) and `server/*.mjs` (gifts, builds, Code Name, the yearbook's notes, the office)
+- Code: `worker.js` (API, bot, images, cron) and `server/*.mjs` (builds, Code Name, the yearbook's notes, the office)
 - Website: `site/` - turned into small files by `tools/build.mjs`, which Cloudflare runs before every deploy (see
   "Website files"), served at https://fairfaxstats.com
 - Config: `wrangler.jsonc` (KV binding, 10-minute cron, custom domains)
@@ -15,7 +15,7 @@ Cloudflare Worker behind https://api.fairfaxstats.com and https://fairfaxstats.c
 
 ## Who can do what
 
-- Looking around needs nothing. Changing anything (picture, memories, gifts, builds, yearbook notes, snowballs, posting to
+- Looking around needs nothing. Changing anything (picture, hat, memories, builds, yearbook notes, snowballs, posting to
   Discord) needs one of the five, signed in with Discord. The server checks the signed cookie every time (`sessionUser`).
 - Guests get a pass (name + hero + normal/gloat/critical) and can sit down at the party games, nothing else. A guest can't
   take one of the five names. The pass is a cookie with a random key (`/auth/guest`); others only ever see a hash of it.
@@ -24,12 +24,9 @@ Cloudflare Worker behind https://api.fairfaxstats.com and https://fairfaxstats.c
 ## Kept in Durable Objects (class `WaveRoom`), not in KV
 
 One object per party table, plus the lobby object, which keeps everything shared: Wavelength cards (`cards`), Code Name cards
-(`codename-cards`, their pictures `cardpic:<id>`), yearbook notes (`yearnotes:<year>`), snowballs, hats, gifts (`gift:<id>`) and
+(`codename-cards`, their pictures `cardpic:<id>`), yearbook notes (`yearnotes:<year>`), snowballs, hats (`winter`) and
 saved builds. The test site has its own, so nothing made there reaches the live site.
 
-- **Secret Santa** (`server/santa.mjs`, `site/santa.js`, `site/gifts.js`): 14 kinds of gifts, each changes something on the
-  site for the person it's for. Only the name on the tag can open one, not before `SANTA_OPEN` (or the time set on
-  `/winter`); until then the server doesn't send what's inside to anyone but its maker.
 - **Builds** (`server/builds.mjs`, `site/builds.js`): `/items/build`, `/items/build/edit`, `/b/<id>`. For anyone who wants to
   use them elsewhere: `?type=builds` (all, add `&player=` or `&hero=`, or `&bot=1` for
   ten fixed rows BotGhost can read), `?type=build&id=<id>` (ours, or `g<number>` for one
@@ -56,7 +53,7 @@ saved builds. The test site has its own, so nothing made there reaches the live 
   - The other colours of the house are copies of the styles with every winter blue turned (`THEMES` in `tools/build.mjs`).
   - The 936 sounds to choose from are the npm package uisfx (public domain), copied to `/a/lib/<style>/<cue>.mp3`.
   - What's set up on the test site stays there: `/admin/changes` saves everything to one file, and puts such a file back.
-  - The first time this version runs on the real site it empties the snowballs and gifts, once (`sweep()` in `worker.js`).
+  - The first time this version runs on the real site it empties the snowballs, once (`sweep()` in `worker.js`).
 
 ## Winter look and the winter event
 
@@ -65,8 +62,9 @@ saved builds. The test site has its own, so nothing made there reaches the live 
   written by `python3 tools/winter.py` from `tools/winter.tpl.css`, so edit the template.
 - `const WINTER_EVENT` in `worker.js` (and `EVENT` in `site/app.js`): when the event starts and ends. Event
   memories can only be marked while it's on; the mark stays afterwards.
-- `/winter` on the site (only teacup, signed in): drag the hats, set when the gifts open, lift a snowball ban. Saved in
-  the lobby Durable Object (`/winter/settings`). Pictures without a saved place use `HAT_AT` in `site/app.js`.
+- Hats: each of the five moves their own from their own page (`openHat` in `site/more.js`), teacup all of them there or on `/winter`, which
+  also lifts a snowball ban. Saved in the lobby Durable Object (`/winter/settings`), by picture: `zes/Haze_card` is where zes put it on that
+  picture, `Haze_card` where it sits for anyone else, and without either it's `HAT_AT` in `site/app.js`.
 - `/snowballs`: who hit whom. Signed-in squad members only. The browser sends the moment of every click and
   `snowCheat()` in `worker.js` spots auto clickers: 24 hours out, and what they threw doesn't count.
 
@@ -90,15 +88,15 @@ saved builds. The test site has its own, so nothing made there reaches the live 
 - What was shown last time is kept on the device (`SHELF` in `app.js`), so a page opens at once and is redrawn if something changed.
   Give `SHELF` another number when an answer changes its shape.
 - The front page's title is a set of pictures: after changing `site/masthead.svg` run `tools/masthead.mjs` (needs Chrome).
-- One stylesheet per corner: `party.css` + `party.js` (the party page), `club.css` (Code Name, builds, gifts), `shop.css` (the item list), `book.css`
+- One stylesheet per corner: `party.css` + `party.js` (the party page), `club.css` (Code Name, builds, the hat window), `shop.css` (the item list), `book.css`
   (the yearbook, the shelf, the notes; never turned blue), `ink.css` (paper and print).
 - A new legendary medal gets the stage at the top of the home page for five days (`LEGEND_DAYS` in `site/legend.js`).
-- Sounds: `site/snd/*.mp3`, one file per family (the page itself, Code Name, the other games, gifts, pets, entrances, music
-  boxes, the legendary medal), and `sounds.js` says where each sound is. `tools/sounds` makes them (see its README).
+- Sounds: `site/snd/*.mp3`, one file per family (the page itself, Code Name, the other games,
+  the legendary medal), and `sounds.js` says where each sound is. `tools/sounds` makes them (see its README).
   `play("name")` in `site/sound.js`. A press or a window without a sound of its own gets the quiet knock (`sndFree`), and
   nothing is played before the first click (browsers would let it all burst out at once).
-- Pets: `site/pets/*.webp`, a strip of twelve pictures per animal, made by `tools/pets/make.py`; `site/pets.js` makes them walk.
-- `site/lib`: rough.js 4.6.6 (hand-inked lines) and page-flip 2.0.7 (the Yearbook's pages), both MIT, loaded only where used. The
+- `site/lib`: rough.js 4.6.6 (hand-inked lines) and page-flip 2.0.7 (the Yearbook's pages: they turn on a click,
+  the buttons or the arrow keys, never by pulling at them), both MIT, loaded only where used. The
   typefaces in `site/fonts` are listed with their licences in `site/lib/LICENSES.txt`.
 
 ## Health and maintenance links

@@ -3,8 +3,8 @@
 // ============================================================
 const GAMES = {
   codename: { name: "Code Name", line: "One word from your spymaster. Find your cards and stay off the assassin.", blurb: "Two sides, 25 cards on the table. Your spymaster says one word and a number, you find the cards it's for, and nobody touches the assassin.", min: 4 },
-  wavelength: { name: "Wavelength", line: "One of you knows the spot. Turn your needle to where you think they mean.", blurb: "One of you sees where the target sits between two ideas and gives a hint. Everyone turns their own needle to match.", min: 2 },
   imposter: { name: "Imposter", line: "Everybody knows the secret hero but one. Find the one who's faking it.", blurb: "Everyone gets the same secret hero except one. Give one-word clues, then vote out who's faking it.", min: 3 },
+  wavelength: { name: "Wavelength", line: "One of you knows the spot. Turn your needle to where you think they mean.", blurb: "One of you sees where the target sits between two ideas and gives a hint. Everyone turns their own needle to match.", min: 2 },
   whose: { name: "Whose game?", line: "A real game of ours, clue by clue. Which of the five played it?", blurb: "A real game from the ledger, one clue at a time. Guess which of the five played it.", min: 1 }
 };
 const PG_CARD = { a: `<path d="M2.600 7.200l5 4.300L12 3.800l4.400 7.700 5-4.300L19.400 17H4.600zM4.800 18.600h14.400v2.200H4.800z"/>`, b: `<path d="M15.800 2.700a9.600 9.600 0 1 0 5.600 13.600A8 8 0 0 1 15.800 2.700zM19 4.200l.900 2.300 2.300.900-2.300.900L19 10.600l-.900-2.300-2.300-.900 2.300-.900z"/>`, x: `<path d="M11 1.500h2v5.300h4.600v2.300h-3V17L12 22.500 9.400 17V9.100h-3V6.800H11z"/>`, n: `<path d="M6 13.300C6 8.500 8.300 5.400 12 5.400s6 3.100 6 7.900c-3.300 1-8.700 1-12 0zM1.800 14.200c4.500 2.400 15.900 2.400 20.400 0-.200 3-4.800 4.700-10.200 4.700S2 17.200 1.800 14.200z"/>` };

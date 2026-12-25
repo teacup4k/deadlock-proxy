@@ -216,7 +216,6 @@ h3{font:600 20px/1.25 var(--cond);letter-spacing:.3px}
 
 /* ---------- player file ---------- */
 .file{display:grid;grid-template-columns:260px minmax(0,1fr);gap:32px;align-items:start}
-.file .frame-in{aspect-ratio:4/5}
 .ident h1{margin-top:2px}
 /* rank showcase: floats top-right of the player file */
 .rank-show{--lvl:0;--rc:#A39684;position:relative;float:inline-end;width:282px;margin:0 0 12px 22px;padding:10px 12px 16px;text-align:center;outline:none;cursor:default;isolation:isolate;overflow:hidden;
@@ -739,7 +738,7 @@ footer a{color:var(--brass-lt)}
   .tabs a{font-size:16px;padding:9px 14px 8px}
   .roster{grid-template-columns:repeat(5,minmax(140px,1fr));gap:12px}
   .file{grid-template-columns:1fr;gap:16px}
-  .file > .frame{max-width:130px}
+  .file>.pf-pic{max-width:130px}
   .slip,.slip.compact{--step:calc((100% - 96px) / var(--n));--pw:calc(var(--step) + 40px);grid-template-columns:minmax(0,1fr);grid-template-rows:84px auto;min-height:0}
   .fan::after{width:45%}
   .slip-body,.slip.compact .slip-body{padding:10px 14px 12px 16px}
@@ -2140,7 +2139,7 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 /* player header: picture and rank plaque side by side, the rest underneath, on anything narrower than a laptop */
 @media (max-width:1000px){
   .file{grid-template-columns:minmax(118px,210px) minmax(0,1fr);gap:14px 18px}
-  .file>.frame{max-width:none}
+  .file>.pf-pic{max-width:none}
   .file>.ident{display:contents}
   .file>.ident>.rank-show{grid-column:2;grid-row:1;width:auto;max-width:300px;margin:0;align-self:center;justify-self:center}
   .file>.ident>:not(.rank-show){grid-column:1/-1}

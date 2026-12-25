@@ -1,6 +1,6 @@
 // ============================================================
 // Part of app.js (same scope), kept in its own file: ink, the front page, the record book, a match's story,
-// a player's file, the gifts, the hats, the snowball rules, the clip viewer and the turning Yearbook.
+// a player's file, the hats, the snowball rules, the clip viewer and the turning Yearbook.
 // ============================================================
 
 // ---- libraries, only on the pages that use them (self-hosted, see site/lib) ----
@@ -326,18 +326,21 @@ async function inkForm(root, form) {
 }
 
 // ============================================================
-// WINTER SETTINGS: hats by picture, when the gifts open. teacup edits them on /winter.
+// HATS: where each one sits, by picture. Everyone moves their own from their page (openHat), teacup all five on /winter
 // ============================================================
 const HAT_COLORS = [["#C9932B", "#FFF3D2"], ["#2B6FA8", "#E8F3FB"], ["#B0302F", "#FBEDEA"], ["#2F7A52", "#EAF6EE"], ["#7A4AA6", "#F3EAFB"], ["#1F8A8A", "#E3F5F4"], ["#31465A", "#F2F6F9"], ["#D9702E", "#FFF1E4"], ["#C2557F", "#FDEBF2"], ["#EDF2F6", "#B0302F"]];
-let WSET = { hats: {}, gifts_open_at: 0, can_edit: false }; try { WSET.hats = JSON.parse(store.get("ffx-hats") || "{}"); } catch (e) {}
-const winterReady = !WINTER ? Promise.resolve(WSET) : fetch("/winter/settings", { cache: "no-store" }).then(r => r.json()).then(j => { if (j?.hats) { const was = JSON.stringify(WSET.hats); WSET = j; const now = JSON.stringify(j.hats); store.set("ffx-hats", now === "{}" ? "" : now); if (was !== now) hatsRedraw(); } return WSET; }).catch(() => WSET);
+let WSET = { hats: {}, can_edit: false }; try { WSET.hats = JSON.parse(store.get("ffx-hats") || "{}"); } catch (e) {}
+const hatsTake = j => { const was = JSON.stringify(WSET.hats); WSET = j; const now = JSON.stringify(j.hats); store.set("ffx-hats", now === "{}" ? "" : now); if (was !== now) hatsRedraw(); return WSET; };
+const winterReady = !WINTER ? Promise.resolve(WSET) : fetch("/winter/settings", { cache: "no-store" }).then(r => r.json()).then(j => j?.hats ? hatsTake(j) : WSET).catch(() => WSET);
 const photoKey = url => { try { return decodeURIComponent(String(url || "").split("?")[0].split("/").pop()).replace(/\.\w+$/, "").replace(/[^\w&()' -]/g, "").slice(0, 60); } catch (e) { return ""; } };
-function hatSpec(p) {
-  const key = photoKey(p.photo), def = Object.hasOwn(HAT_AT, key) && key, a = def && HAT_AT[def], s = WSET.hats[key], own = Math.max(0, HAT_COLORS.findIndex(c => c[0] === (WCOLOR[p.name] || [])[0]));
-  if (!a && !s) return { key, x: 50, y: 12, w: 60, r: 0, c: own, off: true, fresh: true };
+// what somebody set for themselves ("zes/Haze_card") goes before what's set for the picture ("Haze_card"), and that before where its head is
+function hatSpec(p, start = false) {
+  const key = photoKey(p.photo) || "picture", has = k => !start && Object.hasOwn(WSET.hats, k) && WSET.hats[k], a = Object.hasOwn(HAT_AT, key) && HAT_AT[key], s = has(`${p.name}/${key}`) || has(key), own = Math.max(0, HAT_COLORS.findIndex(c => c[0] === (WCOLOR[p.name] || [])[0]));
+  if (!a && !s) return { key, x: 50, y: 12, w: 60, r: 0, c: own, off: true };
   return { key, x: a?.[0] ?? 50, y: a?.[1] ?? 12, w: a?.[2] ?? 60, r: a?.[3] ?? 0, ...(s || {}), c: s?.c ?? own, off: !!s?.off };
 }
-const hatsRedraw = () => view.querySelectorAll(".roster .op[data-who]").forEach(el => { const p = player(el.dataset.who); el.querySelector(".hatbox")?.remove(); if (p) el.insertAdjacentHTML("afterbegin", hatFor(p)); });
+const hatsRedraw = () => { view.querySelectorAll(".roster .op[data-who]").forEach(el => { const p = player(el.dataset.who); el.querySelector(".hatbox")?.remove(); if (p) el.insertAdjacentHTML("afterbegin", hatFor(p)); });
+  const el = $(".pf-pic"), p = el && site?.players.find(x => x.id === view.dataset.file); if (p) { el.querySelector(".hatbox")?.remove(); el.insertAdjacentHTML("afterbegin", hatFor(p)); } };
 function hatSvg(id, [c1, c2]) {
   const zig = y0 => `<path d="M6 ${y0}${Array.from({ length: 12 }, (_, i) => `l4.6 ${i % 2 ? 7 : -7}l4.6 ${i % 2 ? -7 : 7}`).join("")}" fill="none" stroke="${c2}" stroke-width="4" stroke-linejoin="round"/>`;
   return `<svg viewBox="0 0 120 96"><defs><clipPath id="${id}"><path d="M13 72C9 38 32 21 60 21s51 17 47 51z"/></clipPath><linearGradient id="${id}s" x1="0" x2="1"><stop offset="0" stop-color="#000" stop-opacity=".38"/><stop offset=".35" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#000" stop-opacity=".34"/></linearGradient></defs>
@@ -347,55 +350,90 @@ function hatSvg(id, [c1, c2]) {
 }
 let hatN = 0;
 // the hatbox lies exactly over the picture, so a hat sits on the same spot of it at every size
-const hatHtml = (s, extra = "", art = "") => s.off ? "" : `<span class="gx-over hatbox"><span class="hat" aria-hidden="true" style="--hx:${s.x}%;--hy:${s.y}%;--hw:${s.w}%;--hr:${s.r}deg" ${extra}>${art || hatSvg(`hk${++hatN}`, HAT_COLORS[s.c] || HAT_COLORS[0])}</span></span>`;
-// a hat somebody got as a gift goes on instead of their winter one
-function hatFor(p, g = newest(giftsOf(p.name), "hat")) { if (!WINTER) return ""; const s = hatSpec(p); return g ? hatHtml({ ...s, off: false }, "", hatArt(g.style, g.a, g.b, g.mark)) : hatHtml(s); }
-// ---- /winter: drag the hats about, move the gifts' opening time, let someone throw again ----
+const hatHtml = (s, extra = "") => s.off ? "" : `<span class="hatbox"><span class="hat" aria-hidden="true" style="--hx:${s.x}%;--hy:${s.y}%;--hw:${s.w}%;--hr:${s.r}deg" ${extra}>${hatSvg(`hk${++hatN}`, HAT_COLORS[s.c] || HAT_COLORS[0])}</span></span>`;
+const hatFor = p => WINTER ? hatHtml(hatSpec(p)) : "";
+// ---- moving one ----
+const HAT_R = { x: ["Left and right", -10, 110, "%"], y: ["Up and down", -15, 80, "%"], w: ["Size", 20, 130, "%"], r: ["Tilt", -90, 90, "°"] };
+const hatKeep = s => ({ x: s.x, y: s.y, w: s.w, r: s.r, c: s.c, off: s.off });
+const hatFrame = p => `<div class="frame"><div class="frame-in">${img(thumb(p.photo, 480, 640), p.name)}</div></div>`;
+const hatGrip = (s, name) => hatHtml(s, `tabindex="0" role="group" aria-label="${esc(t("{name}'s hat: arrow keys move it", { name }))}"`).replace('aria-hidden="true" ', "").replace("</span></span>", `<i class="hwk-size" data-grip="size"></i><i class="hwk-turn" data-grip="turn"></i></span></span>`);
+const hatRange = key => { const [l, a, b, u] = HAT_R[key]; return `<label class="hwk-r"><span>${esc(t(l))}</span><input type="range" min="${a}" max="${b}" step=".5" data-hr="${key}"><output data-ho="${key}" data-u="${u}"></output></label>`; };
+const hatCols = () => `<div class="hwk-cols" role="group" aria-label="${esc(t("Colour"))}">${HAT_COLORS.map(([a, b], i) => `<button type="button" data-hc="${i}" style="--a:${a};--b:${b}" aria-label="${esc(t("Colour {n}", { n: i + 1 }))}"></button>`).join("")}</div>`;
+// another hat (or none) on the picture that's already there
+const hatSwap = (op, s, name) => { op.querySelector(".hatbox")?.remove(); op.insertAdjacentHTML("afterbegin", hatGrip(s, name)); };
+async function hatPost(body) { const r = await fetch("/winter/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return hatsTake(j); }
+// a hat under somebody's finger: press anywhere on the picture and drag. The corner makes it bigger, the handle on top tilts it, two
+// fingers do both at once. `box` holds the picture and the controls, spec() is the hat being moved, moved() is told when it changed
+function hatPad(box, op, spec, moved) {
+  const P = new Map(), cl = (key, v) => Math.round(Math.max(HAT_R[key][1], Math.min(HAT_R[key][2], v)) * 2) / 2, turn = a => ((a + 180) % 360 + 360) % 360 - 180; let from = null;
+  const place = () => { const s = spec(), el = op.querySelector(".hat"); if (el) for (const [k0, v] of [["--hx", `${s.x}%`], ["--hy", `${s.y}%`], ["--hw", `${s.w}%`], ["--hr", `${s.r}deg`]]) el.style.setProperty(k0, v);
+    box.querySelectorAll("[data-hr]").forEach(i => { i.value = s[i.dataset.hr]; i.disabled = s.off; }); box.querySelectorAll("[data-ho]").forEach(o => { o.textContent = `${Math.round(s[o.dataset.ho])}${o.dataset.u}`; }); box.querySelectorAll("[data-hc]").forEach(b => { b.setAttribute("aria-pressed", String(Number(b.dataset.hc) === s.c)); b.disabled = s.off; }); moved(); };
+  const begin = g => { const R = op.querySelector(".hatbox")?.getBoundingClientRect(); from = R && P.size ? { g, R, o: { ...spec() }, q: [...P.values()] } : null; };
+  op.addEventListener("pointerdown", e => { if (e.button || spec().off) return; e.preventDefault(); op.querySelector(".hat").focus({ preventScroll: true }); op.setPointerCapture(e.pointerId); P.set(e.pointerId, [e.clientX, e.clientY]); if (P.size === 1) play("lift", { vol: .7 }); op.classList.add("drag"); begin(e.target.dataset?.grip); });
+  op.addEventListener("pointermove", e => { if (!from || !P.has(e.pointerId)) return; P.set(e.pointerId, [e.clientX, e.clientY]);
+    const s = spec(), { R, o, g, q } = from, [a, b] = [...P.values()], cx = R.left + R.width * o.x / 100, cy = R.top + R.height * o.y / 100, by = (x, y) => { s.x = cl("x", o.x + 100 * x / R.width); s.y = cl("y", o.y + 100 * y / R.height); };
+    if (b) { const d = ([p, r]) => [Math.hypot(r[0] - p[0], r[1] - p[1]), Math.atan2(r[1] - p[1], r[0] - p[0])], [d0, a0] = d(q), [d1, a1] = d([a, b]); s.w = cl("w", o.w * d1 / Math.max(20, d0)); s.r = cl("r", turn(o.r + (a1 - a0) * 180 / Math.PI)); by((a[0] + b[0] - q[0][0] - q[1][0]) / 2, (a[1] + b[1] - q[0][1] - q[1][1]) / 2); }
+    else if (g === "size") s.w = cl("w", o.w * Math.hypot(a[0] - cx, a[1] - cy) / Math.max(8, Math.hypot(q[0][0] - cx, q[0][1] - cy)));
+    else if (g === "turn") s.r = cl("r", turn(o.r + (Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(q[0][1] - cy, q[0][0] - cx)) * 180 / Math.PI));
+    else by(a[0] - q[0][0], a[1] - q[0][1]);
+    place(); });
+  const up = e => { if (!P.delete(e.pointerId)) return; begin(); if (!P.size) { op.classList.remove("drag"); play("place", { vol: .6 }); } }; op.addEventListener("pointerup", up); op.addEventListener("pointercancel", up);
+  op.addEventListener("keydown", e => { const s = spec(), q = e.shiftKey ? 3 : .5, mv = { ArrowLeft: ["x", -q], ArrowRight: ["x", q], ArrowUp: ["y", -q], ArrowDown: ["y", q], "+": ["w", 1], "=": ["w", 1], "-": ["w", -1], "[": ["r", -2], "]": ["r", 2] }[e.key]; if (!mv || s.off || !e.target.closest(".hat")) return; e.preventDefault(); s[mv[0]] = cl(mv[0], s[mv[0]] + mv[1]); place(); });
+  box.addEventListener("input", e => { const key = e.target.dataset?.hr; if (key) { spec()[key] = Number(e.target.value); place(); } });
+  return place;
+}
+// ---- your own hat, in a window over your page ----
+async function openHat(name) {
+  await Promise.all([siteData(), winterReady, authReady]); const p = player(name), mine = me() === name; if (!p || !(mine || AUTH.user?.admin)) return;
+  document.querySelector("dialog.hat-dlg")?.remove(); let S = { ...hatSpec(p) }; const was = JSON.stringify(hatKeep(S)); if (S.off) S.off = false;
+  const dlg = document.createElement("dialog"); dlg.className = "hat-dlg"; dlg.setAttribute("aria-labelledby", "hat-h");
+  dlg.innerHTML = `<button class="hat-x" type="button" data-shut aria-label="${esc(t("Close"))}">×</button><h2 id="hat-h">${esc(t(mine ? "Your hat" : "{n}'s hat", { n: name }))}</h2><p class="hat-p">${esc(t(matchMedia("(pointer:coarse)").matches ? "Drag it to where it belongs. Two fingers make it bigger and tilt it." : "Drag it to where it belongs. The red dot makes it bigger, the blue one tilts it."))}</p>
+    <div class="hat-two"><div class="hat-stage"><div class="op hwk-op"></div></div>
+      <div class="hat-side">${hatRange("w")}${hatRange("r")}${hatCols()}<div class="row"><button class="btn" type="button" data-off></button><button class="btn" type="button" data-start>${esc(t("Start over"))}</button></div></div></div>
+    <div class="row hat-save"><button class="btn solid" type="button" data-save>${esc(t("Save"))}</button><button class="btn" type="button" data-shut>${esc(t("Leave it as it was"))}</button><span class="mem-msg" role="status"></span></div>`;
+  document.body.append(dlg); const op = dlg.querySelector(".hwk-op"), save = dlg.querySelector("[data-save]"), msg = dlg.querySelector(".mem-msg"), dirty = () => JSON.stringify(hatKeep(S)) !== was;
+  const place = hatPad(dlg, op, () => S, () => { save.disabled = !dirty(); });
+  op.innerHTML = hatFrame(p); const draw = () => { hatSwap(op, S, name); dlg.querySelector("[data-off]").textContent = t(S.off ? "Put a hat on" : "Take it off"); place(); };
+  dlg.addEventListener("click", async e => {
+    if (e.target.closest("[data-shut]") || (e.target === dlg && !dirty())) return dlg.close();
+    const c = e.target.closest("[data-hc]"); if (c) { S.c = Number(c.dataset.hc); return draw(); }
+    if (e.target.closest("[data-off]")) { S.off = !S.off; return draw(); }
+    if (e.target.closest("[data-start]")) { S = { ...hatSpec(p, true), c: S.c, off: false }; return draw(); }
+    if (!e.target.closest("[data-save]")) return;
+    save.disabled = true; msg.textContent = t("Saving…");
+    try { await hatPost({ hats: { [`${name}/${S.key}`]: hatKeep(S) } }); play("save"); toast(t("Saved. Everyone sees it now.")); dlg.close(); pfHat(p); } catch (err) { msg.textContent = err.message; save.disabled = false; play("error"); }
+  });
+  dlg.addEventListener("close", () => dlg.remove()); draw(); dlg.showModal();
+}
+// ---- /winter: everybody's hat, and the snowball bench ----
 async function viewWinter() {
-  view.innerHTML = `<div class="head"><div><h1>${esc(t("Winter workshop"))}</h1><p class="lede">${esc(t("Hats and gifts for the home page. What you save here is what everyone sees."))}</p></div></div>${skeleton(2, 220)}`;
+  const head = lede => `<div class="head"><div><h1>${esc(t("Hats and snowballs"))}</h1><p class="lede">${esc(t(lede))}</p></div></div>`;
+  view.innerHTML = head("Everybody's hat in one place. What you save here is what everyone sees.") + skeleton(2, 220);
   const [d] = await Promise.all([siteData(), winterReady, authReady]);
-  if (!WSET.can_edit) { view.innerHTML = `<div class="head"><div><h1>${esc(t("Winter workshop"))}</h1></div></div><div class="note">${esc(t("Only teacup can move the hats."))} ${AUTH.user ? "" : memberBtn()}</div>`; return; }
+  if (!WSET.can_edit) { view.innerHTML = head("Everyone moves their own hat, from their own page.") + `<div class="row">${AUTH.user ? `<a class="btn solid" href="/p/${slug(me())}">${esc(t("Open my profile"))}</a>` : memberBtn()}</div>`; return; }
   const S = Object.fromEntries(d.players.map(p => [p.name, hatSpec(p)])), was = JSON.stringify(S); let cur = d.players.find(p => p.name === me())?.name || d.players[0].name, saved = was;
-  const local = s => new Date(s * 1000 - new Date(s * 1000).getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
-  const RANGES = [["x", "Left and right", -10, 110, "%"], ["y", "Up and down", -15, 80, "%"], ["w", "Size", 20, 130, "%"], ["r", "Tilt", -90, 90, "°"]];
-  view.innerHTML = `<div class="head"><div><h1>${esc(t("Winter workshop"))}</h1><p class="lede">${esc(t("Drag the hat to move it, the corner to resize it, the handle on top to tilt it. What you save is what everyone sees."))}</p></div></div>
+  view.innerHTML = head("Drag the hat to move it, the corner to resize it, the handle on top to tilt it. What you save is what everyone sees.") + `
     ${WSET.demo ? `<div class="note">${esc(t("Test site: what you save here stays on the test site."))}</div>` : ""}
     <div class="hwk"><div class="hwk-stage"><div class="op hwk-op" id="hwk-op"></div></div>
       <div class="hwk-side"><div class="who-pick" role="group" aria-label="${esc(t("Whose hat"))}">${d.players.map(p => `<button type="button" data-hwho="${esc(p.name)}">${face(p.name, 56)}<span>${esc(p.name)}</span></button>`).join("")}</div>
-        <div id="hwk-ctl">${RANGES.map(([key, l, a, b, u]) => `<label class="hwk-r"><span>${esc(t(l))}</span><input type="range" min="${a}" max="${b}" step=".5" data-hr="${key}"><output data-ho="${key}" data-u="${u}"></output></label>`).join("")}
-        <div class="hwk-cols" role="group" aria-label="${esc(t("Colour"))}">${HAT_COLORS.map(([a, b], i) => `<button type="button" data-hc="${i}" style="--a:${a};--b:${b}" aria-label="${esc(t("Colour {n}", { n: i + 1 }))}"></button>`).join("")}</div></div>
+        <div id="hwk-ctl">${Object.keys(HAT_R).map(hatRange).join("")}${hatCols()}</div>
         <div class="row"><button class="btn" type="button" id="hwk-off"></button><button class="btn" type="button" id="hwk-reset">${esc(t("Back to how it was"))}</button></div>
         <div class="row hwk-save"><button class="btn solid" type="button" id="hwk-save">${esc(t("Save the hats"))}</button><span class="mem-msg" id="hwk-msg" role="status"></span></div></div></div>
     <h2 class="hwk-h">${esc(t("On the home page"))}</h2><div class="roster hwk-prev" id="hwk-prev"></div>
-    <div class="hwk-two"><section class="df-card"><h3>${esc(t("When the gifts open"))}</h3><p>${esc(t("Until then they rattle but stay shut. Nobody can look inside, not even here."))}</p>
-        <div class="row"><input type="datetime-local" id="hwk-open" value="${local(WSET.gifts_open_at)}"><button class="btn solid" type="button" id="hwk-open-save">${esc(t("Set the time"))}</button></div><div class="row" style="margin-top:10px"><button class="btn" type="button" data-hopen="now">${esc(t("Open them now"))}</button><button class="btn" type="button" data-hopen="1798750800">${esc(t("New Year, midnight"))}</button></div><p class="mem-msg" id="hwk-omsg" role="status"></p></section>
-      <section class="df-card"><h3>${esc(t("Snowballs"))}</h3><div id="hwk-bans"></div></section></div>`;
-  const P = nm => d.players.find(p => p.name === nm), post = async body => { const r = await fetch("/winter/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); WSET = j; store.set("ffx-hats", JSON.stringify(j.hats)); return j; };
-  const frame = p => `<div class="frame"><div class="frame-in">${img(thumb(p.photo, 480, 640), p.name)}</div></div>`;
-  const place = () => { const s = S[cur], el = $("#hwk-op .hat"); if (el) for (const [k0, v] of [["--hx", `${s.x}%`], ["--hy", `${s.y}%`], ["--hw", `${s.w}%`], ["--hr", `${s.r}deg`]]) el.style.setProperty(k0, v);
-    for (const [key] of RANGES) { const i = view.querySelector(`[data-hr="${key}"]`), o = view.querySelector(`[data-ho="${key}"]`); i.value = s[key]; i.disabled = s.off; o.textContent = `${Math.round(s[key])}${o.dataset.u}`; }
-    const pv = view.querySelector(`#hwk-prev .op[data-pv="${CSS.escape(cur)}"]`); pv.querySelector(".hatbox")?.remove(); pv.insertAdjacentHTML("afterbegin", hatHtml(s));
-    const dirty = JSON.stringify(S) !== saved; $("#hwk-save").disabled = !dirty; if (dirty) $("#hwk-msg").textContent = t("Not saved yet."); };
-  const draw = () => { const p = P(cur), s = S[cur]; view.querySelectorAll("[data-hwho]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.hwho === cur))); view.querySelectorAll("[data-hc]").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.hc) === s.c)));
-    $("#hwk-op").innerHTML = `${hatHtml(s, 'tabindex="0"').replace("</span>", `<i class="hwk-size" data-grip="size"></i><i class="hwk-turn" data-grip="turn"></i></span>`)}${frame(p)}`; $("#hwk-off").textContent = t(s.off ? "Put a hat on" : "Take the hat off"); $("#hwk-op .hat")?.removeAttribute("aria-hidden"); $("#hwk-op .hat")?.setAttribute("aria-label", t("{name}'s hat: arrow keys move it", { name: cur })); place(); };
-  $("#hwk-prev").innerHTML = d.players.map(p => `<div class="op" data-pv="${esc(p.name)}">${hatHtml(S[p.name])}${frame(p)}<div class="plaque"><div class="op-name">${esc(p.name)}</div></div></div>`).join("");
+    <section class="df-card hwk-snow"><h3>${esc(t("Snowballs"))}</h3><div id="hwk-bans"></div></section>`;
+  const P = nm => d.players.find(p => p.name === nm), op = $("#hwk-op");
+  const place = hatPad(view.querySelector(".hwk"), op, () => S[cur], () => {
+    const pv = view.querySelector(`#hwk-prev .op[data-pv="${CSS.escape(cur)}"]`); pv.querySelector(".hatbox")?.remove(); pv.insertAdjacentHTML("afterbegin", hatHtml(S[cur]));
+    const dirty = JSON.stringify(S) !== saved; $("#hwk-save").disabled = !dirty; if (dirty) $("#hwk-msg").textContent = t("Not saved yet."); });
+  const draw = () => { view.querySelectorAll("[data-hwho]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.hwho === cur))); if (op.dataset.of !== cur) { op.dataset.of = cur; op.innerHTML = hatFrame(P(cur)); } hatSwap(op, S[cur], cur); $("#hwk-off").textContent = t(S[cur].off ? "Put a hat on" : "Take the hat off"); place(); };
+  $("#hwk-prev").innerHTML = d.players.map(p => `<div class="op" data-pv="${esc(p.name)}">${hatHtml(S[p.name])}${hatFrame(p)}<div class="plaque"><div class="op-name">${esc(p.name)}</div></div></div>`).join("");
   draw(); $("#hwk-msg").textContent = "";
   view.querySelector(".hwk-side").addEventListener("click", e => { const w = e.target.closest("[data-hwho]"); if (w) { cur = w.dataset.hwho; return draw(); } const c = e.target.closest("[data-hc]"); if (c) { S[cur].c = Number(c.dataset.hc); return draw(); } });
-  view.querySelector(".hwk-side").addEventListener("input", e => { const key = e.target.dataset?.hr; if (key) { S[cur][key] = Number(e.target.value); place(); } });
   $("#hwk-off").addEventListener("click", () => { S[cur].off = !S[cur].off; draw(); });
   $("#hwk-reset").addEventListener("click", () => { S[cur] = JSON.parse(was)[cur]; draw(); });
-  const op = $("#hwk-op"), cl = (v, a, b) => Math.round(Math.max(a, Math.min(b, v)) * 2) / 2;
-  op.addEventListener("pointerdown", e => { const hat = e.target.closest(".hat"); if (!hat) return; e.preventDefault(); hat.focus({ preventScroll: true }); const R0 = op.getBoundingClientRect(), s = S[cur], g = e.target.dataset?.grip, x0 = e.clientX, y0 = e.clientY, o = { ...s }, cx = R0.left + R0.width * s.x / 100, cy = R0.top + R0.height * s.y / 100, d0 = Math.hypot(x0 - cx, y0 - cy), a0 = Math.atan2(y0 - cy, x0 - cx);
-    op.setPointerCapture(e.pointerId); op.classList.add("drag");
-    const move = ev => { if (g === "size") s.w = cl(o.w * Math.hypot(ev.clientX - cx, ev.clientY - cy) / Math.max(8, d0), 20, 130); else if (g === "turn") { let a = o.r + (Math.atan2(ev.clientY - cy, ev.clientX - cx) - a0) * 180 / Math.PI; a = ((a + 180) % 360 + 360) % 360 - 180; s.r = cl(a, -90, 90); } else { s.x = cl(o.x + 100 * (ev.clientX - x0) / R0.width, -10, 110); s.y = cl(o.y + 100 * (ev.clientY - y0) / R0.height, -15, 80); } place(); };
-    const up = () => { op.removeEventListener("pointermove", move); op.classList.remove("drag"); }; op.addEventListener("pointermove", move); op.addEventListener("pointerup", up, { once: true }); op.addEventListener("pointercancel", up, { once: true }); });
-  op.addEventListener("keydown", e => { const s = S[cur], q = e.shiftKey ? 3 : .5, mv = { ArrowLeft: ["x", -q], ArrowRight: ["x", q], ArrowUp: ["y", -q], ArrowDown: ["y", q], "+": ["w", 1], "=": ["w", 1], "-": ["w", -1] }[e.key]; if (!mv || !e.target.closest(".hat")) return; e.preventDefault(); s[mv[0]] += mv[1]; place(); });
-  $("#hwk-save").addEventListener("click", async () => { const msg = $("#hwk-msg"); msg.textContent = t("Saving…"); try { const old = JSON.parse(saved), hats = {}; for (const [nm, s] of Object.entries(S)) if (JSON.stringify(s) !== JSON.stringify(old[nm])) hats[s.key] = { x: s.x, y: s.y, w: s.w, r: s.r, c: s.c, off: s.off }; await post({ hats }); saved = JSON.stringify(S); place(); msg.textContent = t("Saved. Everyone sees it now."); } catch (err) { msg.textContent = err.message; } });
-  const setOpen = async ts => { const msg = $("#hwk-omsg"); try { await post({ gifts_open_at: ts }); forget(); $("#hwk-open").value = local(WSET.gifts_open_at); msg.textContent = WSET.gifts_open_at * 1000 <= Date.now() ? t("They're open.") : t("They open {d}.", { d: new Date(WSET.gifts_open_at * 1000).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) }); } catch (err) { msg.textContent = err.message; } };
-  $("#hwk-open-save").addEventListener("click", () => { const v = $("#hwk-open").value; if (v) setOpen(Math.floor(new Date(v).getTime() / 1000)); });
-  view.querySelectorAll("[data-hopen]").forEach(b => b.addEventListener("click", () => setOpen(b.dataset.hopen === "now" ? Math.floor(Date.now() / 1000) - 5 : Number(b.dataset.hopen))));
+  $("#hwk-save").addEventListener("click", async () => { const msg = $("#hwk-msg"); msg.textContent = t("Saving…"); try { const old = JSON.parse(saved), hats = {}; for (const [nm, s] of Object.entries(S)) if (JSON.stringify(s) !== JSON.stringify(old[nm])) hats[`${nm}/${s.key}`] = hatKeep(s); await hatPost({ hats }); saved = JSON.stringify(S); place(); msg.textContent = t("Saved. Everyone sees it now."); play("save"); } catch (err) { msg.textContent = err.message; play("error"); } });
   const bans = async () => { await sbLoad(); const el = $("#hwk-bans"); if (!el) return; el.innerHTML = `${SB.bans.length ? SB.bans.map(b => `<p class="hwk-ban">${face(b.name, 56)}<span><b>${esc(b.name)}</b> ${esc(t("is out until {d}. {why}", { d: banTime(b), why: banWhy(b, true) }))}</span><button class="btn" type="button" data-unban="${esc(b.name)}">${esc(t("Let them throw again"))}</button></p>`).join("") : `<p>${esc(t("Nobody is banned right now."))}</p>`}<button class="btn link" type="button" id="hwk-zero">${esc(t("Set every count back to zero"))}</button>`; };
-  $("#hwk-bans").addEventListener("click", async e => { const u = e.target.closest("[data-unban]"), z = e.target.closest("#hwk-zero"); if (z && z.dataset.sure !== "1") { z.dataset.sure = "1"; z.textContent = t("Sure? Press again"); return; } if (!u && !z) return; try { await post(u ? { unban: u.dataset.unban } : { reset_hits: true }); await bans(); } catch (err) { toast(err.message); } });
+  $("#hwk-bans").addEventListener("click", async e => { const u = e.target.closest("[data-unban]"), z = e.target.closest("#hwk-zero"); if (z && z.dataset.sure !== "1") { z.dataset.sure = "1"; z.textContent = t("Sure? Press again"); return; } if (!u && !z) return; try { await hatPost(u ? { unban: u.dataset.unban } : { reset_hits: true }); await bans(); } catch (err) { toast(err.message); } });
   bans();
 }
 
@@ -551,14 +589,23 @@ async function viewBook(year = 0) {
   ].filter(Boolean);
   if (!phone && pages.length % 2) pages.splice(-2, 0, page("p-blank", ""));
   wrap.innerHTML = `<div class="book-mid" style="width:${phone ? W : 2 * W}px"><div class="book" id="book">${pages.join("")}</div></div><div class="book-nav"><button class="btn" type="button" data-pg="-1">${esc(t("Turn back"))}</button><span id="book-at" role="status"></span><button class="btn solid" type="button" data-pg="1">${esc(t("Turn the page"))}</button></div>`;
-  const flip = new St.PageFlip($("#book"), { width: W, height: H, size: "fixed", showCover: true, usePortrait: true, maxShadowOpacity: .45, flippingTime: calm() ? 1 : 850, mobileScrollSupport: true, useMouseEvents: true, clickEventForward: true, showPageCorners: !calm() });
+  const flip = new St.PageFlip($("#book"), { width: W, height: H, size: "fixed", showCover: true, usePortrait: true, maxShadowOpacity: .45, flippingTime: calm() ? 1 : 850, useMouseEvents: false, showPageCorners: !calm() });
   flip.loadFromHTML(wrap.querySelectorAll(".bp"));
   // a closed book lies in the middle; the halves move apart as it's opened
   const mid = wrap.querySelector(".book-mid"), last = flip.getPageCount() - 1, sit = i => { if (!phone) mid.style.transform = i <= 0 ? "translateX(-25%)" : i >= last ? "translateX(25%)" : ""; }, turn = d => { const i = flip.getCurrentPageIndex(); sit(d > 0 ? (i === 0 ? 1 : i + 2) : i <= 2 ? 0 : i - 2); d > 0 ? flip.flipNext() : flip.flipPrev(); };
   mid.style.transition = "none"; sit(0); mid.offsetWidth; mid.style.transition = "";
   const at = () => { sit(flip.getCurrentPageIndex()); $("#book-at").textContent = t("Page {a} of {b}", { a: flip.getCurrentPageIndex() + 1, b: flip.getPageCount() }); wrap.querySelector('[data-pg="-1"]').disabled = flip.getCurrentPageIndex() === 0; wrap.querySelector('[data-pg="1"]').disabled = flip.getCurrentPageIndex() >= flip.getPageCount() - 1; };
   at(); flip.on("flip", at); flip.on("changeState", e => { if (e.data === "flipping") play("page"); });
-  wrap.addEventListener("click", e => { const b = e.target.closest("[data-pg]"); if (b) { sfxCtx(); turn(Number(b.dataset.pg)); } });
+  // A click on the right page turns on, one on the left page turns back; the buttons and arrow keys do too. Pulling at a page does nothing
+  const book = $("#book"); let down = null;
+  wrap.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; }); wrap.addEventListener("dragstart", e => e.preventDefault());
+  wrap.addEventListener("click", e => {
+    const b = e.target.closest("[data-pg]"); if (b) { sfxCtx(); return turn(Number(b.dataset.pg)); }
+    if (!e.target.closest(".bp") || e.target.closest("a,button") || (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) || flip.getState() === "flipping") return;
+    const r = book.getBoundingClientRect(), i = flip.getCurrentPageIndex(), d = i === 0 ? 1 : i >= last ? -1 : e.clientX < r.left + r.width / 2 ? -1 : 1; sfxCtx(); turn(d);
+  });
+  // under the mouse a corner still lifts a little
+  if (!phone) book.addEventListener("pointermove", e => { if (e.pointerType === "mouse" && !e.buttons) { const r = book.getBoundingClientRect(); flip.userMove({ x: e.clientX - r.left, y: e.clientY - r.top }, false); } });
   const key = e => { if (!wrap.isConnected) return document.removeEventListener("keydown", key); if (document.querySelector("dialog[open]")) return; if (e.key === "ArrowRight") turn(1); if (e.key === "ArrowLeft") turn(-1); }; document.addEventListener("keydown", key);
   // the whole book and its buttons in sight, as far as the screen allows
   { const a = wrap.getBoundingClientRect(), off = Math.min(a.bottom + 14 - innerHeight, a.top - 10); if (off > 0) scrollBy({ top: off, behavior: "instant" }); }

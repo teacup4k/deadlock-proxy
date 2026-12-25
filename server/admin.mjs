@@ -13,8 +13,8 @@ const own = v => /^own:[a-z0-9]{6,16}$/.test(v || "") ? v : null;
 const tight = o => { for (const k in o) if (o[k] === undefined || o[k] === "" || o[k] === null || (typeof o[k] === "object" && !Array.isArray(o[k]) && !Object.keys(o[k]).length) || (Array.isArray(o[k]) && !o[k].length)) delete o[k]; return o; };
 
 export const TABS = ["home", "games", "medals", "weekly", "boards", "items", "memories", "play", "yearbook"];
-export const HOME = ["date", "legend", "head", "roster", "snow", "front", "ads", "santa", "chase", "pulse", "book", "latest"];
-export const PARTY = ["codename", "wavelength", "imposter", "whose"];
+export const HOME = ["date", "legend", "head", "roster", "snow", "front", "chase", "pulse", "book", "latest"];
+export const PARTY = ["codename", "imposter", "wavelength", "whose"];
 export const POSTS = ["new_game", "special", "weekly", "milestone", "almanac", "share"];
 const LOOKS = ["telegram", "ribbon", "stamp", "note"], HIDE = ["snow", "lights", "pines", "caps", "hats", "corners", "grain"];
 const VARS = ["--paper", "--paper-hi", "--paper-lo", "--ink", "--ink-2", "--ink-3", "--gold", "--gold-dk", "--brass", "--brass-lt", "--win", "--loss", "--leather", "--leather-2", "--leather-3", "--sky-1", "--sky-2", "--sky-3"];
@@ -39,7 +39,6 @@ const WHOLE = {
   look: v => { const vars = {}; for (const k of VARS) if (/^#[0-9a-f]{6}$/i.test(v?.vars?.[k] || "")) vars[k] = v.vars[k].toUpperCase(); return tight({ vars, theme: /^[a-z]{3,12}$/.test(v?.theme || "") ? v.theme : "", hide: list(v?.hide, HIDE), flakes: num(v?.flakes, 0, 3, undefined), face: FACES.includes(v?.face) && v.face !== "Limelight" ? v.face : "", logo: own(v?.logo) }); },
   volume: v => ({ v: num(v?.v, 0, 1.5, 1) }),
   games: v => { const art = {}, rules = {}; for (const g of PARTY) { if (/^[A-Z][\w-]{1,50}$/.test(v?.art?.[g] || "")) art[g] = v.art[g]; const r = v?.rules?.[g]; if (r) { const o = g === "imposter" ? tight({ min: num(r.min, 3, 10, undefined), rounds: num(r.rounds, 1, 3, undefined) }) : g === "codename" ? tight({ easy: num(r.easy, 0, 600, undefined), hard: num(r.hard, 0, 600, undefined) }) : {}; if (Object.keys(o).length) rules[g] = o; } } return tight({ order: list(v?.order, PARTY), off: list(v?.off, PARTY), art, rules }); },
-  santa: v => tight({ off: v?.off === true || undefined }),
   snow: v => tight({ off: v?.off === true || undefined, free: v?.free === true || undefined }),
   posts: v => { const o = {}; for (const k of POSTS) { const p = v?.[k]; if (p) { const x = tight({ off: p.off === true || undefined, t: line(p.t, 200), d: clean(p.d, 1200).trim(), f: line(p.f, 120), c: /^#[0-9a-f]{6}$/i.test(p.c || "") ? p.c : "" }); if (Object.keys(x).length) o[k] = x; } } return o; },
   book: v => { const closes = {}; for (const [y, ts] of Object.entries(v?.closes || {})) if (/^20\d\d$/.test(y) && num(ts, 1.7e9, 4e9, 0)) closes[y] = Math.round(Number(ts)); return tight({ closes }); }
@@ -49,7 +48,7 @@ const LOG_MOST = 120, FILE_MAX = 1.8e6, FILES_MAX = 60e6, HOLD = 120000;   // on
 
 // what the page itself needs; the rest stays on the server
 export function publicBook(b) {
-  const now = Date.now() / 1000, o = { rev: b.rev || 0 }; for (const k of ["words", "texts", "pics", "medals", "sounds", "home", "games", "santa", "snow", "book"]) if (b[k] && Object.keys(b[k]).length) o[k] = b[k];
+  const now = Date.now() / 1000, o = { rev: b.rev || 0 }; for (const k of ["words", "texts", "pics", "medals", "sounds", "home", "games", "snow", "book"]) if (b[k] && Object.keys(b[k]).length) o[k] = b[k];
   if (b.volume?.v != null && b.volume.v !== 1) o.volume = b.volume.v; if (b.look?.flakes != null) o.flakes = b.look.flakes;
   if (b.notice?.text && !b.notice.all && noticeOn(b.notice, now)) o.notice = 1; return o;
 }

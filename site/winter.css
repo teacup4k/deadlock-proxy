@@ -78,9 +78,7 @@ html.sb-on{-webkit-user-select:none;user-select:none}
 .sb-tally i{font-style:normal}.sb-tally span b{font-weight:700;font-size:18px;color:var(--ink);font-variant-numeric:tabular-nums}
 .sb-tally em{font-style:normal;color:var(--ink-3);font-weight:500}
 
-/* ---- a gift that gets shaken; somebody who cheated ---- */
-.rattle{animation:rattle .5s}
-@keyframes rattle{0%,100%{transform:none}15%{transform:rotate(-4deg) translateY(-6px)}30%{transform:rotate(4deg)}45%{transform:rotate(-3deg) translateY(-3px)}60%{transform:rotate(3deg)}80%{transform:rotate(-1.500deg)}}
+/* ---- somebody who cheated ---- */
 .btn.snowball.banned{background:#6B7F8D;border-color:#6B7F8D}
 .sb-ban{color:var(--loss)!important;font-weight:600!important}
 
@@ -116,7 +114,7 @@ html.sb-on{-webkit-user-select:none;user-select:none}
   .snowfall{display:none}
   .lights::before,.lights::after{animation:none;opacity:1}
   .hat{transition:none}
-  .op.hit .hat,.op.hit .frame,.op.hit .plaque,.rattle{animation:none}
+  .op.hit .hat,.op.hit .frame,.op.hit .plaque{animation:none}
 }
 /* the hats stick out over the top of the cards: leave them room */
 .live{margin-bottom:42px}.hwk-prev{margin-top:40px}

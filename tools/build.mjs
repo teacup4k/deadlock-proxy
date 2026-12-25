@@ -21,7 +21,7 @@ const PAGES = process.argv.includes("--whole") ? {} : {   // --whole: everything
  
   match: ["viewMatch"], player: ["viewPlayer"], boards: ["viewBoards", "viewRecordBook"], weekly: ["viewWeekly"], medals: ["viewMedals", "viewMedalEdit"], memories: ["viewMemories"],
   items: ["viewItems", "viewBroker", "openItem"], builds: ["viewBuilds", "viewBuild", "viewBuilder"], party: ["viewPlay", "viewWavelength", "viewImposter", "viewWhose", "viewQuestions"], codename: ["viewCodeName"], cards: ["viewCards"],
-  book: ["viewAlmanac", "almPlayer", "viewBook"], vs: ["viewVs"], pets: ["petFill"], santa: ["viewSanta", "showGift"], winter: ["viewWinter"], admin: ["viewOffice", "wordsOn"], test: ["viewTest"], door: ["openDoor", "openAccount"], games: ["viewGames"]
+  book: ["viewAlmanac", "almPlayer", "viewBook"], vs: ["viewVs"], winter: ["viewWinter", "openHat"], admin: ["viewOffice", "wordsOn"], test: ["viewTest"], door: ["openDoor", "openAccount"], games: ["viewGames"]
 };
 
 // ---------- the season's colours ----------
@@ -51,7 +51,7 @@ const put = (name, body) => { const e = path.extname(name), u = `/a/${path.basen
 // The book: its two shadows are flat, so they needn't be pictures of their own (as such each one is cut out with a mask, again and
 // again while a page turns: half the time it takes to draw it on a computer without graphics acceleration)
 const bookLib = () => { let t = read("lib/page-flip-2.0.7.js"); for (const m of ["${n.x-i}px, ${n.y-100}px", "${e.x-s}px, ${e.y-100}px"]) { const was = `translate3d(${m}, 0)`; if (t.split(was).length !== 2) throw new Error("page-flip.js has changed: look at bookLib in tools/build.mjs"); t = t.replace(was, () => `translate(${m})`); } return t; };
-const FILES = { "draw.js": put("draw.js", DEV ? read("draw.js") : (await esbuild.transform(read("draw.js"), { minify: true, target: "es2022", legalComments: "none", charset: "utf8" })).code), "rough.js": put("rough.js", read("lib/rough-4.6.6.js")), "page-flip.js": put("page-flip.js", bookLib()), ...Object.fromEntries(fs.readdirSync(`${SITE}/snd`).filter(f => f.endsWith(".mp3")).map(f => [`snd-${f.slice(0, -4)}`, put(`snd-${f}`, fs.readFileSync(`${SITE}/snd/${f}`))])), ...Object.fromEntries(fs.readdirSync(`${SITE}/pets`).filter(f => f.endsWith(".webp")).map(f => [`pet-${f.slice(0, -5)}`, put(`pet-${f}`, fs.readFileSync(`${SITE}/pets/${f}`))])) };
+const FILES = { "draw.js": put("draw.js", DEV ? read("draw.js") : (await esbuild.transform(read("draw.js"), { minify: true, target: "es2022", legalComments: "none", charset: "utf8" })).code), "rough.js": put("rough.js", read("lib/rough-4.6.6.js")), "page-flip.js": put("page-flip.js", bookLib()), ...Object.fromEntries(fs.readdirSync(`${SITE}/snd`).filter(f => f.endsWith(".mp3")).map(f => [`snd-${f.slice(0, -4)}`, put(`snd-${f}`, fs.readFileSync(`${SITE}/snd/${f}`))])) };
 
 // ---------- the squad's hero pictures: whole, and two squares from the top for the icons ----------
 const PNG = fs.readdirSync(ROOT).filter(f => f.endsWith(".png")).sort(), artCode = createHash("sha256"); for (const f of PNG) artCode.update(f).update(fs.readFileSync(`${ROOT}/${f}`));
@@ -71,13 +71,15 @@ fs.mkdirSync(`${OUT}/public${ART}`, { recursive: true }); for (const f of fs.rea
 // The game's own files are the same pictures under other names (synth_card.png is Pocket_card.png), and that's what a picked
 // player picture or a new hero links to. Six of ours are a different drawing (compared one by one, December 2026).
 const OTHER = new Set(["bull_card_critical", "punkgoat_card_gloat", "sumo_card", "sumo_card_gloat", "doorman_card_critical", "synth_card_critical"]), SAME = [];
-for (const [c, h] of /fromEntries\("([^"]+)"/.exec(read("faces.js"))[1].split(" ").map(x => x.split(":"))) for (const [k, g] of [["card", "card"], ["Gloat", "card_gloat"], ["Critical", "card_critical"]]) {
+// the game's name for a hero : ours
+const GAME_NAMES = "bull:Abrams fencer:Apollo bebop:Bebop punkgoat:Billy nano:Calico unicorn:Celeste deadpack:Danny drifter:Drifter sumo:Dynamo necro:Graves archer:Grey_Talon haze:Haze astro:Holliday inferno:Infernus tengu:Ivy kelvin:Kelvin spectre:Lady_Geist lash:Lash engineer:McGinnis vampirebat:Mina mirage:Mirage digger:Mo_&_Krill nurse:Harrow bookworm:Paige chrono:Paradox synth:Pocket ratking:Rat_King familiar:Rem gigawatt:Seven shiv:Shiv werewolf:Silver magician:Sinclair chessmaster:Solomon doorman:Doorman priest:Venator frank:Victor hornet:Vindicta viscous:Viscous kali:Vyper warden:Warden wraith:Wraith yamato:Yamato";
+for (const [c, h] of GAME_NAMES.split(" ").map(x => x.split(":"))) for (const [k, g] of [["card", "card"], ["Gloat", "card_gloat"], ["Critical", "card_critical"]]) {
   const mine = [h, h === "Billy" ? "Bily" : h].flatMap(n => [`${n}_${k}`, `${n}_${k}_`]).find(n => PNG.includes(`${n}.png`)), to = `${c}_${g}`; if (!mine || OTHER.has(to)) continue;
   SAME.push(to); for (const cut of ["", "-s", "-q"]) fs.copyFileSync(`${KEPT}/${mine.replace(/[^\w-]+/g, "_")}${cut}.webp`, `${OUT}/public${ART}${to}${cut}.webp`);
 }
 
 // ---------- the script ----------
-const src = wz(read("app.js")).replace("/*@MORE@*/", () => [read("faces.js"), wz(read("more.js")), `const SND_MAP = ${read("snd/sounds.js").trim()};`, `const PET_SIZE = ${read("pets/pets.js").trim()};`, ...["sound", "door", "gifts", "pets", "santa", "legend", "builds", "party", "codename", "cards", "yearbook", "office"].map(f => read(`${f}.js`))].join("\n"))
+const src = wz(read("app.js")).replace("/*@MORE@*/", () => [wz(read("more.js")), `const SND_MAP = ${read("snd/sounds.js").trim()};`, ...["sound", "door", "legend", "builds", "party", "codename", "cards", "yearbook", "office"].map(f => read(`${f}.js`))].join("\n"))
   .replaceAll("__VERSION__", VERSION).replaceAll("__ART__", ART).replace("__SAME_ART__", SAME.join(" ")).replace('"__FILES__"', JSON.stringify(FILES));
 const ast = acorn.parse(src, { ecmaVersion: "latest", ranges: true, locations: true });
 const outer = ast.body[0].expression?.callee, after = src.slice(ast.body[0].range[1]);          // (() => { everything })();  and the pointer-follow after it

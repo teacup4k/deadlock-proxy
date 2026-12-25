@@ -151,7 +151,7 @@ async function api(q, ttl = 60000, good) {
   return (await grab(q)).data;
 }
 // A finger is on a link, or the mouse rests on it: get the page's part and its data now, and it's there when the click comes
-const WARM = { games: ["games"], medals: ["medals", "type=medal_case"], weekly: ["weekly", "type=weekly_report"], boards: ["boards", "type=site_board&board=squad"], items: ["items"], memories: ["memories", "type=memories"], play: ["party"], yearbook: ["book", "type=almanac"], vs: ["vs"], match: ["match"], p: ["player"], santa: ["santa"], b: ["builds"] };
+const WARM = { games: ["games"], medals: ["medals", "type=medal_case"], weekly: ["weekly", "type=weekly_report"], boards: ["boards", "type=site_board&board=squad"], items: ["items"], memories: ["memories", "type=memories"], play: ["party"], yearbook: ["book", "type=almanac"], vs: ["vs"], match: ["match"], p: ["player"], b: ["builds"] };
 function warm(a) {
   if (!a || a.origin !== location.origin || a.pathname === location.pathname) return;
   const [x, y] = a.pathname.split("/").filter(Boolean), w = x === "items" && y === "build" ? ["builds"] : WARM[x]; if (!w) return;
@@ -166,7 +166,7 @@ function warm(a) {
 // with nothing else to do, fetch the other pages' parts, so they open at once (not on a phone that saves data)
 function warmAll() {
   if (navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType || "")) return;
-  const files = ["common", "player", "match", "games", "medals", "boards", "weekly", "memories", "items", "party", "codename", "book", "vs", "builds", "santa", "door", ...Object.keys(PARTS).filter(nm => nm.includes("-"))].flatMap(nm => PARTS[nm] ? [PARTS[nm].js, PARTS[nm].css] : []).filter(Boolean).concat(SFX.on ? FILES["snd-ui"] : []);
+  const files = ["common", "player", "match", "games", "medals", "boards", "weekly", "memories", "items", "party", "codename", "book", "vs", "builds", "door", ...Object.keys(PARTS).filter(nm => nm.includes("-"))].flatMap(nm => PARTS[nm] ? [PARTS[nm].js, PARTS[nm].css] : []).filter(Boolean).concat(SFX.on ? FILES["snd-ui"] : []);
   const idle = window.requestIdleCallback || (f => setTimeout(f, 300)), next = () => { const u = files.shift(); if (u) fetch(u, { priority: "low" }).then(r => r.arrayBuffer()).catch(() => { files.length = 0; }).finally(() => idle(next)); };
   idle(next); document.fonts?.load('40px "UnifrakturMaguntia"').catch(() => {});
 }
@@ -183,7 +183,7 @@ const waitWith = html => { const was = view.firstElementChild, me = token; setTi
 
 // WHAT NOBODY SEES STANDS STILL: animated parts further than a finger's width off the screen are paused
 const stillEye = "IntersectionObserver" in window ? new IntersectionObserver(es => { for (const e of es) e.target.classList.toggle("still", !e.isIntersecting); }, { rootMargin: "60px" }) : null;
-const STILL = ".roster>.op,.lgs,.santa,.pl-card,.case.velvet,.slot.legendary,.ident,.gx-wx.big,.skel";
+const STILL = ".roster>.op,.lgs,.pl-card,.case.velvet,.slot.legendary,.ident,.skel";
 let stillT = 0;
 function watchStill() { stillT = 0; view.querySelectorAll(STILL).forEach(el => { if (el.eyed) return; el.eyed = true; stillEye.observe(el); }); }
 if (stillEye) new MutationObserver(() => { stillT ||= setTimeout(watchStill, 250); }).observe(view, { childList: true, subtree: true });
@@ -277,7 +277,7 @@ const periodText = w => !w ? "" : w.start && w.end ? `${shortDay(w.start)} – $
 const TIERS_BY = tier => -TIERS.indexOf(tier);   // bigger = rarer
 let weekTries = 0;
 // the parts of the front page, in the order teacup wants them
-const HOME_PARTS = { date: ".fp-date", legend: "#legend,#lg-here", head: ".fp-top", roster: "#live,.roster", snow: ".sb-row", front: "#front", ads: "#ads", santa: "#santa", chase: "#chase", pulse: "#pulse", book: "#alm-ribbon", latest: ".orn,.home-latest" };
+const HOME_PARTS = { date: ".fp-date", legend: "#legend,#lg-here", head: ".fp-top", roster: "#live,.roster", snow: ".sb-row", front: "#front", chase: "#chase", pulse: "#pulse", book: "#alm-ribbon", latest: ".orn,.home-latest" };
 function homeOrder() {
   const H = SITE.home; if (!H) return; const at = k => [...view.querySelectorAll(`:scope>${HOME_PARTS[k].split(",").join(",:scope>")}`)];
   if (H.order) for (const k of [...H.order, ...Object.keys(HOME_PARTS).filter(x => !H.order.includes(x))]) for (const el of at(k)) view.append(el);
@@ -303,8 +303,6 @@ async function viewHome(soft) {
   view.innerHTML = intro + `<div id="live" hidden></div><div class="roster ${soft ? "" : "enter"}">${roster}</div>
     ${WINTER && !SITE.snow?.off ? `<div class="sb-row"><button class="btn snowball" type="button" id="sb-go" aria-pressed="${SB.on}">${esc(t("Throw snowballs"))}</button><div class="sb-tally" id="sb-tally"></div></div>` : ""}
     <section class="front" id="front" aria-label="${esc(t("The latest night"))}"><div class="skel" style="height:300px"></div><div class="skel" style="height:300px"></div></section>
-    <section class="ads" id="ads" aria-label="${esc(t("Advertisements"))}" hidden></section>
-    ${WINTER ? `<section class="santa" id="santa" aria-label="${esc(t("Secret Santa"))}" hidden></section>` : ""}
     <section class="chase" id="chase" hidden></section>
     <section class="pulse" id="pulse" aria-label="${esc(t("Squad pulse"))}"><div class="pl-grid">${Array.from({ length: 3 }, () => `<div class="skel" style="height:300px"></div>`).join("")}</div></section>
     ${almSeason() ? `<a class="alm-ribbon" href="/yearbook${ribbonNote() ? "#notes" : ""}" id="alm-ribbon"><span class="alm-rbusts">${d.players.map((p, i) => `<span style="--i:${i}">${img(thumb(p.photo, 200), p.name)}</span>`).join("")}</span>
@@ -318,7 +316,6 @@ async function viewHome(soft) {
   homeOrder();
   startLive();
   if (WINTER && $("#sb-go")) { $("#sb-go").addEventListener("click", sbToggle); sbTally(); sbButton(); if (!soft) sbLoad(); }
-  if (WINTER) { dressHome().then(homeAds); homeSanta($("#santa")).catch(e => { console.warn("gifts", e); $("#santa")?.remove(); }); }
   // the week wasn't counted yet (the server had just woken up): ask again shortly, a few times at most
   if (d.week_ready === false && weekTries < 4) { weekTries++; setTimeout(async () => { try { await siteData(true); if (location.pathname === "/" && site.week_ready) viewHome(true); else if (location.pathname === "/") viewHome(true); } catch (e) {} }, 4000); }
   homeFront(d).catch(() => { $("#front")?.remove(); const h = $("#fp-head"); if (h?.classList.contains("wait")) { h.textContent = t("The Fairfax five"); h.classList.remove("wait"); } });
@@ -872,8 +869,8 @@ async function viewPlayer(soft, name, tab = "file", arg) {
   view.dataset.file = p.id; view.dataset.rank = fake ? testRank : "";
   view.innerHTML = `${fake ? `<div class="note test-note">${esc(t("Test preview: {name} shown as {rank}. Nothing is saved.", { name: p.name, rank: fake.name }))} <a href="/test">${esc(t("Back to the test bench"))}</a> · <a href="/p/${slug(p.name)}">${esc(t("Real profile"))}</a></div>` : ""}
     <div class="pick" aria-label="${esc(t("Squad"))}">${d.players.map(x => `<a href="/p/${slug(x.name)}/${tab}" ${x.id === p.id ? 'aria-current="page"' : ""}>${img(thumb(x.photo, 56, 56), x.name)}${esc(x.name)}</a>`).join("")}</div>
-    <div class="file" style="margin-top:18px">
-      <div class="frame"><div class="frame-in">${img(thumb(p.photo, 520, 650), p.name)}${rankBadge(p)}</div></div>
+    <div class="file">
+      <div class="pf-pic">${hatFor(p)}<div class="frame"><div class="frame-in">${img(thumb(p.photo, 480, 640), p.name)}${rankBadge(p)}</div></div></div>
       <div class="ident">
         ${rankShow(p)}
         <div class="muted num" style="font:600 16px var(--cond)">${esc(t("Operative file · plays {hero}", { hero: p.identity_hero }))}</div>
@@ -898,10 +895,16 @@ async function viewPlayer(soft, name, tab = "file", arg) {
     const row = view.dataset.file === p.id && $(".ident .row");
     if (on && row && !row.querySelector(".live-chip")) row.insertAdjacentHTML("beforeend", `<span class="chip live-chip"><span class="live-dot"></span>${esc(t("Playing right now"))}</span>`);
   }).catch(() => {});
-  if (!fake) { pfForm(p); if (WINTER) dressProfile(p).then(() => view.dataset.file === p.id && giftShelf(p)); }
+  if (!fake) { pfForm(p); if (WINTER) Promise.all([authReady, winterReady]).then(() => view.dataset.file === p.id && pfHat(p)).catch(() => {}); }
   return fillTab($("#ptab"), p, tab, arg);
 }
 // the last 12 games as a strip of hero tiles under the player's name
+// your own page has a button for your hat; teacup has one on everybody's
+function pfHat(p) {
+  const el = $(".pf-pic"), mine = me() === p.name; el?.querySelector(".pf-hat")?.remove(); if (!el || !WINTER || !(mine || AUTH.user?.admin)) return;
+  el.insertAdjacentHTML("beforeend", `<button type="button" class="btn pf-hat">${esc(t(hatSpec(p).off ? "Put a hat on" : mine ? "Move my hat" : "Move their hat"))}</button>`);
+  el.querySelector(".pf-hat").addEventListener("click", () => openHat(p.name));
+}
 async function pfForm(p) {
   const el = $("#pf-form"); if (!el) return;
   try {
@@ -1371,7 +1374,7 @@ const itemLib = () => ITEM_LIB_P ||= api(`type=items_lib&b=${encodeURIComponent(
   ITEM_LIB = r; ITEM_BY_NAME = Object.fromEntries((r.items || []).map(x => [x.name, x])); ITEM_BY_ID = Object.fromEntries((r.items || []).map(x => [String(x.id), x])); return r;
 }).catch(e => { ITEM_LIB_P = null; throw e; });
 const medalItem = id => ITEM_BY_NAME[MEDAL_ITEM[id]] || null;
-function medalArt(tier, state, label = "", cat = "", id = "", pic = "") {   // pic: a picture of its own (the medals people make as gifts)
+function medalArt(tier, state, label = "", cat = "", id = "") {
   if (state === "missing") return `<svg class="medal-art stamp-art blind" viewBox="-2 -2 64 76" aria-hidden="true">
     <path d="${STAMP_PERF}" class="b-d"/><text x="30" y="43" text-anchor="middle" class="b-q">?</text></svg>`;
   const ink = STAMP_INK[tier] || STAMP_INK.common, icon = STAMP_ICON[cat] || STAMP_ICON[tier] || STAMP_ICON.common;
@@ -1384,7 +1387,7 @@ function medalArt(tier, state, label = "", cat = "", id = "", pic = "") {   // p
     <rect x="5" y="5" width="50" height="62" rx="1" class="s-frame"/>
     <rect x="8.5" y="8.5" width="43" height="41" class="s-pic"/>
     <path d="${STAMP_LINES}" class="s-eng"/>
-    ${pic || medalItem(id)?.image ? `<image href="${esc(pic || medalItem(id).image)}" x="11" y="10.5" width="38" height="37" preserveAspectRatio="xMidYMid meet" class="s-item"/>` : `<g class="s-icon" transform="translate(18 17)">${icon}</g>`}
+    ${medalItem(id)?.image ? `<image href="${esc(medalItem(id).image)}" x="11" y="10.5" width="38" height="37" preserveAspectRatio="xMidYMid meet" class="s-item"/>` : `<g class="s-icon" transform="translate(18 17)">${icon}</g>`}
     <text x="10" y="61.8" class="s-word">FAIRFAX</text><text x="50.5" y="62.6" text-anchor="end" class="s-val">${STAMP_VALUE[tier] ?? ""}</text>
     ${tier === "legendary" ? `<path d="M5 5h50L30 36z" class="s-foil"/>` : ""}
     ${post}</svg>`;
@@ -2726,7 +2729,7 @@ function impPickerGrid() {
 }
 
 // ============================================================
-// WINTER (html.winter, switched on by SITE_SEASON in worker.js): snow, lights, hats, snowballs, presents
+// WINTER (html.winter, switched on by SITE_SEASON in worker.js): snow, lights, hats, snowballs
 // ============================================================
 const WINTER = document.documentElement.classList.contains("winter");
 const SNOW = { on: store.get("ffx-snow") !== "off", fall: null };
@@ -2759,7 +2762,7 @@ function lettersOf(el, c) {
   for (let n; (n = walk.nextNode());) for (const x of n.data.matchAll(/\S+/g)) put(n, x.index, x.index + x[0].length);
   return createImageBitmap(m);
 }
-// colours that run through a name (gold on the legendary stage, and what a gift can do to a name)
+// colours that run through a name (gold on the legendary stage)
 async function runColours(el, o) {
   if (!el || el.querySelector(".run")) return; await document.fonts?.ready; if (!el.isConnected) return;
   const c = document.createElement("canvas"); c.className = "run"; c.setAttribute("aria-hidden", "true"); el.append(c); let cut = await lettersOf(el, c), was = c.clientWidth;
@@ -3479,7 +3482,7 @@ async function route(restoreY) {
   const section = sectionOf(parts);
   const soft = section === lastSection;          // same page, different tab/filter: keep the scroll position
   lastSection = section;
-  const tab = top === "match" ? "games" : ["p", "vs", "santa", "winter", "admin"].includes(top) ? "home" : ["wavelength", "imposter", "codename", "edit"].includes(top) ? "play" : top === "b" ? "items" : top || "home";
+  const tab = top === "match" ? "games" : ["p", "vs", "winter", "admin"].includes(top) ? "home" : ["wavelength", "imposter", "codename", "edit"].includes(top) ? "play" : top === "b" ? "items" : top || "home";
   document.querySelectorAll(".tabs a").forEach(a => { if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   const me = ++token;
   if (!soft) { sbSet(false); touched = false; clearTimeout(redrawT); }
@@ -3487,7 +3490,6 @@ async function route(restoreY) {
   if (!soft) { delete view.dataset.file; }
   view.classList.remove("news"); view.onclick = null; document.body.classList.remove("wide");
   if (!(["wavelength", "imposter", "codename"].includes(top) && parts[1]) && WV.ws) wvClose();
-  tuneStop?.();
   try {
     // medal stamps show their item, so have the item list ready (but never wait long for it)
     if (["medals", "p", "match"].includes(top)) await Promise.race([itemLib().catch(() => {}), new Promise(r => setTimeout(r, 2500))]);
@@ -3500,7 +3502,6 @@ async function route(restoreY) {
     else if (top === "boards") await viewBoards(soft, parts[1]);
     else if (top === "vs") await viewVs(soft, parts[1], parts[2]);
     else if (top === "winter") await viewWinter();
-    else if (top === "santa") await viewSanta();
     else if (top === "b" && parts[1]) await viewBuild(parts[1]);
     else if (top === "codename" && parts[1]) await viewCodeName(parts[1]);
     else if (top === "edit") await viewCards();
@@ -3520,7 +3521,7 @@ async function route(restoreY) {
     else if (top && top !== "site") view.innerHTML = `<div class="head"><div><h1>${esc(t("Page not found"))}</h1><p class="lede">${esc(t("There's nothing at this address. It may be an old link."))}</p></div></div><div class="row"><a class="btn" href="/">${esc(t("Go to the squad"))}</a><a class="btn" href="/games">${esc(t("History"))}</a><a class="btn" href="/play">${esc(t("Party games"))}</a></div>`;
     else await viewHome(soft);
     if (!site) siteData().catch(() => {});   // the header's "newest squad game" and your name, on every page
-    const titles = { admin: "The office", yearbook: "The Yearbook", vs: "Head to head", games: "History", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", codename: "Code Name", edit: "Code Name cards", santa: "Santa's workshop", winter: "Winter workshop", b: "Build", play: "Party games", test: "Test bench", items: "Items" };
+    const titles = { admin: "The office", yearbook: "The Yearbook", vs: "Head to head", games: "History", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", codename: "Code Name", edit: "Code Name cards", winter: "Winter workshop", b: "Build", play: "Party games", test: "Test bench", items: "Items" };
     document.title = `${(top === "p" || top === "yearbook") && parts[1] ? parts.slice(1, top === "p" ? 2 : 3).reverse().join(" ") + " · " : ""}${top !== "p" && Object.hasOwn(titles, top) ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
     if (restoreY != null && me === token) window.scrollTo({ top: restoreY });
   } catch (e) {
@@ -3556,7 +3557,7 @@ applyLang();
 snowInit();
 // texts that don't come from the script's own words (names, headlines, what the server wrote) and pictures that aren't drawn by img():
 // changed as they arrive on the page, and only if teacup changed any
-const NOT_WORDS = "script,style,textarea,input,.office,.gx-bubble";
+const NOT_WORDS = "script,style,textarea,input,.office";
 function swapIn(root) {
   if (SITE.texts) { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); for (let x = root.nodeType === 3 ? root : w.nextNode(); x; x = root.nodeType === 3 ? null : w.nextNode()) { const s = x.data.trim(), to = s && SITE.texts[s]; if (to != null && to !== s && !x.parentElement?.closest(NOT_WORDS)) { x.data = x.data.replace(s, () => to); x.was = s; } } }
   if (SITE.pics && root.querySelectorAll) for (const im of root.matches?.("img") ? [root] : root.querySelectorAll("img")) { if (im.closest(".office")) continue; const to = swapped(picName(im.getAttribute("src"))); if (to && im.getAttribute("src") !== to) im.src = to; }

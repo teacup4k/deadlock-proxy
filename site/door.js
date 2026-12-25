@@ -1,7 +1,7 @@
 // ============================================================
 // THE DOOR: the five come in with Discord, everybody else as a guest with a name and a hero's face
 // ============================================================
-// Looking around is free. Changing anything (pictures, memories, gifts, builds, words, snowballs) needs one of the five,
+// Looking around is free. Changing anything (pictures, memories, hats, builds, words, snowballs) needs one of the five,
 // signed in with Discord; the server checks it every time. A guest can sit down at the party games and nothing else.
 // AUTH: { configured, user: {name, admin} | null, guest: {id, name, hero, art, pic} | null, test: [names] on the test site }
 const ME_KEY = "ffx-me";
@@ -62,7 +62,7 @@ function openDoor({ only = "", why = "" } = {}) {
     dlg.addEventListener("click", async e => {
       if (e.target === dlg || e.target.closest("[data-shut]")) return dlg.close();
       if (e.target.closest("[data-out]")) { dlg.close(); return signOut(); }
-      const as = e.target.closest("[data-as]"); if (as) { as.disabled = true; await fetch("/auth/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ as: as.dataset.as }) }); authTake(await (await fetch("/auth/me", { cache: "no-store" })).json()); await santaBox(true).catch(() => {}); play("door"); dlg.close("in"); return; }
+      const as = e.target.closest("[data-as]"); if (as) { as.disabled = true; await fetch("/auth/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ as: as.dataset.as }) }); authTake(await (await fetch("/auth/me", { cache: "no-store" })).json()); play("door"); dlg.close("in"); return; }
       const h = e.target.closest("[data-hero]"); if (h) { S.hero = heroes.find(x => x.id === Number(h.dataset.hero)); if (!S.hero[S.art]) S.art = "card"; dlg.querySelectorAll("[data-hero]").forEach(b => b.setAttribute("aria-pressed", String(b === h))); play("tap"); return pass(); }
       const a = e.target.closest("[data-art]"); if (a) { S.art = a.dataset.art; play("tap"); return pass(); }
     });
@@ -81,7 +81,7 @@ function openDoor({ only = "", why = "" } = {}) {
 function doorAfter() {
   // at a table (or turned away from one a moment ago): sit down again as who you are now
   if (WV.room || (/^\/(codename|wavelength|imposter)\/./.test(location.pathname) && view.querySelector("[data-door]"))) { wvClose(); lastSection = null; return void route(); }
-  if (["", "memories", "santa", "winter", "medals"].includes(location.pathname.split("/")[1] || "") || /^\/(edit|play|b\/|items\/build|yearbook)/.test(location.pathname)) { forget(); const y = scrollY; lastSection = null; route(y); } }
+  if (["", "p", "memories", "winter", "medals"].includes(location.pathname.split("/")[1] || "") || /^\/(edit|play|b\/|items\/build|yearbook)/.test(location.pathname)) { forget(); const y = scrollY; lastSection = null; route(y); } }
 document.addEventListener("click", e => { const b = e.target.closest("[data-door]"); if (b) { e.preventDefault(); openDoor({ only: b.dataset.door === "squad" ? "squad" : "" }); } });
 
 // ---------- your account (top right): your picture, your page, sign out. Guests get their pass instead ----------
@@ -97,7 +97,7 @@ async function openAccount() {
     const q = ACCT.q.trim().toLowerCase(), list = ref.heroes.filter(h => !q || h.name.toLowerCase().includes(q)), hero = ref.heroes.find(h => h.id === ACCT.hero);
     dlg.innerHTML = `<div class="acct">
       <header class="acct-top">${img(thumb(p.photo, 200, 260), p.name, "acct-me")}<div><small>${esc(t(AUTH.test ? "Test site: standing in for" : "Signed in with Discord as"))}</small><h2>${esc(p.name)}</h2>
-        <div class="row"><a class="btn wv-go" href="/p/${slug(p.name)}" data-close>${esc(t("Open my profile"))}</a>${WINTER ? `<a class="btn" href="/santa" data-close>${esc(t("Gift workshop"))}</a>` : ""}${AUTH.user.admin ? `<a class="btn" href="/admin" data-close>${esc(t("The office"))}</a>` : ""}${WSET.can_edit ? `<a class="btn" href="/winter" data-close>${esc(t("Hats and opening time"))}</a>` : ""}${AUTH.test ? `<button class="btn" type="button" data-switch>${esc(t("Stand in for someone else"))}</button>` : ""}<button class="btn" type="button" data-signout>${esc(t("Sign out"))}</button></div></div>
+        <div class="row"><a class="btn wv-go" href="/p/${slug(p.name)}" data-close>${esc(t("Open my profile"))}</a>${AUTH.user.admin ? `<a class="btn" href="/admin" data-close>${esc(t("The office"))}</a>` : ""}${WSET.can_edit ? `<a class="btn" href="/winter" data-close>${esc(t("Everyone's hats"))}</a>` : ""}${AUTH.test ? `<button class="btn" type="button" data-switch>${esc(t("Stand in for someone else"))}</button>` : ""}<button class="btn" type="button" data-signout>${esc(t("Sign out"))}</button></div></div>
         <button class="acct-x" type="button" data-close aria-label="${esc(t("Close"))}">×</button></header>
       <h3>${esc(t("Change your picture"))}</h3>
       <p class="muted">${esc(t("Pick a hero, then its normal, gloat or critical art. Everyone sees it: on the site and in the bot's pictures."))}</p>
