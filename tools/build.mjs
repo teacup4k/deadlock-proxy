@@ -20,7 +20,7 @@ const worker = fs.readFileSync(`${ROOT}/worker.js`, "utf8"), VERSION = `${/CACHE
 const PAGES = process.argv.includes("--whole") ? {} : {   // --whole: everything in one piece, to check that cutting it up changes nothing
  
   match: ["viewMatch"], player: ["viewPlayer"], boards: ["viewBoards", "viewRecordBook"], weekly: ["viewWeekly"], medals: ["viewMedals", "viewMedalEdit"], memories: ["viewMemories"],
-  items: ["viewItems", "viewBroker", "openItem"], builds: ["viewBuilds", "viewBuild", "viewBuilder"], party: ["viewPlay", "viewWavelength", "viewImposter", "viewWhose", "viewQuestions"], words: ["viewWords", "viewWordList"],
+  items: ["viewItems", "viewBroker", "openItem"], builds: ["viewBuilds", "viewBuild", "viewBuilder"], party: ["viewPlay", "viewWavelength", "viewImposter", "viewWhose", "viewQuestions"], codename: ["viewCodeName"], cards: ["viewCards"],
   book: ["viewAlmanac", "almPlayer", "viewBook"], vs: ["viewVs"], santa: ["viewSanta", "showGift"], winter: ["viewWinter"], test: ["viewTest"], door: ["openDoor", "openAccount"], games: ["viewGames"]
 };
 
@@ -48,7 +48,7 @@ const wz = SEASON === "winter" ? s => winterize(s, KEEP) : s => s;
 // ---------- files with a code in their name ----------
 fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(`${OUT}/public/a`, { recursive: true });
 const put = (name, body) => { const e = path.extname(name), u = `/a/${path.basename(name, e)}.${code(body)}${e}`; fs.writeFileSync(`${OUT}/public${u}`, body); return u; };
-const FILES = { "rough.js": put("rough.js", read("lib/rough-4.6.6.js")), "page-flip.js": put("page-flip.js", read("lib/page-flip-2.0.7.js")), "sounds.mp3": put("sounds.mp3", fs.readFileSync(`${SITE}/snd/sounds.mp3`)), "grand.mp3": put("grand.mp3", fs.readFileSync(`${SITE}/snd/grand.mp3`)) };
+const FILES = { "draw.js": put("draw.js", DEV ? read("draw.js") : (await esbuild.transform(read("draw.js"), { minify: true, target: "es2022", legalComments: "none", charset: "utf8" })).code), "rough.js": put("rough.js", read("lib/rough-4.6.6.js")), "page-flip.js": put("page-flip.js", read("lib/page-flip-2.0.7.js")), "sounds.mp3": put("sounds.mp3", fs.readFileSync(`${SITE}/snd/sounds.mp3`)), "grand.mp3": put("grand.mp3", fs.readFileSync(`${SITE}/snd/grand.mp3`)) };
 
 // ---------- the squad's hero pictures: whole, and two squares from the top for the icons ----------
 const PNG = fs.readdirSync(ROOT).filter(f => f.endsWith(".png")).sort(), artCode = createHash("sha256"); for (const f of PNG) artCode.update(f).update(fs.readFileSync(`${ROOT}/${f}`));
@@ -74,7 +74,7 @@ for (const [c, h] of /fromEntries\("([^"]+)"/.exec(read("faces.js"))[1].split(" 
 }
 
 // ---------- the script ----------
-const src = wz(read("app.js")).replace("/*@MORE@*/", () => [read("faces.js"), wz(read("more.js")), `const SND_MAP = ${read("snd/sounds.js").trim()};`, ...["sound", "door", "gifts", "santa", "legend", "builds", "words"].map(f => read(`${f}.js`))].join("\n"))
+const src = wz(read("app.js")).replace("/*@MORE@*/", () => [read("faces.js"), wz(read("more.js")), `const SND_MAP = ${read("snd/sounds.js").trim()};`, ...["sound", "door", "gifts", "santa", "legend", "builds", "party", "codename", "cards"].map(f => read(`${f}.js`))].join("\n"))
   .replaceAll("__VERSION__", VERSION).replaceAll("__ART__", ART).replace("__SAME_ART__", SAME.join(" ")).replace('"__FILES__"', JSON.stringify(FILES));
 const ast = acorn.parse(src, { ecmaVersion: "latest", ranges: true, locations: true });
 const outer = ast.body[0].expression?.callee, after = src.slice(ast.body[0].range[1]);          // (() => { everything })();  and the pointer-follow after it
@@ -138,7 +138,7 @@ function sort(text, wrap = null) { for (const b of blocks(text)) {
   if (b.head.startsWith("@")) { add("app", `${b.head}{${b.in}}`); continue; }
   const by = {}; for (const s of commas(b.head)) (by[ownerOfSel(s)] ||= []).push(s);
   for (const [p, l] of Object.entries(by)) add(p, `${l.join(",")}{${b.in}}`); } }
-const styles = (SEASON === "winter" ? winterize(read("style.css") + read("ink.css")) + read("winter.css") : read("style.css") + read("ink.css")) + read("book.css") + read("club.css");
+const styles = (SEASON === "winter" ? winterize(read("style.css") + read("ink.css")) + read("winter.css") : read("style.css") + read("ink.css")) + read("book.css") + read("club.css") + read("party.css");
 // our own copies of the typefaces, each fetched only when a page uses it
 const FACE = [["Limelight", 400, "limelight"], ["Barlow", 400, "barlow-400"], ["Barlow", 500, "barlow-500"], ["Barlow", 600, "barlow-600"], ["Barlow Condensed", 500, "barlow-condensed-500"], ["Barlow Condensed", 600, "barlow-condensed-600"], ["Barlow Condensed", 700, "barlow-condensed-700"],
   ["UnifrakturMaguntia", 400, "unifrakturmaguntia"], ["Old Standard TT", 400, "old-standard-tt-400"], ["Old Standard TT", 700, "old-standard-tt-700"], ["Old Standard TT", "400 italic", "old-standard-tt-400-italic"], ["La Belle Aurore", 400, "la-belle-aurore"], ["Playfair Display SC", 900, "playfair-display-sc-900"], ["Josefin Sans", 600, "josefin-sans-600"], ["Playpen Sans Arabic", 400, "playpen-sans-arabic", "U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF"]];
@@ -147,13 +147,16 @@ const FONT = {}; let faces = ""; for (const [fam, w, file, range] of FACE) for (
 sort(faces + styles.replace(/\/\*[\s\S]*?\*\//g, ""));
 for (const [n, t] of frames) { const re = new RegExp(`(^|[^\\w-])${n}(?![\\w-])`), who = Object.keys(css).filter(p => re.test(css[p])); for (const p of who.includes("app") || !who.length ? ["app"] : who) css[p] = t + "\n" + css[p]; }
 // The snow caps, the lights, the pines, the paper's grain...: written as drawings (SVG) in the styles, but a drawing is a small
-// document the browser has to build and draw while the page is waiting. So each becomes a picture, small ones inside the styles.
+// document the browser has to build and draw while the page is waiting. So each becomes a picture, small ones inside the styles:
+// one dot for dot for ordinary screens and one for sharp ones, without any loss, so they look exactly like the drawing.
 const pics = new Map(), PICS = `${ROOT}/node_modules/.cache/fairfax/pics`; fs.mkdirSync(PICS, { recursive: true });
 async function picture(uri) {
   const svg = decodeURIComponent(uri.slice(uri.indexOf(",") + 1)), w = +(/^<svg[^>]* width='([\d.]+)'/.exec(svg)?.[1] || 0), h = +(/^<svg[^>]* height='([\d.]+)'/.exec(svg)?.[1] || 0); if (!w || !h) return null;
-  const grain = svg.includes("<filter"), k = grain || w * h > 100000 ? 1 : w * h < 6000 ? 3 : 2, f = `${PICS}/${code(svg + k + "5")}.webp`;
-  if (!fs.existsSync(f)) await sharp(Buffer.from(svg), { density: 72 * k }).resize(Math.round(w * k), Math.round(h * k), { fit: "fill" }).webp(grain || w * h > 250000 ? { quality: 40, alphaQuality: 25, effort: 6 } : w * h < 6000 ? { nearLossless: true, quality: 60, effort: 6 } : { quality: 80, alphaQuality: 80, effort: 6 }).toFile(f);
-  const b = fs.readFileSync(f), u = b.length < 2600 ? `data:image/webp;base64,${b.toString("base64")}` : put("pic.webp", b); return k === 1 ? `url(${u})` : `image-set(url(${u}) ${k}x)`;
+  const grain = svg.includes("feTurbulence"), at = async k => {
+    const f = `${PICS}/${code(svg + k + "7")}.webp`;
+    if (!fs.existsSync(f)) await sharp(Buffer.from(svg), { density: 72 * k }).resize(Math.round(w * k), Math.round(h * k), { fit: "fill" }).webp(grain ? { quality: 40, alphaQuality: 25, effort: 6 } : { lossless: true, effort: 6 }).toFile(f);
+    const b = fs.readFileSync(f); return `url(${b.length < 1800 ? `data:image/webp;base64,${b.toString("base64")}` : put("pic.webp", b)})`; };
+  return grain ? at(1) : `image-set(${await at(1)} 1x,${await at(w * h < 6000 ? 3 : 2)} ${w * h < 6000 ? 3 : 2}x)`;
 }
 async function drawn(s) {
   const re = /url\("(data:image\/svg\+xml,[^"]*)"\)/g; for (const m of s.matchAll(re)) if (!pics.has(m[1])) pics.set(m[1], await picture(m[1]));
@@ -166,8 +169,8 @@ for (const p of PART_NAMES) { if (!out[p]) continue; const c = css[p]?.trim() ? 
 const doors = Object.entries(DOOR).map(([n, p]) => `function ${n}(...a){return $go("${p}","${n}",a)}`).join("");
 const appText = `(()=>{"use strict";\n${doors}\n${body.map((n, i) => home[i] === "app" ? src.slice(...n.range) + "\n" : "").join("").replace('"__PARTS__"', JSON.stringify(PARTS))}Object.defineProperties($x,Object.getOwnPropertyDescriptors(${give([...wanted].filter(n => home[V[n].st] === "app" || DOOR[n]))}));})();${after}`;
 const APP = { js: put("app.js", await small(appText, "app")), css: put("app.css", await tidy(await drawn(css.app))) };
-const MAST = put("masthead.webp", fs.readFileSync(`${SITE}/masthead${SEASON ? `-${SEASON}` : ""}.webp`));   // drawn once by tools/masthead.mjs
-const page = html.replace("__MASTHEAD__", MAST).replace('<html lang="en"', () => `<html lang="en" class="${SEASON}"`).replace('content="#1A110B"', () => SEASON === "winter" ? 'content="#0E1B26"' : 'content="#1A110B"').replaceAll("__VERSION__", VERSION).replaceAll("__ART__", ART)
+const MASTS = fs.readdirSync(`${SITE}/masthead`).map(f => /^masthead(?:-(\w+?))?-(\d+)\.webp$/.exec(f)).filter(m => m && (m[1] || "") === SEASON).sort((a, b) => a[2] - b[2]).map(m => [put("masthead.webp", fs.readFileSync(`${SITE}/masthead/${m[0]}`)), m[2]]);   // drawn once by tools/masthead.mjs, one for every sharpness
+const page = html.replace("__MASTHEAD__", MASTS[0][0]).replace("__MASTHEADS__", MASTS.map(([u, w]) => `${u} ${w}w`).join(", ")).replace('<html lang="en"', () => `<html lang="en" class="${SEASON}"`).replace('content="#1A110B"', () => SEASON === "winter" ? 'content="#0E1B26"' : 'content="#1A110B"').replaceAll("__VERSION__", VERSION).replaceAll("__ART__", ART)
   .replace("__APP_CSS__", APP.css).replaceAll("__APP_JS__", APP.js).replace(/__FONT_([\w-]+)__/g, (_, f) => FONT[f] || (() => { throw new Error(`no typeface ${f}`); })()).replace(/\n\s+/g, "\n");
 fs.writeFileSync(`${OUT}/public/_headers`, `/a/*\n  Cache-Control: public, max-age=31536000, immutable\n  X-Content-Type-Options: nosniff\n/i/*\n  Cache-Control: public, max-age=31536000, immutable\n  X-Content-Type-Options: nosniff\n`);
 fs.writeFileSync(`${OUT}/site.mjs`, `// made by tools/build.mjs\nexport const PAGE = ${JSON.stringify(page)};\nexport const FILES = ${JSON.stringify(FILES)};\nexport const APP = ${JSON.stringify(APP)};\nexport const PARTS = ${JSON.stringify(PARTS)};\nexport const ART = ${JSON.stringify(ART)};\nexport const FONT = ${JSON.stringify(FONT)};\nexport const VERSION = ${JSON.stringify(VERSION)};\n`);

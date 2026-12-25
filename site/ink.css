@@ -233,7 +233,7 @@
 /* tablets: all nine sections fit across, nothing to swipe */
 @media (min-width:601px) and (max-width:1000px){
   .tabs{gap:3px;overflow:visible;padding-inline:2px}.tabs a{flex:1 1 auto;padding:10px 4px 9px;font-size:16px;letter-spacing:0;text-align:center}
-  .tabs .lg{display:none}.tabs .sm{display:inline}
+
   .subtabs{flex-wrap:wrap;overflow:visible;row-gap:0}
   .ptabs{gap:2px}.ptabs a{flex:1 1 auto;text-align:center;padding:9px 6px;font-size:16px}
 }
@@ -245,3 +245,7 @@
 @media (min-width:601px){.gf-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (min-width:1000px){.gf-dlg{width:min(1140px,calc(100vw - 24px))}.gf-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:20px 15px;padding:22px 22px 28px}.gf-card{aspect-ratio:160/256}.gf-face b{font-size:20px}}
 @media (max-width:600px){.fp-date{padding-top:16px}}
+
+/* ---- moving between pages (turnTo in more.js): the sheet that lay there, and the picture that flies to the new page ---- */
+.sheet.under{position:absolute;z-index:0;min-height:0;margin:0;pointer-events:none}
+.flying{position:fixed;z-index:150;pointer-events:none;max-width:none;filter:none}

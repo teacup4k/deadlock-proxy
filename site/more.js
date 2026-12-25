@@ -160,7 +160,7 @@ function paintHeat(P) {
     const el = view.querySelector(`.op[data-who="${CSS.escape(x.p.name)}"] .frame-in`), q = heatOf(x); if (!el || el.querySelector(".heat")) continue;
     if (!q) continue;
     el.classList.add(q.hot ? "hot" : "cold");
-    el.insertAdjacentHTML("beforeend", `${q.hot ? `<span class="embers" aria-hidden="true">${Array.from({ length: 5 }, (_, i) => `<i style="--x:${8 + (i * 37) % 86}%;--d:-${(i * .93) % 4}s;--t:${3 + (i % 4) * .6}s"></i>`).join("")}</span>` : frost()}<span class="heat ${q.hot ? "h" : "c"}"><span class="lg">${esc(q.txt)}</span><span class="sm">${esc(q.sm)}</span></span>`);
+    el.insertAdjacentHTML("beforeend", `${q.hot ? `<span class="embers" aria-hidden="true">${Array.from({ length: 9 }, (_, i) => `<i style="--x:${8 + (i * 37) % 86}%;--d:-${(i * .71) % 4}s;--t:${3 + (i % 4) * .6}s"></i>`).join("")}</span>` : frost()}<span class="heat ${q.hot ? "h" : "c"}"><span class="lg">${esc(q.txt)}</span><span class="sm">${esc(q.sm)}</span></span>`);
   }
 }
 // everything the last night gave us, as stories with a weight: the heaviest one is the headline
@@ -558,10 +558,34 @@ async function viewBook() {
 }
 
 // ============================================================
-// MOVING BETWEEN PAGES: the new page slides up and fades in the moment it's there (one layer that moves: nothing is drawn twice)
+// MOVING BETWEEN PAGES: the new sheet slides in over the one that lay there, and the picture you clicked flies to its place on it
 // ============================================================
-function turnTo(draw) {
+// Only the sheet and that one picture move. Nothing is photographed first (that's what made the browser's own page turns
+// stop for a moment), so it starts as soon as the new page is there.
+function turnTo(draw, from) {
   if (calm() || document.hidden || !view.animate) return draw();
-  const mo = new MutationObserver(() => { mo.disconnect(); view.getAnimations().forEach(a => a.id === "turn" && a.cancel()); view.animate([{ opacity: .15, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], { id: "turn", duration: 230, easing: "cubic-bezier(.2,.8,.2,1)" }); });
-  mo.observe(view, { childList: true }); setTimeout(() => mo.disconnect(), 4000); draw();
+  const under = document.createElement("div"); under.className = "sheet under"; under.setAttribute("aria-hidden", "true");
+  Object.assign(under.style, { left: `${view.offsetLeft}px`, top: `${view.offsetTop}px`, width: `${view.offsetWidth}px`, height: `${Math.min(view.offsetHeight, innerHeight + 300)}px` });
+  // the picture under the finger: the biggest one in what was clicked
+  const card = from?.closest?.(".slip,.op,.gc,.fp-brief,.ch-card,.fp-games a,.lgs-in"), spot = card?.querySelector(".frame,.fan,.gc-art,.fp-pic,.ch-art,.fp-hero,.lgs-art"), pic = spot && [...spot.querySelectorAll("img")].filter(x => x.naturalWidth && x.clientWidth > 30).sort((x, y) => y.clientWidth - x.clientWidth)[0];
+  const a = pic?.getBoundingClientRect(); let fly = null, moved = false;
+  if (a && a.bottom > 0 && a.top < innerHeight) {
+    const c = getComputedStyle(pic); fly = document.createElement("img"); fly.src = pic.currentSrc || pic.src; fly.alt = ""; fly.className = "flying"; Object.assign(fly.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px`, objectFit: c.objectFit, objectPosition: c.objectPosition }); document.body.append(fly);
+  }
+  const land = () => {
+    const box = view.querySelector(".mx-banner,.file .frame"); if (!box) return;
+    // the same hero on the new page (it may be another picture of them, or a small one); if they aren't there, off to the middle
+    const who = u => decodeURIComponent(u || "").split("/").pop().replace(/_*(card|gloat|critical).*$|[-.].*$/i, "").toLowerCase(), all = [...box.querySelectorAll("img")], to = all.find(x => x.src === fly.src) || all.find(x => who(x.src) === who(fly.src)) || box, b = to.getBoundingClientRect(), slid = new DOMMatrixReadOnly(getComputedStyle(view).transform).m41, f = fly; fly = null; if (!b.width) return f.remove();
+    const x = b.left - slid + b.width / 2 - a.left - a.width / 2, y = b.top + b.height / 2 - a.top - a.height / 2, k = to === box ? 1 : b.height / a.height, how = { duration: 380, easing: "cubic-bezier(.3,.9,.3,1)" };
+    f.animate([{ transform: "none" }, { transform: `translate(${x}px,${y}px) scale(${k})` }], { ...how, fill: "forwards" }).finished.catch(() => {}).finally(() => f.remove());
+    if (to === box) f.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: "forwards" }); else to.animate([{ opacity: 0 }, { opacity: 0, offset: .7 }, { opacity: 1, offset: .9 }, { opacity: 1 }], how.duration);
+  };
+  const look = () => {
+    if (fly) land();
+    if (!moved) { moved = true; view.before(under); view.getAnimations().forEach(x => x.id === "turn" && x.cancel()); view.animate([{ opacity: 0, transform: "translateX(34px)" }, { opacity: 1, transform: "none" }], { id: "turn", duration: 360, easing: "cubic-bezier(.2,.8,.2,1)" }).finished.catch(() => {}).finally(() => under.remove()); }
+    if (!fly) mo.disconnect();
+  };
+  const mo = new MutationObserver(look); mo.observe(view, { childList: true });
+  setTimeout(() => { mo.disconnect(); if (fly) { const f = fly; fly = null; f.animate([{ opacity: 1 }, { opacity: 0 }], 200).finished.catch(() => {}).finally(() => f.remove()); } }, 1200);
+  draw();
 }

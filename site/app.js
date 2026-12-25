@@ -155,7 +155,7 @@ function warm(a) {
 // with nothing else to do, fetch the other pages' parts, so they open at once (not on a phone that saves data)
 function warmAll() {
   if (navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType || "")) return;
-  const files = ["common", "player", "match", "games", "medals", "boards", "weekly", "memories", "items", "party-words", "party", "book", "vs", "builds", "words", "santa", "door"].flatMap(nm => PARTS[nm] ? [PARTS[nm].js, PARTS[nm].css] : []).filter(Boolean);
+  const files = ["common", "player", "match", "games", "medals", "boards", "weekly", "memories", "items", "party", "codename", "book", "vs", "builds", "santa", "door", ...Object.keys(PARTS).filter(nm => nm.includes("-"))].flatMap(nm => PARTS[nm] ? [PARTS[nm].js, PARTS[nm].css] : []).filter(Boolean).concat(SFX.on ? FILES["sounds.mp3"] : []);
   const idle = window.requestIdleCallback || (f => setTimeout(f, 300)), next = () => { const u = files.shift(); if (u) fetch(u, { priority: "low" }).then(r => r.arrayBuffer()).catch(() => { files.length = 0; }).finally(() => idle(next)); };
   idle(next); document.fonts?.load('40px "UnifrakturMaguntia"').catch(() => {});
 }
@@ -315,7 +315,7 @@ function dayLabel(t0) {
 }
 async function viewGames(soft) {
   const mine = token;
-  const intro = `<div class="head"><div><h1>${esc(t("Squad games"))}</h1><p class="lede">${esc(t("Every recent game with at least one of the five in it, newest first. Open one for its full scoreboard."))}</p></div></div>`;
+  const intro = `<div class="head"><div><h1>${esc(t("History"))}</h1><p class="lede">${esc(t("Every recent game with at least one of the five in it, newest first. Open one for its full scoreboard."))}</p></div></div>`;
   if (!soft) waitWith(intro + skeleton(8, 120));
   const d = await siteData();
   if (mine !== token) return;
@@ -765,7 +765,7 @@ async function viewMatch(soft, id, who) {
   const fp = who ? m.players.find(p => p.squad && p.name && p.name.toLowerCase() === String(who).toLowerCase()) : null;
   const squad = m.players.filter(p => p.squad).sort((a, b) => (b === fp) - (a === fp) || (a.place ?? 99) - (b.place ?? 99));
   const order = fp ? [fp.team, 1 - fp.team] : [0, 1];
-  view.innerHTML = `${mxIcons()}<div class="mx-topbar"><a class="back" href="${fp ? `/p/${slug(fp.name)}` : "/games"}">${esc(fp ? t("Back to {name}'s file", { name: fp.name }) : t("Back to squad games"))}</a>
+  view.innerHTML = `${mxIcons()}<div class="mx-topbar"><a class="back" href="${fp ? `/p/${slug(fp.name)}` : "/games"}">${esc(fp ? t("Back to {name}'s file", { name: fp.name }) : t("Back to the history"))}</a>
       <span class="dc-row">${m.image ? `<button class="btn" type="button" data-pic="${esc((fp && m.images?.[fp.id]) || m.image)}" data-cap="${esc(t("Match {id} for Discord", { id: m.match_id }))}">${esc(t("Discord picture"))}</button>` : ""}${dcBtn("match", { match: m.match_id, player: fp?.name })}</span></div>
     ${mxBanner(m, fp)}
     ${mxTaleHtml(m)}
@@ -1386,7 +1386,7 @@ function holderRow(b, squad) {
 }
 // the medal hangs from the card's top edge; claimed ones tilt and catch the light under the mouse
 // a legendary stamp you own: gold foil that catches the light and tilts in 3D under the pointer
-const holo = art => `<span class="holo"><span class="holo-in">${art}<i class="holo-foil"></i><i class="holo-glare"></i><i class="spark s1"></i><i class="spark s2"></i><i class="spark s3"></i></span></span>`;
+const holo = art => `<span class="holo"><i class="holo-sh"><i></i></i><span class="holo-in">${art}<i class="holo-foil"></i><i class="holo-glare"></i><i class="spark s1"></i><i class="spark s2"></i><i class="spark s3"></i></span></span>`;
 (() => {
   try { document.documentElement.style.setProperty("--stamp-mask", `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='-2 -2 64 76'><path d='${STAMP_PERF}'/></svg>`)}")`); } catch (e) {}
   let on = null;
@@ -1399,6 +1399,9 @@ const holo = art => `<span class="holo"><span class="holo-in">${art}<i class="ho
     h.style.setProperty("--hmx", `${(x * 100).toFixed(1)}%`); h.style.setProperty("--hmy", `${(y * 100).toFixed(1)}%`);
   }, { passive: true });
   document.addEventListener("pointerleave", off); document.addEventListener("pointerdown", e => { if (!e.target.closest?.(".holo")) off(); });
+  // it rings when you come near it: the mouse over the stamp or its velvet, or a finger on it
+  let rang = null; const near = e => { const c = e.target.closest?.(".holo,.case.velvet"), h = c?.matches(".holo") ? c : c?.querySelector(".holo") || null; if (h === rang) return; rang = h; if (h && (SND.ctx?.state === "running" || e.type === "pointerdown")) play("foil", { vol: .35 }); };
+  document.addEventListener("pointerover", e => { if (e.pointerType === "mouse") near(e); }, { passive: true }); document.addEventListener("pointerdown", e => { if (e.pointerType !== "mouse") { rang = null; near(e); } }, { passive: true });
 })();
 const hang = (tier, state, label, cat, id) => `<span class="hang ${state}">${medalArt(tier, state, label, cat, id)}<span class="shine"></span></span>`;
 // The top of a medal card. Claimed: the medal on velvet under a spotlight (it turns toward the mouse).
@@ -1808,14 +1811,14 @@ function startRankFx(el) {
   // sparks and smoke as a few dozen small elements the GPU animates on its own (no per-frame script)
   const power = tier - 8, W = broken.W, H = broken.H, cx = broken.cx, cy = broken.cy, br = broken.notches;
   const rn = (a, b) => a + Math.random() * (b - a), f = v => v.toFixed(1);
-  const parts = [], few = innerWidth < 720 ? .5 : .75;    // half as many on a phone
-  for (let i = 0; i < (6 + power * 3) * few; i++) {             // smoke rolling up off the edges and out of the breaks
+  const parts = [];
+  for (let i = 0; i < 6 + power * 3; i++) {             // smoke rolling up off the edges and out of the breaks
     const nt = br.length && i % 3 === 0 ? br[i % br.length] : null;
     const x = nt ? nt.x : (i % 2 ? rn(10, W - 10) : (i % 4 < 2 ? 4 : W - 4)), y = nt ? nt.y : (i % 2 ? rn(0, 20) : rn(20, H * .7));
     const dx = nt ? nt.nx * rn(20, 40) : rn(-16, 16), dy = nt ? nt.ny * rn(20, 40) - rn(30, 50) : -rn(60, 100);
     parts.push(`<b class="sm" style="left:${f(x)}px;top:${f(y)}px;--dx:${f(dx)}px;--dy:${f(dy)}px;--d:${rn(2.8, 4.4).toFixed(2)}s;--del:-${rn(0, 4).toFixed(2)}s;--a:${(rn(.35, .55) + power * .06).toFixed(2)};--s:${rn(.8, 1.3).toFixed(2)}"></b>`);
   }
-  for (let i = 0; i < (12 + power * 7) * few; i++) {            // sparks round the emblem and spitting out of the breaks
+  for (let i = 0; i < 12 + power * 7; i++) {            // sparks round the emblem and spitting out of the breaks
     const nt = br.length && i % 4 === 0 ? br[i % br.length] : null;
     let x, y, dx, dy;
     if (nt) { x = nt.x; y = nt.y; const sp = rn(50, 110); dx = nt.nx * sp + rn(-20, 20); dy = nt.ny * sp + rn(-20, 10) - 30; }
@@ -2287,10 +2290,10 @@ function wvConnect(room) {
   ws.onmessage = e => {
     let m; try { m = JSON.parse(e.data); } catch (x) { return; }
     if (m.t === "door") { ws.onclose = null; WV.room = null; AUTH.user = null; AUTH.guest = null; meChip(); wvWho().then(w => { if (w) { WV.who = w; wvConnect(room); } }); return; }
-    if (m.t === "state" && m.game === "words") cwOnState(m);
+    if (m.t === "state" && m.game === "codename") cwOnState(m);
     else if (m.t === "state" && m.game === "imposter") impOnState(m);
     else if (m.t === "eye") impOnEye(m.name);
-    else if (m.t === "err") { if (!(WV.game === "words" && cwErr(m.text))) { toast(t(m.text)); sfx.error(); } }
+    else if (m.t === "err") { if (!(WV.game === "codename" && cwErr(m.text))) { toast(t(m.text)); sfx.error(); } }
     else if (m.t === "state") {
       const prev = WV.st; WV.st = m; wvSounds(prev, m);
       const g = m.guesses[m.you];
@@ -2446,45 +2449,6 @@ async function wvRef(box) {
 }
 const TIERS_ITEM = [1, 2, 3, 4, 5];
 const wvWho = () => needPlayer(t("Everyone at the table needs a name. Sign in, or come in as a guest."));
-// ---------- party games hub: Code Words, Wavelength and Imposter, the live tables, and the lists of words and questions ----------
-const GAMES = {
-  words: { name: "Code Words", blurb: "Two sides, 25 words on the table. Your spymaster says one word and a number, you find the words it's for, and nobody touches the assassin. Easy or Hard, with our own words in it.", min: 2 },
-  wavelength: { name: "Wavelength", blurb: "One of you sees where the target sits between two ideas and gives a hint. Everyone turns their own needle to match.", min: 2 },
-  imposter: { name: "Imposter", blurb: "Everyone gets the same secret hero except one. Give one-word clues, then vote out who's faking it.", min: 3 }
-};
-// little drawings for the games: a half-turned table for Code Words, a dial for Wavelength, a line-up with one faker for Imposter
-const PARTY_ART = {
-  words: `<svg viewBox="0 0 220 132">${Array.from({ length: 15 }, (_, i) => { const x = 4 + (i % 5) * 43, y = 6 + Math.floor(i / 5) * 42, k = "a--b-b-a--x-ba-"[i], f = { a: "#E3A33B", b: "#4F8FDF", x: "#1A1013", "-": "#F8F0DC" }[k]; return `<g><rect x="${x}" y="${y + 2}" width="38" height="35" rx="4" fill="rgba(10,24,36,.35)"/><rect x="${x}" y="${y}" width="38" height="35" rx="4" fill="${f}"/>${k === "-" ? `<rect x="${x + 7}" y="${y + 15}" width="${[24, 18, 22][i % 3]}" height="5" rx="1.500" fill="#4A4232"/>` : k === "x" ? `<path transform="translate(${x + 7} ${y + 5.500})" d="M11 1.500h2v5.300h4.600v2.300h-3V17L12 22.500 9.400 17V9.100h-3V6.800H11z" fill="#E4564B"/>` : k === "a" ? `<path transform="translate(${x + 7} ${y + 5.500})" d="M2.600 7.200l5 4.300L12 3.800l4.400 7.700 5-4.300L19.400 17H4.600zM4.800 18.600h14.400v2.200H4.800z" fill="#4A2B05"/>` : `<path transform="translate(${x + 7} ${y + 5.500})" d="M15.800 2.700a9.600 9.600 0 1 0 5.600 13.600A8 8 0 0 1 15.800 2.700z" fill="#0A2550"/>`}</g>`; }).join("")}</svg>`,
-  wavelength: `<svg viewBox="0 0 160 96"><path d="M10 88 A70 70 0 0 1 150 88" fill="#E8DBC0" stroke="#5E4A2E" stroke-width="3"/>
-    <path d="M80 88 L36.6 33.1 A70 70 0 0 1 60.3 20.8Z" fill="#E8B04A"/><path d="M80 88 L60.3 20.8 A70 70 0 0 1 99.7 20.8Z" fill="#D2584A"/><path d="M80 88 L99.7 20.8 A70 70 0 0 1 123.4 33.1Z" fill="#E8B04A"/>
-    <line x1="80" y1="88" x2="96" y2="26" stroke="#1C140D" stroke-width="4" stroke-linecap="round"/><circle cx="80" cy="88" r="8" fill="#1C140D"/></svg>`,
-  imposter: `<svg viewBox="0 0 160 96">${[0, 1, 2, 3].map(i => { const x = 22 + i * 38, bad = i === 2; return `<circle cx="${x}" cy="40" r="14" fill="${bad ? "#9A2B22" : "#5E4A2E"}"/><path d="M${x - 19} 86 Q${x - 19} 58 ${x} 58 Q${x + 19} 58 ${x + 19} 86Z" fill="${bad ? "#9A2B22" : "#5E4A2E"}"/>${bad ? `<text x="${x}" y="47" text-anchor="middle" font-size="20" font-weight="700" fill="#FFE9E4" font-family="Georgia,serif">?</text>` : ""}`; }).join("")}</svg>`
-};
-async function viewPlay() {
-  wvClose();
-  await siteData().catch(() => {});
-  view.innerHTML = `<div class="head"><div><h1>${esc(t("Party games"))}</h1><p class="lede">${esc(t("Games for the squad to play together on Discord. Everyone opens the same table, no codes or passwords."))}</p></div></div>
-    <div class="party-grid">${Object.entries(GAMES).map(([key, g]) => `<article class="party-card ${key}">
-      <span class="party-art" aria-hidden="true">${PARTY_ART[key]}</span>
-      <h2>${esc(t(g.name))}</h2><p>${esc(t(g.blurb))}</p><small>${esc(t("{n}+ players", { n: g.min }))}</small>
-      <div class="row"><a class="btn wv-go" href="/${key}/SQUAD">${esc(t("Join the squad table"))}</a><button class="btn link" type="button" data-newtable="${key}">${esc(t("Start a separate table"))}</button></div></article>`).join("")}
-      <article class="party-card whose"><span class="party-art wg-art-faces" aria-hidden="true">${(site?.players || []).map((p, i) => `<i style="--i:${i}">${img(thumb(p.photo, 120, 120), "")}</i>`).join("")}<b>?</b></span>
-        <h2>${esc(t("Whose game?"))}</h2><p>${esc(t("A real game from the ledger, one clue at a time: their items first, the hero last. Guess which of the five played it, early for more points. Ten rounds, play any time."))}</p><small>${esc(t("1 player · on your own"))}</small>
-        <div class="row"><a class="btn wv-go" href="/play/whose">${esc(t("Play now"))}</a></div></article></div>
-    <section class="party-live"><h2 class="mx-h2">${esc(t("Tables open now"))}</h2><div id="wv-rooms"><p class="muted">${esc(t("Looking…"))}</p></div></section>
-    <p class="party-more"><a class="btn" href="/play/words">${esc(t("Our Code Words"))}</a> <a class="btn" href="/play/questions">${esc(t("Wavelength questions"))}</a></p>`;
-  view.querySelectorAll("[data-newtable]").forEach(b => b.addEventListener("click", () => navigate(`/${b.dataset.newtable}/${wvCode()}`)));
-  const load = async () => {
-    const el = $("#wv-rooms"); if (!el) return;
-    try {
-      const r = await (await fetch("/wavelength/rooms", { cache: "no-store" })).json();
-      el.innerHTML = r.rooms?.length ? `<ul class="wv-roomlist">${r.rooms.map(x => { const g = x.game || "wavelength";
-        return `<li><a href="/${g}/${esc(x.code)}"><b>${esc(t(GAMES[g]?.name || g))} · ${esc(x.code === "SQUAD" ? t("squad table") : t("table {c}", { c: x.code }))}</b><span>${esc(x.players.join(", "))}</span><small>${esc(x.phase === "lobby" ? t("waiting to start") : t("round {n}", { n: x.round }))}</small><em>${esc(t("Join"))}</em></a></li>`; }).join("")}</ul>`
-        : `<p class="muted">${esc(t("Nobody is playing right now. Join a squad table and send the link."))}</p>`;
-    } catch (e) { el.innerHTML = `<p class="muted">${esc(t("Couldn't load the list."))}</p>`; }
-  };
-  load(); const iv = setInterval(() => { if (!$("#wv-rooms")) clearInterval(iv); else load(); }, 8000);
-}
 // the Wavelength question deck, on its own page
 function viewQuestions() {
   wvClose();
@@ -2721,15 +2685,51 @@ function impPickerGrid() {
 // WINTER (html.winter, switched on by SITE_SEASON in worker.js): snow, lights, hats, snowballs, presents
 // ============================================================
 const WINTER = document.documentElement.classList.contains("winter");
-const SNOW = { on: store.get("ffx-snow") !== "off" };
+const SNOW = { on: store.get("ffx-snow") !== "off", fall: null };
+// ---------- what is painted in a thread of its own (draw.js) ----------
+// stage(canvas, "snow" | "gold" | "glow", what it needs to know) hands the canvas over. It paints only while somebody can see it,
+// follows the canvas when its size changes, and is thrown away with it. Somebody who asked for less motion gets one still picture.
+const HANDS_OVER = "Worker" in window && "OffscreenCanvas" in window && "transferControlToOffscreen" in HTMLCanvasElement.prototype;
+let handP = null, handN = 0;
+const theHand = () => handP ||= (HANDS_OVER ? Promise.resolve(new Worker(FILES["draw.js"])).then(w => (m, mv = []) => w.postMessage(m, mv)) : addFile("script", { src: FILES["draw.js"] }).then(() => m => self.$draw(m)))
+  .then(post => { if (matchMedia("(hover:none)").matches) post({ pace: 28 }); return post; });
+function stage(c, kind, tell = () => ({})) {
+  const id = ++handN; let post = null, ro = null, io = null, want = true, seen = true;
+  const fit = () => { const w = c.clientWidth, h = c.clientHeight; if (w && h) post({ id, size: [w, h, Math.min(devicePixelRatio || 1, Math.max(1, Math.min(2, Math.sqrt(2.4e6 / (w * h)))))], o: tell() }); };
+  const end = () => { ro?.disconnect(); io?.disconnect(); post?.({ id, end: true }); post = null; };
+  theHand().then(p => {
+    if (!c.isConnected) return; post = p; const oc = HANDS_OVER ? c.transferControlToOffscreen() : c; post({ id, kind, canvas: oc, once: calm(), o: tell() }, HANDS_OVER ? [oc] : []);
+    ro = new ResizeObserver(() => post && fit()); ro.observe(c); c.fit = () => post && fit();
+    io = new IntersectionObserver(es => { if (!c.isConnected) return end(); seen = es.at(-1).isIntersecting; if (!calm()) post?.({ id, run: want && seen }); }, { rootMargin: "80px" }); io.observe(c);
+  }).catch(e => console.warn("draw", e));
+  return { say: m => post?.({ id, say: m }), run: v => { want = v; post?.({ id, run: want && seen }); }, end };
+}
+// The letters of an element, cut out of nothing: every word where the page itself has put it. draw.js lets colours run through them.
+// The element's own text stays underneath (it can be read, copied and found, and it's there before the colours are)
+function lettersOf(el, c) {
+  const box = c.getBoundingClientRect(), w = c.clientWidth, h = c.clientHeight, k = box.width / w || 1, q = Math.min(3, devicePixelRatio || 1), s = getComputedStyle(el), m = document.createElement("canvas"); m.width = Math.ceil(w * q); m.height = Math.ceil(h * q);
+  const g = m.getContext("2d"), r = document.createRange(), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); g.scale(q, q); g.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`; if (s.letterSpacing !== "normal" && "letterSpacing" in g) g.letterSpacing = s.letterSpacing;
+  const up = g.measureText("Mg").fontBoundingBoxAscent, put = (n, a, b) => { r.setStart(n, a); r.setEnd(n, b); const at = [...r.getClientRects()].filter(x => x.width); if (at.length > 1 && b - a > 1) { for (let i = a; i < b; i++) put(n, i, i + 1); return; } if (at[0]) g.fillText(n.data.slice(a, b), (at[0].left - box.left) / k, (at[0].top - box.top) / k + up); };
+  for (let n; (n = walk.nextNode());) for (const x of n.data.matchAll(/\S+/g)) put(n, x.index, x.index + x[0].length);
+  return createImageBitmap(m);
+}
+// colours that run through a name (gold on the legendary stage, and what a gift can do to a name)
+async function runColours(el, o) {
+  if (!el || el.querySelector(".run")) return; await document.fonts?.ready; if (!el.isConnected) return;
+  const c = document.createElement("canvas"); c.className = "run"; c.setAttribute("aria-hidden", "true"); el.append(c); let cut = await lettersOf(el, c), was = c.clientWidth;
+  stage(c, "run", () => { if (c.clientWidth !== was) { was = c.clientWidth; lettersOf(el, c).then(b => { cut = b; c.fit?.(); }); } return { ...o, cut }; });
+}
 // each player's own winter colours: their hat, their present
 const WCOLOR = { teacup: ["#C9932B", "#FFF3D2"], zes: ["#2B6FA8", "#E8F3FB"], SamaBv: ["#B0302F", "#FBEDEA"], ali: ["#2F7A52", "#EAF6EE"], elyas: ["#7A4AA6", "#F3EAFB"] };
 function snowInit() {
   if (!WINTER) return;
-  // the snow is two pictures that slide (winter.css): nothing here runs while it falls
-  document.body.insertAdjacentHTML("afterbegin", `<div class="snowfall" aria-hidden="true"><i></i><i></i></div><div class="lights" aria-hidden="true"></div>`);
+  document.body.insertAdjacentHTML("afterbegin", `<canvas class="snowfall" aria-hidden="true"></canvas><div class="lights" aria-hidden="true"></div>`);
   const side = $("#me-chip")?.parentElement;
-  const run = () => document.documentElement.classList.toggle("snow-off", !SNOW.on);
+  // it starts to fall as soon as the page itself is up
+  const run = () => { document.documentElement.classList.toggle("snow-off", !SNOW.on); SNOW.fall?.run(SNOW.on); };
+  if (!calm()) { const start = () => setTimeout(() => { SNOW.fall = stage($(".snowfall"), "snow"); SNOW.fall.run(SNOW.on); }, 60); document.readyState === "complete" ? start() : addEventListener("load", start); }
+  // moving the mouse stirs the air a little
+  let mx = null, push = 0, due = 0; addEventListener("pointermove", e => { if (e.pointerType !== "mouse") return; if (mx != null) push += (e.clientX - mx) * .004; mx = e.clientX; due ||= setTimeout(() => { due = 0; if (push && SNOW.on) SNOW.fall?.say({ wind: push }); push = 0; }, 40); }, { passive: true });
   if (side) {
     const row = document.createElement("div"); row.className = "mast-tools"; side.prepend(row);
     row.innerHTML = `<button class="snow-btn snd-btn" type="button" data-snd>${SPEAKER}<span></span></button><button class="snow-btn" id="snow-btn" type="button">${FLAKE}<span></span></button>`; row.append($("#me-chip")); sfxPaint(row.querySelector("[data-snd]"));
@@ -3401,29 +3401,30 @@ async function tabRivals(box, p) {
 
 let token = 0, lastSection = null;
 const sectionOf = parts => { const top = parts[0] || ""; return top === "p" ? `p:${(parts[1] || "").toLowerCase()}` : top === "match" ? `match:${parts[1]}` : top === "yearbook" ? `yearbook:${(parts[1] || "").toLowerCase()}` : top === "site" ? "" : top; };
-function navigate(href, replace) {
+function navigate(href, replace, from) {
   try { history.replaceState({ ...(history.state || {}), y: scrollY }, ""); } catch (e) {}
   if (replace) history.replaceState({ y: 0 }, "", href); else history.pushState({ y: 0 }, "", href);
   if (sectionOf(location.pathname.split("/").filter(Boolean).map(decodeURIComponent)) === lastSection) return route();
-  turnTo(() => route());
+  turnTo(() => route(), from);
 }
 async function route(restoreY) {
   // the Almanac is the Yearbook now: old /almanac links land on the same page
   if (/^\/almanac(\/|$)/.test(location.pathname)) try { history.replaceState(history.state, "", location.pathname.replace(/^\/almanac/, "/yearbook") + location.search); } catch (e) {}
+  if (/^\/(words|play\/words)(\/|$)/.test(location.pathname)) try { history.replaceState(history.state, "", location.pathname.startsWith("/play") ? "/edit" : location.pathname.replace(/^\/words/, "/codename")); } catch (e) {}   // Code Name used to be called Code Words
   if (/^\/items\/build\/?$/.test(location.pathname) && /[?&](b|add|h)=/.test(location.search)) try { history.replaceState(history.state, "", `/items/build/edit${location.search}`); } catch (e) {}   // links from the old builder
   const parts = location.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const top = parts[0] === "site" ? "" : (parts[0] || "");
   const section = sectionOf(parts);
   const soft = section === lastSection;          // same page, different tab/filter: keep the scroll position
   lastSection = section;
-  const tab = top === "match" ? "games" : ["p", "vs", "santa", "winter"].includes(top) ? "home" : ["wavelength", "imposter", "words"].includes(top) ? "play" : top === "b" ? "items" : top || "home";
+  const tab = top === "match" ? "games" : ["p", "vs", "santa", "winter"].includes(top) ? "home" : ["wavelength", "imposter", "codename", "edit"].includes(top) ? "play" : top === "b" ? "items" : top || "home";
   document.querySelectorAll(".tabs a").forEach(a => { if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   const me = ++token;
   if (!soft) { sbSet(false); touched = false; clearTimeout(redrawT); }
   if (!soft && restoreY == null && me > 1) window.scrollTo({ top: 0 });
   if (!soft) { delete view.dataset.file; }
   view.classList.remove("news"); view.onclick = null; document.body.classList.remove("wide");
-  if (!(["wavelength", "imposter", "words"].includes(top) && parts[1]) && WV.ws) wvClose();
+  if (!(["wavelength", "imposter", "codename"].includes(top) && parts[1]) && WV.ws) wvClose();
   tuneStop?.();
   try {
     // medal stamps show their item, so have the item list ready (but never wait long for it)
@@ -3440,13 +3441,13 @@ async function route(restoreY) {
     else if (top === "winter") await viewWinter();
     else if (top === "santa") await viewSanta();
     else if (top === "b" && parts[1]) await viewBuild(parts[1]);
-    else if (top === "words" && parts[1]) await viewWords(parts[1]);
-    else if (top === "play" && parts[1] === "words") await viewWordList();
+    else if (top === "codename" && parts[1]) await viewCodeName(parts[1]);
+    else if (top === "edit") await viewCards();
     else if (top === "yearbook" || top === "almanac") await viewAlmanac(soft, parts[1]);
     else if (top === "memories") await viewMemories(soft);
     else if (top === "play" && parts[1] === "questions") await viewQuestions();
     else if (top === "play" && parts[1] === "whose") await viewWhose();
-    else if (top === "play" || (["wavelength", "words", "imposter"].includes(top) && !parts[1])) await viewPlay();
+    else if (top === "play" || (["wavelength", "codename", "imposter"].includes(top) && !parts[1])) await viewPlay();
     else if (top === "wavelength") await viewWavelength(soft, parts[1]);
     else if (top === "imposter" && parts[1]) await viewImposter(parts[1]);
     else if (top === "items" && parts[1] === "build") await (parts[2] === "edit" ? viewBuilder() : viewBuilds());
@@ -3454,10 +3455,10 @@ async function route(restoreY) {
     else if (top === "items" && parts[1] === "christmas") await viewItems(true);
     else if (top === "items") await viewItems();
     else if (top === "test") await viewTest();
-    else if (top && top !== "site") view.innerHTML = `<div class="head"><div><h1>${esc(t("Page not found"))}</h1><p class="lede">${esc(t("There's nothing at this address. It may be an old link."))}</p></div></div><div class="row"><a class="btn" href="/">${esc(t("Go to the squad"))}</a><a class="btn" href="/games">${esc(t("Squad games"))}</a><a class="btn" href="/play">${esc(t("Party games"))}</a></div>`;
+    else if (top && top !== "site") view.innerHTML = `<div class="head"><div><h1>${esc(t("Page not found"))}</h1><p class="lede">${esc(t("There's nothing at this address. It may be an old link."))}</p></div></div><div class="row"><a class="btn" href="/">${esc(t("Go to the squad"))}</a><a class="btn" href="/games">${esc(t("History"))}</a><a class="btn" href="/play">${esc(t("Party games"))}</a></div>`;
     else await viewHome(soft);
     if (!site) siteData().catch(() => {});   // the header's "newest squad game" and your name, on every page
-    const titles = { yearbook: "The Yearbook", vs: "Head to head", games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", words: "Code Words", santa: "Santa's workshop", winter: "Winter workshop", b: "Build", play: "Party games", test: "Test bench", items: "Items" };
+    const titles = { yearbook: "The Yearbook", vs: "Head to head", games: "History", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", codename: "Code Name", edit: "Code Name cards", santa: "Santa's workshop", winter: "Winter workshop", b: "Build", play: "Party games", test: "Test bench", items: "Items" };
     document.title = `${(top === "p" || top === "yearbook") && parts[1] ? parts[1] + " · " : ""}${top !== "p" && titles[top] ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
     if (restoreY != null && me === token) window.scrollTo({ top: restoreY });
   } catch (e) {
@@ -3476,7 +3477,7 @@ document.addEventListener("click", e => {
   if (!href || !href.startsWith("/") || href.startsWith("//") || href.startsWith("/?") || href.startsWith("/auth/") || (a && (a.target || a.hasAttribute("download")))) return;
   if (a && a.hasAttribute("disabled")) { e.preventDefault(); return; }
   e.preventDefault();
-  if (href !== location.pathname + location.search) navigate(href);
+  if (href !== location.pathname + location.search) navigate(href, false, e.target);
 });
 view.addEventListener("click", e => { if (e.target.closest("[data-retry]")) { forget(); site = null; lastSection = null; route(); } });
 view.addEventListener("keydown", e => {
@@ -3493,22 +3494,6 @@ applyLang();
 snowInit();
 // keep the status line honest while the page stays open
 setInterval(() => { if (!document.hidden) grab("type=site_data").then(r => { if (r.changed) redraw(); }).catch(() => {}); }, 120000);
-// ---------- how much may move ----------
-// Snow, glitter and auras are moved by the graphics chip and cost nothing there. A browser without one (or with it switched off)
-// draws every frame with the processor, and then they'd make the whole page stutter. So they start once the page is up and the
-// browser has shown it can take them: a quick question to the chip first, then two looks at the frame rate. The answer is kept.
-const FX = "ffx-fx", fx = on => document.documentElement.classList.toggle("fx", on && !calm());
-const frames = (ms = 900) => new Promise(ok => { let c = 0, t0 = 0; const f = now => { t0 ||= now; c++; now - t0 < ms ? requestAnimationFrame(f) : ok((c - 1) * 1000 / (now - t0)); }; requestAnimationFrame(f); });
-async function fxTest() {
-  if (calm() || document.hidden) return;
-  let gl = null; try { gl = document.createElement("canvas").getContext("webgl", { failIfMajorPerformanceCaveat: true }); gl?.getExtension("WEBGL_lose_context")?.loseContext(); } catch (e) {}
-  if (!gl) { store.set(FX, "0"); return fx(false); }
-  if (store.get(FX) === "0" && Math.random() > .2) return;      // it was too slow here before: only try again now and then
-  fx(true); let slow = 0;
-  for (const wait of [1500, 4000]) { await new Promise(r => setTimeout(r, wait)); if (document.hidden) return; if (await frames() < 42) slow++; }
-  store.set(FX, slow === 2 ? "0" : "1"); if (slow === 2) fx(false);
-}
-addEventListener("load", () => { if (store.get(FX) === "1") setTimeout(fx, 250, true); setTimeout(() => (window.requestIdleCallback || setTimeout)(fxTest), 1200); });
 // the masthead goes on the screen first, then the page; what it will need is already on its way
 siteData().catch(() => {});
 if (document.hidden) route(); else requestAnimationFrame(() => setTimeout(route));

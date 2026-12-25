@@ -14,7 +14,7 @@ function legendStage(P, mc) {
   const x = P.find(q => q.p.name === e.nm), row = x && (x.rows.find(r => String(r.id) === String(e.match)) || x.rows.filter(r => r.start <= e.at + 5).sort((a, b) => b.start - a.start)[0]), hero = row && x.h.heroes[row.hero] || [];
   const holders = e.b.holders, seen = store.get("ffx-legend-seen") === e.key, art = hero[2] || hero[1] || photoOf(e.nm), when = nightOf(e.at) === nightOf(Date.now() / 1000) ? t("Today") : nightOf(e.at) === nightOf(Date.now() / 1000) - 1 ? t("Yesterday") : new Date(e.at * 1000).toLocaleDateString("en-GB", { weekday: "long" });
   el.dataset.key = e.key; el.hidden = false; el.className = `lgs ${seen ? "" : "veiled"}`; el.removeAttribute("aria-hidden"); el.setAttribute("aria-label", t("A new legendary medal"));
-  el.innerHTML = `<span class="lgs-glow" aria-hidden="true"></span><div class="lgs-in"><span class="lgs-rays" aria-hidden="true"></span><span class="lgs-art" aria-hidden="true">${art ? img(thumb(art, 420), "") : ""}</span><span class="lgs-dust" aria-hidden="true"><i></i><i></i></span>
+  el.innerHTML = `<canvas class="lgs-glow" aria-hidden="true"></canvas><div class="lgs-in"><span class="lgs-art" aria-hidden="true">${art ? img(thumb(art, 420), "") : ""}</span><canvas class="lgs-gold" aria-hidden="true"></canvas>
       <a class="lgs-stamp" href="/medals/legendary" aria-label="${esc(t("See the medal"))}">${holo(medalArt("legendary", "have", "", e.b.cat, e.b.id))}</a>
       <div class="lgs-txt"><p class="lgs-rib"><span>${esc(t("New legendary medal"))}</span></p><h2><span>${esc(t("{name} earns", { name: e.nm }))}</span><b>${esc(medalName(e.b.id, e.b.name))}</b></h2>
         <p class="lgs-how">${esc(medalHow(e.b.id, e.b.how))}${row ? `. ${esc(when)}, ${esc(t("as {h}", { h: hero[0] || "?" }))}, <span class="nb">${row.k}/${row.d}/${row.a}</span>` : ""}</p>
@@ -22,7 +22,11 @@ function legendStage(P, mc) {
         <div class="row">${row ? `<a class="btn" href="${matchHref(row.id, e.nm)}">${esc(t("Open the game"))}</a>` : ""}<a class="btn ghost" href="/p/${slug(e.nm)}/album">${esc(t("{name}'s medals", { name: e.nm }))}</a>${dcBtn("medals", { player: e.nm }, "Post it")}</div></div>
       ${L0.length > 1 ? `<p class="lgs-more">${esc(t("Also this week:"))} ${L0.slice(1, 4).map(o => `<a href="/p/${slug(o.nm)}/album">${face(o.nm, 48)}<span>${esc(o.nm)}, ${esc(medalName(o.b.id, o.b.name))}</span></a>`).join("")}</p>` : ""}
       ${seen ? "" : `<button type="button" class="lgs-veil"><i class="vl"></i><i class="vr"></i><i class="vt"></i><span><b>${esc(t("Somebody earned a legendary medal"))}</b><em>${esc(t("Lift the curtain"))}</em></span></button>`}</div>`;
+  // the gold (draw.js): rays and dust on the stage, and the light that runs round its frame
+  const small = () => innerWidth <= 820, reach = () => { const x = Math.max(0, Math.min(small() ? 43 : 68, Math.floor((document.documentElement.clientWidth - el.offsetWidth) / 2))); el.style.setProperty("--gx", `${x}px`); return x; }; reach();
+  stage(el.querySelector(".lgs-gold"), "gold", () => { const s = el.querySelector(".lgs-stamp"); return { at: [s.offsetLeft + s.offsetWidth / 2, s.offsetTop + s.offsetHeight / 2] }; });
+  stage(el.querySelector(".lgs-glow"), "glow", () => { const x = reach(), up = small() ? 43 : 68, out = small() ? 9 : 16; return { in: [x - out, up - out, x - out, up - out], round: small() ? 26 : 34, blur: small() ? 13 : 20, hide: out + 6 }; });
+  runColours(el.querySelector("h2 b"), { turn: 100, wide: 2.4, speed: .44, stops: [[0, "#C08A2A"], [.16, "#FFE59A"], [.27, "#FFFBE6"], [.4, "#E3B04A"], [.52, "#B8781F"], [.68, "#FFE9A8"], [.78, "#FFF8DC"], [1, "#C08A2A"]] });
   el.querySelector(".lgs-veil")?.addEventListener("click", ev => { const v = ev.currentTarget; v.disabled = true; store.set("ffx-legend-seen", e.key); play("legend", { late: 3 }); play("foil", { at: 1.1 }); el.classList.remove("veiled"); el.classList.add("lift"); if (!calm()) { const c = document.createElement("div"); c.className = "lgs-conf"; c.innerHTML = impConfetti(44); el.querySelector(".lgs-in").append(c); setTimeout(() => c.remove(), 5200); } setTimeout(() => { v.remove(); el.classList.remove("lift"); }, calm() ? 0 : 2400); });
-  el.querySelector(".lgs-stamp").addEventListener("pointerenter", () => { if (SND.ctx?.state === "running") play("foil", { vol: .35 }); });
   return e;
 }

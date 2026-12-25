@@ -3,7 +3,7 @@ import { PAGE, FILES, APP, PARTS, ART, FONT } from "./dist/site.mjs";
 // what the Durable Object does for the gifts, the builds and the word game
 import { Santa, SANTA_OPEN } from "./server/santa.mjs";
 import { Builds, fromGame, countItems } from "./server/builds.mjs";
-import { cwInit, cwView, cwMessage, cwDeal, cwTimeUp, cwLists, cwPublic, cwEdit } from "./server/codewords.mjs";
+import { cnInit, cnView, cnMessage, cnMissing, cnDeal, cnTimeUp, cardsOf, cardsEdit, cardsFirst, cardsPublic, cardPicPut, cardPicGet, CARD_EDITORS } from "./server/codename.mjs";
 // ============================================================
 // GLOBAL CONFIGURATION & TUNING
 // Optimized for Cache-First Architecture (~10 players)
@@ -9822,7 +9822,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "93";
+const SITE_BUILD = "94";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10068,7 +10068,7 @@ async function squadLiveMatches(env) {
 }
 
 const SITE_HOSTS = new Set(["fairfaxstats.com", "www.fairfaxstats.com"]);
-const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|words|play|test|p|match|vs|yearbook|almanac|winter|santa|b|site)(\/|$)/;   // /almanac: the Yearbook's old address
+const SITE_PATH = /^\/(games|medals|weekly|boards|items|memories|wavelength|imposter|codename|words|edit|play|test|p|match|vs|yearbook|almanac|winter|santa|b|site)(\/|$)/;   // /almanac: the Yearbook's old address
 
 // One match, trimmed down for the website's scoreboard (the full scoreboard JSON is over 1 MB).
 const SITE_LANES = { 1: "Yellow", 4: "Blue", 6: "Green" };
@@ -10256,7 +10256,7 @@ const SITE_MANIFEST = {
   name: "Fairfax Squad Ledger", short_name: "Fairfax", description: "The squad's Deadlock games, ranks, medals and party games.",
   start_url: "/", scope: "/", display: "standalone", background_color: "#1A110B", theme_color: "#1A110B",
   icons: [{ src: `${ART}icon-192.png`, sizes: "192x192", type: "image/png", purpose: "any" }, { src: `${ART}icon-512.png`, sizes: "512x512", type: "image/png", purpose: "any" }, { src: `${ART}icon-512.png`, sizes: "512x512", type: "image/png", purpose: "maskable" }],
-  shortcuts: [{ name: "Squad games", url: "/games" }, { name: "Party games", url: "/play" }, { name: "Weekly", url: "/weekly" }]
+  shortcuts: [{ name: "History", url: "/games" }, { name: "Party games", url: "/play" }, { name: "Weekly", url: "/weekly" }]
 };
 const PREVIEW_BOTS = /discordbot|twitterbot|facebookexternalhit|slackbot|telegrambot|whatsapp|linkedinbot|embedly|redditbot|skypeuripreview|vkshare|mastodon/i;
 const attr = v => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -10266,13 +10266,13 @@ async function sitePreview(url, env, ctx) {
   const base = { url: `https://fairfaxstats.com${url.pathname}` };
   if (top === "imposter" && parts[1]) return { ...base, title: "Imposter · Fairfax party games", desc: "Join the table: everyone gets the same secret hero except one. Give clues, vote out the faker." };
   if (top === "wavelength" && parts[1]) return { ...base, title: "Wavelength · Fairfax party games", desc: "Join the table: one of you gives a hint, everyone turns their needle to match." };
-  if (top === "words" && parts[1]) return { ...base, title: "Code Words · Fairfax party games", desc: "Join the table: two teams, 25 words, one assassin. Squad and guests welcome." };
+  if ((top === "codename" || top === "words") && parts[1]) return { ...base, title: "Code Name · Fairfax party games", desc: "Join the table: two teams, 25 cards, one assassin. It takes four. Squad and guests welcome." };
   if (top === "b" && parts[1]) {
     const b = await siteTimeout(findBuild(parts[1], env, ctx).catch(() => null), 4000, null); if (!b) return null;
     return { ...base, title: `${b.name} · ${heroName(b.hero)} build`, desc: `${b.by ? `By ${b.by}. ` : ""}${countItems(b)} items${b.ab.length ? ", with the ability order" : ""}. ${b.desc}`.trim().slice(0, 240), image: posterImageUrl(PUBLIC_ORIGIN, `type=build_svg&id=${b.id}&e=${b.upd}`, 0, { bucketMs: 864e5 * 30 }) };
   }
   if (top === "santa") return { ...base, title: "Secret Santa · Fairfax", desc: "The squad's gifts. Each one changes something on the site for the person it's for." };
-  if (top === "play") return { ...base, title: "Party games · Fairfax", desc: "Code Words, Wavelength and Imposter, right in the browser. Guests welcome." };
+  if (top === "play") return { ...base, title: "Party games · Fairfax", desc: "Code Name, Wavelength, Imposter and Whose game?, right in the browser. Guests welcome." };
   if (top === "yearbook" || top === "almanac") {
     const year = almanacYear(), nm = Object.values(SQUAD_MAP).find(v => v.toLowerCase() === String(parts[1] || "").toLowerCase());
     return { ...base, url: `https://fairfaxstats.com/yearbook${nm ? `/${nm.toLowerCase()}` : ""}`, title: nm ? `${nm}'s ${year} · The Fairfax Yearbook` : `The Fairfax Yearbook · ${year}`, desc: nm ? `Every game ${nm} played this year: heroes, best game, streaks, teammates and the year month by month.` : "The squad's year in review: every game, the superlatives, the duos and the year month by month.",
@@ -10299,7 +10299,7 @@ async function sitePreview(url, env, ctx) {
   }
   return null;
 }
-const OWN_PATH = /^\/(auth|assets|a|i|wavelength\/(rooms|cards|ws)|snowballs|winter\/settings|santa\/box|play\/words\/list|robots\.txt|manifest\.webmanifest)(\/|$)/;   // not pages
+const OWN_PATH = /^\/(auth|assets|a|i|wavelength\/(rooms|cards|ws)|snowballs|winter\/settings|santa\/box|play\/cards|robots\.txt|manifest\.webmanifest)(\/|$)/;   // not pages
 // what a page is going to ask for: named in the page's head, so the browser fetches it while the script is still on its way.
 // A browser that has been here before shows what it kept (ffx_k) and only asks whether there's news.
 const PAGE_DATA = { "": ["type=site_data", "type=medal_case", "type=memories", ...Object.values(SQUAD_MAP).map(n => `type=history_all&player=${encodeURIComponent(n)}`)], games: ["type=site_data"], medals: ["type=site_data", "type=medal_case"], weekly: ["type=site_data", "type=weekly_report"],
@@ -10316,7 +10316,7 @@ function sitePage(url, env, request, m = null) {
       .replace(/(<meta property="og:url" content=")[^"]*/, (_, a) => a + attr(m.url));
     if (m.image) html = html.replace(/(<meta property="og:image" content=")[^"]*/, (_, a) => a + attr(m.image));
   }
-  if (isTestSite(env)) html = html.replace("<title>", "<title>TEST · ").replace(/<body([^>]*)>/, `<body$1><a href="https://fairfaxstats.com/" style="position:fixed;left:10px;bottom:10px;z-index:99999;padding:7px 13px;border-radius:999px;background:#B02A20;color:#FFFDF7;font:700 14px/1.2 sans-serif;text-decoration:none;box-shadow:0 3px 12px rgba(0,0,0,.45)">TEST SITE · build ${SITE_BUILD} · open the live one</a>`);
+  if (isTestSite(env)) html = html.replace("<title>", "<title>TEST · ").replace(/<body([^>]*)>/, `<body$1><style>.testbit{position:fixed;left:10px;bottom:10px;z-index:99999;padding:7px 13px;border-radius:999px;background:#B02A20;color:#FFFDF7;font:700 14px/1.2 sans-serif;text-decoration:none;box-shadow:0 3px 12px rgba(0,0,0,.45)}@media(max-width:900px){.testbit{position:absolute;left:auto;right:8px;bottom:auto;top:6px;padding:5px 11px;font-size:12px}}</style><a class="testbit" href="https://fairfaxstats.com/">TEST SITE · build ${SITE_BUILD} · open the live one</a>`);
   // the page is always asked for: it names the files, and those are kept for a year
   return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": isTestSite(env) ? "no-store" : "no-cache", ...SITE_SECURITY_HEADERS } });
 }
@@ -10404,9 +10404,9 @@ async function siteAsset(path, env) {
   return new Response(r.body, { status: r.status, headers: h });
 }
 // which part of the script a page needs (PAGES in tools/build.mjs): the browser is told at once, so it's there when it's wanted
-const PAGE_PART = { games: "games", match: "match", p: "player", boards: "boards", weekly: "weekly", medals: "medals", memories: "memories", items: "items", b: "builds", play: "party", wavelength: "party", imposter: "party", words: "words", yearbook: "book", almanac: "book", vs: "vs", santa: "santa", winter: "winter", test: "test" };
+const PAGE_PART = { games: "games", match: "match", p: "player", boards: "boards", weekly: "weekly", medals: "medals", memories: "memories", items: "items", b: "builds", play: "party", wavelength: "party", imposter: "party", codename: "codename", words: "codename", edit: "cards", yearbook: "book", almanac: "book", vs: "vs", santa: "santa", winter: "winter", test: "test" };
 function partLinks(pathname) {
-  const [a, b] = pathname.split("/").filter(Boolean), first = a === "items" && b === "build" ? "builds" : a === "play" && b === "words" ? "words" : PAGE_PART[a], all = new Set();
+  const [a, b] = pathname.split("/").filter(Boolean), first = a === "items" && b === "build" ? "builds" : a === "play" && b === "words" ? "cards" : PAGE_PART[a], all = new Set();
   (function take(p) { if (!PARTS[p] || all.has(p)) return; all.add(p); (PARTS[p].on || []).forEach(take); })(first);
   const title = ["book", "weekly"].includes(first) ? `<link rel="preload" href="${FONT.unifrakturmaguntia}" as="font" type="font/woff2" crossorigin>` : "";   // the newspaper's own title face
   return title + [...all].map(p => `<link rel="preload" href="${PARTS[p].js}" as="script">${PARTS[p].css ? `<link rel="preload" href="${PARTS[p].css}" as="style">` : ""}`).join("");
@@ -10587,12 +10587,27 @@ export default {
       const r = await lobby.fetch("https://wave/winter", request.method === "POST" ? { method: "POST", body: JSON.stringify(await request.json().catch(() => ({}))) } : undefined), v = await r.json();
       return new Response(JSON.stringify({ ...v, can_edit: can, demo: demo || undefined }), { status: r.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
-    // Secret Santa, the squad's builds and the word lists: all kept in the lobby object. Who's asking is decided here,
-    // from the cookie, never from what the page says.
-    if (["/santa/box", "/play/words/list"].includes(url.pathname) && env.WAVE) {
-      const lobby = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)), u = await sessionUser(request, env), what = url.pathname.split("/")[1] === "play" ? "cwords" : url.pathname.split("/")[1];
-      const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
-      return lobby.fetch(`https://wave/${what}`, { method: "POST", body: JSON.stringify({ ...body, write: request.method === "POST", who: u?.name || null, admin: !!u?.admin }) });
+    // Secret Santa and the cards of Code Name: kept in the lobby object. Who's asking is decided here, from the cookie, never
+    // from what the page says; what they may do is decided in server/*.mjs.
+    if (url.pathname === "/santa/box" && env.WAVE) {
+      const u = await sessionUser(request, env), body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
+      return env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/santa", { method: "POST", body: JSON.stringify({ ...body, write: request.method === "POST", who: u?.name || null, admin: !!u?.admin }) });
+    }
+    if (url.pathname.startsWith("/play/cards") && env.WAVE) {
+      const lobby = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)), pic = /^\/play\/cards\/pic\/([a-z0-9]{1,16})\.\d+$/.exec(url.pathname)?.[1];
+      if (pic) {   // a card's picture never changes under the same address
+        const r = await lobby.fetch(`https://wave/cardpic?id=${pic}`); if (!r.ok) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+        return new Response(r.body, { headers: { "Content-Type": r.headers.get("Content-Type"), "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" } });
+      }
+      const u = await sessionUser(request, env), may = CARD_EDITORS.includes(u?.name);
+      if (request.method === "POST" && url.pathname === "/play/cards/pic") {
+        if (!may) return new Response(JSON.stringify({ error: "Only teacup and zes can change the cards." }), { status: u ? 403 : 401, headers: { "Content-Type": "application/json" } });
+        if (Number(request.headers.get("Content-Length")) > 320000) return new Response(JSON.stringify({ error: "That picture is too heavy." }), { status: 413, headers: { "Content-Type": "application/json" } });
+        return lobby.fetch(`https://wave/cardpic?${new URLSearchParams({ id: url.searchParams.get("id") || "", mode: url.searchParams.get("mode") || "", cut: url.searchParams.get("cut") || "", who: u.name })}`, { method: "POST", body: await request.arrayBuffer() });
+      }
+      if (url.pathname !== "/play/cards") return new Response("Not found", { status: 404 });
+      const r = await lobby.fetch("https://wave/codename-cards", { method: "POST", body: JSON.stringify({ ...(request.method === "POST" ? await request.json().catch(() => ({})) : {}), write: request.method === "POST", who: u?.name || null }) }), j = await r.json();
+      return new Response(JSON.stringify(request.method === "POST" ? j : { ...j, can: may }), { status: r.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
     if (url.pathname === "/wavelength/ws") {
       const room = String(url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8), game = url.searchParams.get("game");
@@ -10601,10 +10616,11 @@ export default {
       const who = await whoIs(request, env);
       if (!who) { const [client, server] = Object.values(new WebSocketPair()); server.accept(); server.send('{"t":"door"}'); server.close(4401, "Sign in or join as a guest"); return new Response(null, { status: 101, webSocket: client }); }
       const req = new Request(request); req.headers.set("X-Who", encodeURIComponent(JSON.stringify(who)));
-      if (game === "imposter" || game === "words") {
+      if (game === "codename") return env.WAVE.get(env.WAVE.idFromName(`cw:${room}`)).fetch(req);
+      if (game === "imposter") {
         const ref = await siteTimeout(buildWaveReference(env, ctx), 4000, { heroes: [], items: [] });
         req.headers.set("X-Words", encodeURIComponent(JSON.stringify({ heroes: ref.heroes.map(h => h.name), items: ref.items.map(i => i.name) })));
-        return env.WAVE.get(env.WAVE.idFromName(`${game === "words" ? "cw" : "imp"}:${room}`)).fetch(req);
+        return env.WAVE.get(env.WAVE.idFromName(`imp:${room}`)).fetch(req);
       }
       return env.WAVE.get(env.WAVE.idFromName(room)).fetch(req);
     }
@@ -12850,7 +12866,7 @@ export class WaveRoom {
   guessers() { const on = this.online(); return this.s.players.filter(p => on.has(p.id) && p.id !== this.s.psychic); }
   view(forId) {
     if (this.s.game === "imposter") return this.impView(forId);
-    if (this.s.game === "words") return cwView(this.s, this.online(), forId);
+    if (this.s.game === "codename") return cnView(this.s, this.online(), forId);
     const s = this.s, on = this.online(), seeAll = s.phase === "reveal" || s.psychic === forId;
     const guesses = {};
     for (const [id, g] of Object.entries(s.guesses)) guesses[id] = seeAll || id === forId ? { v: g.v, locked: !!g.locked, moved: !!g.moved } : { locked: !!g.locked, moved: !!g.moved };
@@ -13034,13 +13050,17 @@ export class WaveRoom {
       const bans = Object.entries(G).filter(([, g]) => g.until > now).map(([name, g]) => ({ name, until: g.until, why: g.why, gap: g.gap }));
       return new Response(JSON.stringify({ ...S, bans }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
-    // Secret Santa, the squad's builds and the word lists (server/*.mjs). `who` was worked out from the cookie.
-    if (["/santa", "/builds", "/cwords"].includes(url.pathname)) {
+    // Secret Santa, the squad's builds and the cards of Code Name (server/*.mjs). `who` was worked out from the cookie.
+    if (url.pathname === "/cardpic") {
+      const q = Object.fromEntries(url.searchParams);
+      if (request.method === "POST") { const r = await cardPicPut(this.ctx.storage, q.who, q, await request.arrayBuffer()); return new Response(JSON.stringify(r), { status: r.status || 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }); }
+      const p = await cardPicGet(this.ctx.storage, q.id || ""); return p ? new Response(p.b, { headers: { "Content-Type": p.type } }) : new Response("", { status: 404 });
+    }
+    if (["/santa", "/builds", "/codename-cards"].includes(url.pathname)) {
       const b = await request.json().catch(() => ({})), names = Object.values(SQUAD_MAP), out = v => new Response(JSON.stringify(v), { status: v?.status || 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
       if (url.pathname === "/santa") { const S = await (this.santa ||= new Santa(this.ctx.storage, names)).load(); if (!b.write) return out(S.view(b.who)); const r = await S.act(b.who, b.admin, b); return out(r.error ? r : { ...r, box: S.view(b.who) }); }
       if (url.pathname === "/builds") { const B = await (this.builds ||= new Builds(this.ctx.storage, names)).load(); return out(b.write ? await B.act(b.who, b.admin, b) : b.id ? { build: B.one(b.id) } : { builds: B.list(b) }); }
-      if (!b.write) return out(cwPublic(await cwLists(this.ctx.storage)));
-      return out(b.who ? await cwEdit(this.ctx.storage, b.who, b) : { error: "Sign in with Discord to change the words.", status: 401 });
+      return out(b.write ? await cardsEdit(this.ctx.storage, b.who, b) : await cardsOf(this.ctx.storage));
     }
     // and the winter settings: hats by picture, and when the gifts open
     if (url.pathname === "/winter") {
@@ -13075,14 +13095,14 @@ export class WaveRoom {
     if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
     await this.load();
     const code = String(url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
-    const game = ["imposter", "words"].includes(url.searchParams.get("game")) ? url.searchParams.get("game") : "wavelength";
+    const game = ["imposter", "codename"].includes(url.searchParams.get("game")) ? url.searchParams.get("game") : "wavelength";
     // who this is comes from the worker (a signed session or a guest pass), never from the page
     let who = null; try { who = JSON.parse(decodeURIComponent(request.headers.get("X-Who") || "")); } catch (e) {}
     if (!who?.id) return new Response("Sign in or join as a guest first.", { status: 401 });
     let dirty = false;
     if (code && this.s.code !== code) { this.s.code = code; dirty = true; }
     if (this.s.game !== game) { this.s.game = game; dirty = true; }
-    if (game === "words") cwInit(this.s);
+    if (game === "codename") cnInit(this.s);
     const words = request.headers.get("X-Words");
     if (words) { try { this.s.words = JSON.parse(decodeURIComponent(words)); dirty = true; } catch (e) {} }
     if (dirty) await this.save();
@@ -13108,13 +13128,14 @@ export class WaveRoom {
     }
     if (!me.id) return;
     if (s.game === "imposter") { if (await this.impMessage(m, me, ws)) { await this.save(); this.broadcast(); this.report(); } return; }
-    if (s.game === "words") {
-      const r = cwMessage(s, this.online(), me.id, m); if (!r) return;
-      if (r.err) { try { ws.send(JSON.stringify({ t: "err", text: r.err })); } catch (e) {} return; }
+    if (s.game === "codename") {
+      const r = cnMessage(s, this.online(), me.id, m), no = text => { try { ws.send(JSON.stringify({ t: "err", text })); } catch (e) {} }; if (!r) return;
+      if (r.err) return no(r.err);
       if (r.deal) {
-        let lists = null; try { lists = await (await this.env.WAVE.get(this.env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/cwords", { method: "POST", body: "{}" })).json(); } catch (e) {}
-        const some = (a, n) => (a || []).slice().sort(() => Math.random() - .5).slice(0, n);
-        cwDeal(s, lists?.easy ? lists : cwPublic(await cwLists({ get: async () => null })), { heroes: s.words?.heroes, items: some(s.words?.items, 30) });
+        let cards = null; try { cards = await (await this.env.WAVE.get(this.env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/codename-cards", { method: "POST", body: "{}" })).json(); } catch (e) {}
+        if (!cards?.easy) cards = cardsPublic(cardsFirst());
+        const why = cnMissing(s, this.online(), cards); if (why) return no(why);
+        cnDeal(s, cards);
       }
       await this.cwAfter(); return;
     }
@@ -13150,13 +13171,13 @@ export class WaveRoom {
     else return;
     await this.save(); this.broadcast(); this.report();
   }
-  // Code Words: save, tell everyone, and set the alarm for when the turn's time is up
+  // Code Name: save, tell everyone, and set the alarm for when the turn's time is up
   async cwAfter() {
     const cw = this.s.cw; if (cw.phase === "play" && cw.ends && !this.online().size) cw.ends = 0;   // nobody's here: the clock waits
     await this.save(); if (cw.phase === "play" && cw.ends) await this.ctx.storage.setAlarm(cw.ends + 200); else await this.ctx.storage.deleteAlarm?.();
     this.broadcast(); this.report();
   }
-  async alarm() { await this.load(); if (this.s.game === "words" && this.s.cw && cwTimeUp(this.s)) await this.cwAfter(); }
+  async alarm() { await this.load(); if (this.s.game === "codename" && this.s.cw && cnTimeUp(this.s)) await this.cwAfter(); }
   async onLeave(ws) {
     this.closing = ws;
     await this.load();
@@ -13167,7 +13188,7 @@ export class WaveRoom {
       if (s.phase === "vote" && I.order?.filter(id => this.online().has(id)).every(id => I.votes?.[id]) && Object.keys(I.votes || {}).length) this.impTally();
       await this.save(); this.broadcast(); this.report(); this.closing = null; return;
     }
-    if (s.game === "words") { if (s.cw?.phase === "play" && s.cw.ends && !this.online().size) await this.cwAfter(); else { this.broadcast(); this.report(); } this.closing = null; return; }
+    if (s.game === "codename") { if (s.cw?.phase === "play" && s.cw.ends && !this.online().size) await this.cwAfter(); else { this.broadcast(); this.report(); } this.closing = null; return; }
     // if everyone still here has locked in, don't make them wait for someone who left
     if (s.phase === "guess" && this.guessers().length && this.guessers().every(p => s.guesses[p.id]?.locked)) { this.reveal(); await this.save(); }
     this.broadcast(); this.report();

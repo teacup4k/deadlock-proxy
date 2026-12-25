@@ -145,8 +145,12 @@ function nameAs(el, name, style, prank) {
   if (!el) return; el.classList.remove(...[...el.classList].filter(c => /^nm-/.test(c))); el.classList.remove("nm"); if (el.querySelector(".rl")) el.textContent = name; el.removeAttribute("data-t");
   if (prank === "shrug") { el.textContent = "¯\\_(ツ)_/¯"; el.classList.add("nm", "nm-shrug"); return; } if (prank === "censored") { el.innerHTML = `<span class="nm-bar">${esc(name)}</span>`; return; }
   if (el.textContent !== name) el.textContent = name;
-  if (!style) return; el.classList.add("nm", `nm-${style}`); el.dataset.t = name; if (style === "ransom") letters(el, name);
+  if (!RUNS[style]) el.querySelector(".run")?.remove();
+  if (!style) return; el.classList.add("nm", `nm-${style}`); el.dataset.t = name; if (style === "ransom") letters(el, name); if (RUNS[style]) runColours(el, RUNS[style]);
 }
+// the two styles whose colours run through the letters (painted by draw.js)
+const RUNS = { foil: { turn: 100, wide: 2.2, speed: .53, stops: [[0, "#8A5A12"], [.18, "#F7D774"], [.3, "#FFF6CF"], [.44, "#C08A2A"], [.56, "#8A5A12"], [.74, "#FFE59A"], [1, "#8A5A12"]] },
+  rainbow: { turn: 90, wide: 3, speed: .63, stops: [[0, "#E8483F"], [.167, "#F0A02E"], [.333, "#E8D33A"], [.5, "#4FB55A"], [.667, "#3C9BE0"], [.833, "#8A56D6"], [1, "#E8483F"]] } };
 // el: the card with a .frame in it; list: the gifts that are on. `big` is the profile page.
 function dress(el, name, list, { big = false, photo = null } = {}) {
   if (!el) return; const inn = el.querySelector(".frame-in"), fr = el.querySelector(".frame"), im = inn?.querySelector("img:not(.rankb)"); if (!inn) return;

@@ -1,7 +1,7 @@
 // ============================================================
-// CODE WORDS: the table at /words/<ROOM>, and our own word lists at /play/words
+// CODE NAME: the table at /codename/<ROOM>. The cards themselves are changed on /edit (cards.js)
 // ============================================================
-// The rules, the key and who may do what live in server/codewords.mjs. This page draws what the server sends (somebody
+// The rules, the key and who may do what live in server/codename.mjs. This page draws what the server sends (somebody
 // who guesses never even receives whose word is whose) and only redraws the parts that changed.
 const CW = { off: 0, iv: 0, tick: -1, mine: -1, n: 1, word: "", at: 0, lists: null, agents: null, agKey: "", title: "" };
 const CW_NAME = ["Hidden King", "Archmother"];
@@ -36,32 +36,33 @@ function cwAgents(st) {
   CW.agKey = key; return CW.agents = { killer, at: i => rest[i % rest.length] };
 }
 const cwArt = (h, w = 220) => thumb(h.gloat || h.card, w);
+// a card's own picture: one that was added on /edit, or one of ours
+const cardPic = c => { const m = /^(own|art):(.+)$/.exec(c.pic || ""); return !m ? "" : m[1] === "own" ? `/play/cards/pic/${c.id}.${m[2]}` : `__ART__${m[2]}.webp`; };
 function cwCover(st, c, i) {
   const A = cwAgents(st), h = c.k === "x" ? A?.killer : A?.at(i);
   return `${c.k === "n" ? `<svg class="cw-nob" viewBox="0 0 100 100" aria-hidden="true">${CW_NOBODY[i % 3]}</svg>` : h ? `<img src="${esc(cwArt(h))}" alt="">` : ""}<i class="cw-em">${CW_ICO[c.k]}</i><b class="cw-w">${esc(c.w)}</b>`;
 }
 
-async function viewWords(room) {
+async function viewCodeName(room) {
   room = String(room || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
   document.body.classList.add("wide");
-  if (WV.room === room && WV.game === "words" && $("#cw-board")) { cwDraw(); return; }
-  wvClose(); WV.game = "words"; IMP.queue = []; Object.assign(CW, { mine: -1, n: 1, word: "", agents: null, agKey: "", tick: -1 });
-  view.innerHTML = `<div id="wv-room" class="cw"><div class="cw-top"><h1>${esc(t("Code Words"))}</h1></div><div class="note">${esc(t("Joining {r}…", { r: room }))}</div></div>`;
-  api("type=wave_ref", 3600000).then(r => { IMP.ref = r; if (WV.st?.game === "words") { const b = $("#cw-board"); if (b) b._k = null; cwDraw(); } }).catch(() => {});
-  fetch("/play/words/list", { cache: "no-store" }).then(r => r.json()).then(j => { if (j.easy) { CW.lists = j; if (WV.st?.phase === "lobby") cwDraw(); } }).catch(() => {});
+  if (WV.room === room && WV.game === "codename" && $("#cw-board")) { cwDraw(); return; }
+  wvClose(); WV.game = "codename"; IMP.queue = []; Object.assign(CW, { mine: -1, n: 1, word: "", agents: null, agKey: "", tick: -1 });
+  view.innerHTML = `<div id="wv-room" class="cw"><div class="cw-top"><h1>${esc(t("Code Name"))}</h1></div><div class="note">${esc(t("Joining {r}…", { r: room }))}</div></div>`;
+  api("type=wave_ref", 3600000).then(r => { IMP.ref = r; if (WV.st?.game === "codename") { const b = $("#cw-board"); if (b) b._k = null; cwDraw(); } }).catch(() => {});
+  cwCards().then(() => { if (WV.st?.phase === "lobby") cwDraw(); });
   const who = await wvWho();
-  if (!who) { view.innerHTML = noSeat("words", room); return; }
+  if (!who) { view.innerHTML = noSeat("codename", room); return; }
   WV.who = who; await siteData().catch(() => {}); wvConnect(room);
   const box = $("#wv-room"); if (!box) return;
   clearInterval(CW.iv); CW.iv = setInterval(cwClock, 200);
   box.addEventListener("click", e => {
     const b = e.target.closest("[data-cw]"); if (!b || b.disabled) return;
     const k = b.dataset.cw, v = b.dataset.v, st = WV.st;
-    if (k === "copy") { navigator.clipboard?.writeText(`${location.origin}/words/${WV.room}`).then(() => { play("tap"); b.textContent = t("Link copied"); setTimeout(() => b.textContent = t("Copy the link"), 1500); }); return; }
+    if (k === "copy") { navigator.clipboard?.writeText(`${location.origin}/codename/${WV.room}`).then(() => { play("tap"); b.textContent = t("Link copied"); setTimeout(() => b.textContent = t("Copy the link"), 1500); }); return; }
     if (k === "seat") { play("place"); return wvSend({ t: "seat", team: v === "" ? null : Number(v), role: b.dataset.role }); }
     if (k === "mode") { play("card"); return wvSend({ t: "settings", mode: v }); }
     if (k === "timer") { play("tap"); return wvSend({ t: "settings", timer: Number(v) }); }
-    if (k === "ours") { play("tap"); return wvSend({ t: "settings", ours: !st.ours }); }
     if (k === "n") { CW.n = v === "∞" ? "∞" : Number(v); play("type"); box.querySelectorAll(".cw-key").forEach(x => x.setAttribute("aria-pressed", String(x === b))); return; }
     if (k === "point") return cwPoint(Number(b.dataset.i));
     if (k === "pick") { const i = b.dataset.i != null ? Number(b.dataset.i) : CW.mine; if (i >= 0) { b.disabled = true; wvSend({ t: "pick", i }); setTimeout(() => { b.disabled = false; }, 900); } return; }
@@ -72,7 +73,6 @@ async function viewWords(room) {
   box.addEventListener("submit", async e => {
     e.preventDefault();
     if (e.target.matches("[data-cw-clue]")) { const w = CW.word.trim(); if (w) wvSend({ t: "clue", word: w, n: CW.n }); return; }
-    if (e.target.matches("[data-cw-add]")) { const inp = e.target.elements.w, j = await cwPost({ action: "add", mode: WV.st.mode, words: inp.value }); if (j) { inp.value = ""; toast(t(j.added === 1 ? "One word added to {m}." : "{n} words added to {m}.", { n: j.added, m: t(WV.st.mode === "hard" ? "Hard" : "Easy") })); cwDraw(); $("#cw-new")?.focus(); } }
   });
   box.addEventListener("input", e => { if (e.target.id === "cw-word") { CW.word = e.target.value; const f = e.target.closest("form"), l = f.querySelector("label"); if (l._t) { l.textContent = l._t; f.classList.remove("bad"); } } });
   // the arrows walk over the table, so nobody has to Tab through 25 cards
@@ -91,12 +91,8 @@ function cwPoint(i) {
   const st = WV.st, c = st?.board[i]; if (!c || c.open || !cwMove(st) || st.step !== "guess") return;
   const had = c.at.includes(st.you); CW.mine = had ? (CW.mine === i ? -1 : CW.mine) : i; play(had ? "lift" : "place", { vol: .8 }); wvSend({ t: "mark", i });
 }
-// send words to the list (the five only); the server's answer has the lists as they are now
-async function cwPost(b) {
-  if (!await needSquad(t("Only the five of us can change the words."))) return null;
-  try { const r = await fetch("/play/words/list", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }), j = await r.json(); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); CW.lists = j.lists; play(b.action === "remove" ? "rub" : "pencil"); return j; }
-  catch (e) { toast(e.message); play("error"); return null; }
-}
+// how many cards there are, and whether you may change them
+const cwCards = () => fetch("/play/cards", { cache: "no-store" }).then(r => r.json()).then(j => { if (j.easy) CW.lists = j; return j; }).catch(() => null);
 
 // ---------- drawing ----------
 function cwOnState(m) {
@@ -105,11 +101,11 @@ function cwOnState(m) {
   cwDraw(prev); try { cwEvents(prev, m); } catch (e) { console.error(e); }
 }
 function cwDraw(prev) {
-  const box = $("#wv-room"), st = WV.st; if (!box || !st || st.game !== "words") return;
-  if (!$("#cw-board")) box.innerHTML = `<div class="cw-top"><h1>${esc(t("Code Words"))}</h1><span class="cw-code">${esc(t("Table"))} <b>${esc(WV.room)}</b></span><span class="cw-tools"><button class="btn" data-cw="copy" type="button">${esc(t("Copy the link"))}</button><button class="btn" data-cw="stop" id="cw-stop" type="button" hidden>${esc(t("End this game"))}</button><a class="btn link" href="/play">${esc(t("All games"))}</a></span></div>
+  const box = $("#wv-room"), st = WV.st; if (!box || !st || st.game !== "codename") return;
+  if (!$("#cw-board")) box.innerHTML = `<div class="cw-top"><h1>${esc(t("Code Name"))}</h1><span class="cw-code">${esc(t("Table"))} <b>${esc(WV.room)}</b></span><span class="cw-tools"><button class="btn" data-cw="copy" type="button">${esc(t("Copy the link"))}</button><button class="btn" data-cw="stop" id="cw-stop" type="button" hidden>${esc(t("End this game"))}</button><a class="btn link" href="/play">${esc(t("All games"))}</a></span></div>
     <p id="wv-status" class="wv-status" hidden></p>
     <div class="cw-table" id="cw-table"><section class="cw-team k0" id="cw-t0" aria-label="${esc(CW_NAME[0])}"></section><section class="cw-team k1" id="cw-t1" aria-label="${esc(CW_NAME[1])}"></section>
-      <div class="cw-mid"><div id="cw-turn" aria-live="polite"></div><div class="cw-board" id="cw-board" role="group" aria-label="${esc(t("The words"))}"></div><div class="cw-bar" id="cw-bar"></div></div></div>
+      <div class="cw-mid"><div id="cw-turn" aria-live="polite"></div><div class="cw-board" id="cw-board" role="group" aria-label="${esc(t("The cards"))}"></div><div class="cw-bar" id="cw-bar"></div></div></div>
     <section class="cw-log" id="cw-log" hidden></section>`;
   const tb = $("#cw-table"), mine = cwMe(st), move = cwMove(st);
   tb.dataset.phase = st.phase; tb.dataset.turn = st.phase === "play" ? st.turn : st.phase === "over" ? st.winner : ""; tb.dataset.mode = st.mode; tb.classList.toggle("spy", mine.role === "spy"); tb.classList.toggle("move", move); tb.dataset.me = mine.team ?? "";
@@ -119,41 +115,41 @@ function cwDraw(prev) {
   cwBoard(st, prev); impSet("#cw-bar", cwBar(st)); cwClock();
   const log = $("#cw-log"); log.hidden = !st.log.length; impSet("#cw-log", cwLogHtml(st));
 }
-// one side of the table: how many words are left, who sees the key, who guesses
+// one side of the table: how many cards are left, who sees the key, who guesses
 function cwTeam(st, k) {
-  const ps = st.players.filter(p => p.team === k), spy = ps.find(p => p.role === "spy"), ops = ps.filter(p => p.role === "op"), mine = cwMe(st), lobby = st.phase === "lobby", house = !lobby && st.house === k, left = st.left[k];
+  const ps = st.players.filter(p => p.team === k), spy = ps.find(p => p.role === "spy"), ops = ps.filter(p => p.role === "op"), mine = cwMe(st), lobby = st.phase === "lobby", left = st.left[k];
   const take = (role, label) => `<button class="cw-seat" type="button" data-cw="seat" data-v="${k}" data-role="${role}">${esc(t(label))}</button>`, up = `<button class="cw-seat stand" type="button" data-cw="seat" data-v="">${esc(t("Stand up"))}</button>`;
   const head = `<header><i class="cw-ico">${CW_ICO[k]}</i><h2>${esc(t(CW_NAME[k]))}</h2>${st.wins[k] ? `<span class="cw-won">${esc(t(st.wins[k] === 1 ? "1 win" : "{n} wins", { n: st.wins[k] }))}</span>` : ""}</header>`;
   if (lobby) return `${head}
-    <div class="cw-chair"><h3>${esc(t("Spymaster"))}</h3>${spy ? cwFace(spy) : `<p>${esc(t("Sees whose words are whose and gives the clues."))}</p>`}${spy?.id === mine.id ? up : !spy || !spy.on ? take("spy", "Give the clues") : ""}</div>
-    <div class="cw-chair"><h3>${esc(t("Guessers"))}</h3>${ops.length ? `<div class="cw-ops">${ops.map(cwFace).join("")}</div>` : `<p>${esc(ps.length ? t("Somebody has to guess.") : t("Nobody on this side? Then the house plays it."))}</p>`}${ops.some(p => p.id === mine.id) ? up : take("op", "Guess for this side")}</div>`;
-  return `${head}<div class="cw-left" aria-label="${esc(t(left === 1 ? "1 word left" : "{n} words left", { n: left }))}"><b>${left}</b><span>${esc(t(left === 1 ? "word left" : "words left"))}</span></div>
-    ${house ? `<p class="cw-house">${esc(t("The house plays this side. It covers one of its words every turn."))}</p>`
-      : `<div class="cw-chair"><h3>${esc(t("Spymaster"))}</h3>${spy ? cwFace(spy) : `<p>${esc(t("Gone"))}</p>`}</div><div class="cw-chair"><h3>${esc(t(ops.length === 1 ? "Guesser" : "Guessers"))}</h3><div class="cw-ops">${ops.map(cwFace).join("") || `<p>${esc(t("Nobody"))}</p>`}</div></div>`}
+    <div class="cw-chair"><h3>${esc(t("Spymaster"))}</h3>${spy ? cwFace(spy) : `<p>${esc(t("Sees whose card is whose and gives the clues."))}</p>`}${spy?.id === mine.id ? up : !spy || !spy.on ? take("spy", "Give the clues") : ""}</div>
+    <div class="cw-chair"><h3>${esc(t("Guessers"))}</h3>${ops.length ? `<div class="cw-ops">${ops.map(cwFace).join("")}</div>` : `<p>${esc(t("One or more who find the cards."))}</p>`}${ops.some(p => p.id === mine.id) ? up : take("op", "Guess for this side")}</div>`;
+  return `${head}<div class="cw-left" aria-label="${esc(t(left === 1 ? "1 card left" : "{n} cards left", { n: left }))}"><b>${left}</b><span>${esc(t(left === 1 ? "card left" : "cards left"))}</span></div>
+    <div class="cw-chair"><h3>${esc(t("Spymaster"))}</h3>${spy ? cwFace(spy) : `<p>${esc(t("Gone"))}</p>`}</div><div class="cw-chair"><h3>${esc(t(ops.length === 1 ? "Guesser" : "Guessers"))}</h3><div class="cw-ops">${ops.map(cwFace).join("") || `<p>${esc(t("Nobody"))}</p>`}</div></div>
     ${st.log.some(x => x.t === k) ? `<div class="cw-said"><h3>${esc(t("Clues so far"))}</h3><ol>${st.log.filter(x => x.t === k).reverse().map(cwSaid).join("")}</ol></div>` : ""}`;
 }
 // one line of the record: a clue and what it turned over
-const cwSaid = x => `<li>${x.house ? `<span>${esc(t("The house covered {w}.", { w: x.w }))}</span>` : x.late ? `<span>${esc(t("Ran out of time."))}</span>`
+const cwSaid = x => `<li>${x.late ? `<span>${esc(t("Ran out of time."))}</span>`
   : `<span><b>${esc(x.w)}</b> <em>${esc(x.n)}</em></span>${x.picks?.length ? `<span class="cw-picks">${x.picks.map(p => `<i class="k${p.k}" title="${esc(p.by)}">${esc(p.w)}</i>`).join("")}</span>` : ""}`}</li>`;
 const cwSecs = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 function cwLobby(st) {
-  const L = CW.lists?.[st.mode], own = L?.own?.length || 0, loose = st.players.filter(p => p.on && p.team == null), on = st.players.filter(p => p.on);
-  const side = k => { const ps = on.filter(p => p.team === k); return { spy: ps.some(p => p.role === "spy"), op: ps.some(p => p.role === "op"), n: ps.length }; }, A = side(0), B = side(1);
-  const ok = s => s.spy && s.op, why = !A.n && !B.n ? "Take a seat on one of the sides first." : [A, B].map((s, k) => !s.n || ok(s) ? "" : t(s.spy ? "{s} still needs somebody to guess." : "{s} still needs a spymaster.", { s: cwSide(k).replace(/^t/, "T") })).filter(Boolean)[0] || (on.length < 2 ? "It takes two: one gives the clues, one guesses." : "");
-  const mode = (v, name, txt) => { const n = CW.lists?.[v]?.own?.length; return `<button type="button" role="radio" class="cw-mode ${v}" data-cw="mode" data-v="${v}" aria-checked="${st.mode === v}"><b>${esc(t(name))}</b><span>${esc(t(txt))}</span>${n != null ? `<small>${esc(t(n === 1 ? "1 word of our own in it" : "{n} words of our own in it", { n }))}</small>` : ""}</button>`; };
-  return `<div class="cw-lobby"><h2>${esc(t("Take your seats"))}</h2><p>${esc(t("Two sides, 25 words. The spymasters see whose word is whose and say one word and a number; everybody else finds the words. Turn over the assassin and it's over."))}</p>
+  const L = CW.lists, need = L?.need || 25, on = st.players.filter(p => p.on), loose = on.filter(p => p.team == null), count = v => L?.[v]?.length ?? null;
+  const side = k => { const ps = on.filter(p => p.team === k); return { spy: ps.some(p => p.role === "spy"), op: ps.some(p => p.role === "op") }; }, S = [side(0), side(1)], up = k => cwSide(k).replace(/^t/, "T");
+  const have = count(st.mode), short = have != null && have < need, more = Math.max(0, 4 - on.length);
+  const why = short ? t("{m} has {n} cards. It takes {k} to deal a table.", { m: t(st.mode === "hard" ? "Hard" : "Easy"), n: have, k: need }) : more ? t(more === 1 ? "It takes four. One more to go." : "It takes four. {n} more to go.", { n: word(more) })
+    : S.map((s, k) => s.spy && s.op ? "" : t(!s.spy ? "{s} still needs a spymaster." : "{s} still needs somebody to guess.", { s: up(k) })).filter(Boolean)[0] || "";
+  const mode = (v, name, txt) => { const n = count(v); return `<button type="button" role="radio" class="cw-mode ${v}" data-cw="mode" data-v="${v}" aria-checked="${st.mode === v}"><b>${esc(t(name))}</b><span>${esc(t(txt))}</span>${n != null ? `<small class="${n < need ? "short" : ""}">${esc(n < need ? t("{n} cards, needs {k}", { n, k: need }) : t("{n} cards", { n }))}</small>` : ""}</button>`; };
+  return `<div class="cw-lobby"><h2>${esc(t("Take your seats"))}</h2><p>${esc(t("Two sides, 25 cards. The spymasters see whose card is whose and say one word and a number; everybody else finds the cards. Turn over the assassin and it's over."))}</p>
+    <div class="cw-four" role="img" aria-label="${esc(t("{n} of 4 at the table", { n: Math.min(4, on.length) }))}">${Array.from({ length: Math.max(4, on.length) }, (_, i) => on[i] ? `<span>${wvAv(on[i].name)}</span>` : `<i></i>`).join("")}<b>${esc(on.length < 4 ? t("{n} of 4 here", { n: on.length }) : t("{n} at the table", { n: on.length }))}</b></div>
     ${loose.length ? `<p class="cw-loose"><span>${esc(t("Still standing:"))}</span> ${loose.map(cwFace).join("")}</p>` : ""}
-    <div class="cw-modes" role="radiogroup" aria-label="${esc(t("How hard"))}">${mode("easy", "Easy", "Words everybody knows. Heroes and items come with their picture, and there's no clock.")}${mode("hard", "Hard", "Words that mean two things at once, no pictures, and 90 seconds a turn.")}</div>
-    <div class="cw-opts"><div class="cw-opt"><span id="cw-clk">${esc(t("Time for a turn"))}</span><div class="seg" role="group" aria-labelledby="cw-clk">${[0, 60, 90, 120, 180].map(s => `<button type="button" data-cw="timer" data-v="${s}" aria-pressed="${st.timer === s}">${esc(s ? cwSecs(s) : t("No clock"))}</button>`).join("")}</div></div>
-      <button type="button" class="cw-ours" role="switch" aria-checked="${st.ours}" data-cw="ours" ${own < 25 && !st.ours ? "disabled" : ""}><i></i><span>${esc(t("Only our own words"))}<small>${esc(own < 25 ? t("needs 25 in this list, there are {n}", { n: own }) : t("{n} in this list", { n: own }))}</small></span></button></div>
-    <form class="cw-add" data-cw-add><label for="cw-new">${esc(t("Add our words to {m}", { m: t(st.mode === "hard" ? "Hard" : "Easy") }))}</label><div><input id="cw-new" name="w" maxlength="400" autocomplete="off" placeholder="${esc(t("kebab, air dash, that one Zipline"))}" required><button class="btn" type="submit">${esc(t("Add"))}</button></div><a href="/play/words">${esc(t("See and change all the words"))}</a></form>
-    <div class="cw-start"><button class="btn cw-go" type="button" data-cw="start" ${why ? "disabled" : ""}>${esc(t("Deal the words"))}</button><button class="btn" type="button" data-cw="shuffle" ${on.length < 2 ? "disabled" : ""}>${esc(t("Seat everybody at random"))}</button>${st.wins[0] + st.wins[1] ? `<button class="btn link" type="button" data-cw="zero">${esc(t("Start the score again"))}</button>` : ""}<p role="status">${esc(t(why))}</p></div></div>`;
+    <div class="cw-modes" role="radiogroup" aria-label="${esc(t("How hard"))}">${mode("easy", "Easy", "The map, the bosses and things everybody knows. No clock.")}${mode("hard", "Hard", "Easy to mix up, and 90 seconds a turn.")}</div>
+    <div class="cw-opts"><div class="cw-opt"><span id="cw-clk">${esc(t("Time for a turn"))}</span><div class="seg" role="group" aria-labelledby="cw-clk">${[0, 60, 90, 120, 180].map(s => `<button type="button" data-cw="timer" data-v="${s}" aria-pressed="${st.timer === s}">${esc(s ? cwSecs(s) : t("No clock"))}</button>`).join("")}</div></div>${L?.can ? `<a class="btn" href="/edit">${esc(t("Change the cards"))}</a>` : ""}</div>
+    <div class="cw-start"><button class="btn cw-go" type="button" data-cw="start" ${why ? "disabled" : ""}>${esc(t("Deal the cards"))}</button><button class="btn" type="button" data-cw="shuffle" ${on.length < 2 ? "disabled" : ""}>${esc(t("Seat everybody at random"))}</button>${st.wins[0] + st.wins[1] ? `<button class="btn link" type="button" data-cw="zero">${esc(t("Start the score again"))}</button>` : ""}<p role="status">${esc(why)}</p></div></div>`;
 }
 // whose turn it is, the clue on its slip, and how many guesses are left
 function cwBanner(st) {
   const k = st.phase === "over" ? st.winner : st.turn, spy = st.players.find(p => p.team === k && p.role === "spy"), ops = st.players.filter(p => p.team === k && p.role === "op" && p.on), clue = st.clue;
   if (st.phase === "over") { const last = [...st.log].reverse().find(x => x.picks)?.picks?.at(-1);
-    return `<div class="cw-ban k${k} over"><i class="cw-ico">${CW_ICO[k]}</i><div class="cw-say"><b>${esc(t("The {n} wins", { n: CW_NAME[k] }))}</b><span>${esc(st.why === "assassin" ? t("{w} was the assassin.", { w: last?.w || "?" }) : t("Every one of their words has been found."))}</span></div></div>`; }
+    return `<div class="cw-ban k${k} over"><i class="cw-ico">${CW_ICO[k]}</i><div class="cw-say"><b>${esc(t("The {n} wins", { n: CW_NAME[k] }))}</b><span>${esc(st.why === "assassin" ? t("{w} was the assassin.", { w: last?.w || "?" }) : t("Every one of their cards has been found."))}</span></div></div>`; }
   const max = clue && clue.n !== "∞" && clue.n !== 0 ? clue.n + 1 : 0, names = ops.map(p => p.name).join(", ");
   return `<div class="cw-ban k${k}"><i class="cw-ico">${CW_ICO[k]}</i><div class="cw-say"><b>${esc(t("{n}'s turn", { n: CW_NAME[k] }))}</b><span>${esc(st.step === "clue" ? (spy?.on ? t("{p} is thinking of a clue", { p: spy.name }) : t("their spymaster is away")) : t("{p} guessing", { p: `${names || t("nobody")} ${ops.length > 1 ? t("are") : t("is")}` }))}</span></div>
     ${clue ? `<div class="cw-clue"><span class="cw-slip"><b>${esc(clue.w)}</b><i>${esc(clue.n)}</i></span>${max ? `<span class="cw-pips" role="img" aria-label="${esc(t("{a} of {b} guesses used", { a: st.picks, b: max }))}">${Array.from({ length: max }, (_, i) => `<i class="${i < st.picks ? "gone1" : ""} ${i === max - 1 ? "plus1" : ""}"></i>`).join("")}</span>` : `<span class="cw-any">${esc(t("as many guesses as they like"))}</span>`}</div>` : ""}
@@ -173,7 +169,7 @@ function cwBoard(st, prev) {
   const fresh = el._k !== key, dealt = fresh && prev && prev.phase !== "play" && st.phase === "play";
   if (fresh) {
     el._k = key; CW.at = Math.min(24, CW.at);
-    el.innerHTML = st.board.map((c, i) => { const p = st.mode === "easy" ? impThing(c.w) : null, pic = p?.img ? `<img class="cw-pic ${p.kind}" src="${esc(p.kind === "hero" ? thumb(p.img, 200, 150) : thumb(p.img, 120))}" alt="" onerror="this.parentNode.classList.remove('pic');this.remove()">` : "";
+    el.innerHTML = st.board.map((c, i) => { const src = cardPic(c), pic = src ? `<img class="cw-pic ${c.cut ? "cut" : ""}" src="${esc(src)}" alt="" draggable="false" onerror="this.parentNode.classList.remove('pic');this.remove()">` : "";
       return `<div class="cw-c" style="--n:${cwLong(c.w)};--i:${i}"><button class="cw-hit" type="button" data-cw="point" data-i="${i}" tabindex="${i === CW.at ? 0 : -1}"><span class="cw-in"><span class="cw-f ${pic ? "pic" : ""}">${pic}<b class="cw-w">${esc(c.w)}</b><i class="cw-em"></i></span><span class="cw-b"></span></span><span class="cw-at"></span></button><button class="cw-turnit" type="button" data-cw="pick" data-i="${i}" aria-label="${esc(t("Turn over {w}", { w: c.w }))}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.500-5.800M20.500 3v4.500H16"/></svg></button></div>`; }).join("");
     el.classList.toggle("deal", !!dealt); if (dealt) setTimeout(() => el.classList.remove("deal"), 1500);
   }
@@ -207,23 +203,23 @@ function cwBar(st) {
   if (st.phase === "lobby") return "";
   if (st.phase === "over") return m.team == null && !st.players.some(p => p.team != null && p.on) ? "" : `<button class="btn cw-go" type="button" data-cw="start">${esc(t("Deal again"))}</button><button class="btn" type="button" data-cw="again">${esc(t("Swap the spymasters"))}</button>`;
   const role = st.step === "clue" ? "spy" : "op", gone = !st.players.some(p => p.team === st.turn && p.role === role && p.on), skip = gone ? `<button class="btn" type="button" data-cw="skip">${esc(t("Skip their turn"))}</button>` : "";
-  if (mv && st.step === "clue") return `<form class="cw-tell" data-cw-clue><label for="cw-word" role="status">${esc(t("Your clue: one word, and how many words it's for"))}</label>
+  if (mv && st.step === "clue") return `<form class="cw-tell" data-cw-clue><label for="cw-word" role="status">${esc(t("Your clue: one word, and how many cards it's for"))}</label>
       <div class="cw-type"><input id="cw-word" maxlength="24" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="${esc(t("One word"))}" value="${esc(CW.word)}" required><button class="btn cw-go" type="submit">${esc(t("Send it"))}</button></div>
-      <div class="cw-keys" role="group" aria-label="${esc(t("How many words"))}">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0, "∞"].map(n => `<button type="button" class="cw-key" data-cw="n" data-v="${n}" aria-pressed="${CW.n === n}" aria-label="${esc(n === "∞" ? t("as many as they like") : String(n))}">${n}</button>`).join("")}</div></form>`;
+      <div class="cw-keys" role="group" aria-label="${esc(t("How many cards"))}">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0, "∞"].map(n => `<button type="button" class="cw-key" data-cw="n" data-v="${n}" aria-pressed="${CW.n === n}" aria-label="${esc(n === "∞" ? t("as many as they like") : String(n))}">${n}</button>`).join("")}</div></form>`;
   if (mv) { const c = st.board[CW.mine], on = c && !c.open && c.at.includes(st.you);
-    return `${on ? `<button class="btn cw-go" type="button" data-cw="pick">${esc(t("Turn over {w}", { w: c.w }))}</button>` : `<p>${esc(t("Tap a word to point at it. Tap it again to let go."))}</p>`}<button class="btn" type="button" data-cw="pass" ${st.picks ? "" : "disabled"}>${esc(t("Stop here"))}</button>`; }
-  if (m.team == null) return `<p>${esc(t("You're watching."))}</p>${[0, 1].filter(k => st.house !== k).map(k => `<button class="btn" type="button" data-cw="seat" data-v="${k}" data-role="op">${esc(t("Guess for {s}", { s: cwSide(k) }))}</button>`).join("")}${skip}`;
+    return `${on ? `<button class="btn cw-go" type="button" data-cw="pick">${esc(t("Turn over {w}", { w: c.w }))}</button>` : `<p>${esc(t("Tap a card to point at it. Tap it again to let go."))}</p>`}<button class="btn" type="button" data-cw="pass" ${st.picks ? "" : "disabled"}>${esc(t("Stop here"))}</button>`; }
+  if (m.team == null) return `<p>${esc(t("You're watching."))}</p>${[0, 1].map(k => `<button class="btn" type="button" data-cw="seat" data-v="${k}" data-role="op">${esc(t("Guess for {s}", { s: cwSide(k) }))}</button>`).join("")}${skip}`;
   return `<p>${esc(gone ? t(role === "spy" ? "{s} has no spymaster at the table right now." : "Nobody is here to guess for {s}.", { s: role === "spy" ? cwSide(st.turn).replace(/^t/, "T") : cwSide(st.turn) }) : other ? t(m.role === "spy" ? "The other side is up. Think of your next clue." : "The other side is up. Talk it over quietly.") : t(m.role === "spy" ? "They're guessing. Keep a straight face." : "Your spymaster is thinking."))}</p>${skip}`;
 }
 function cwLogHtml(st) {
   return st.log.length ? `<h2>${esc(t("Clues so far"))}</h2><ol>${[...st.log].reverse().map(x => cwSaid(x).replace("<li>", `<li class="k${x.t}"><i class="cw-ico">${CW_ICO[x.t]}</i>`)).join("")}</ol>` : "";
 }
 // ---------- what just happened: sounds, the clue being typed, the end ----------
-function cwTitle(on) { if (on && !CW.title) { CW.title = document.title; document.title = t("Your turn · Code Words"); } else if (!on && CW.title) { document.title = CW.title; CW.title = ""; } }
-// @part words
+function cwTitle(on) { if (on && !CW.title) { CW.title = document.title; document.title = t("Your turn · Code Name"); } else if (!on && CW.title) { document.title = CW.title; CW.title = ""; } }
+// @part codename
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") cwTitle(false); });
 function cwEvents(prev, st) {
-  if (!prev || prev.game !== "words") return;
+  if (!prev || prev.game !== "codename") return;
   const mine = cwMe(st), still = cwStill();
   if (st.phase === "play" && (prev.phase !== "play" || prev.round !== st.round)) {
     CW.word = ""; CW.n = 1; play("shuffle", { vol: .9 }); play("deal", { at: .35 }); if (st.phase === "play") { sndReady(1); setTimeout(() => { const A = cwAgents(st); if (A) st.board.forEach((_, i) => { new Image().src = cwArt(A.at(i)); }); if (A) new Image().src = cwArt(A.killer); }, 2500); }
@@ -233,11 +229,11 @@ function cwEvents(prev, st) {
   const opened = st.board.filter((c, i) => c.open && prev.board[i]?.w === c.w && !prev.board[i].open);
   for (const c of opened) {
     play("card"); const at = still ? .05 : .42;
-    if (c.by === "house") play("place", { at }); else if (c.k === "x") play("caught", { at, vol: .7 }); else if (c.k === "n") play("wrong", { at, vol: .55 }); else play(c.k === (mine.team ?? prev.turn) ? "right" : "wrong", { at });
+    if (c.k === "x") play("caught", { at, vol: .7 }); else if (c.k === "n") play("wrong", { at, vol: .55 }); else play(c.k === (mine.team ?? prev.turn) ? "right" : "wrong", { at });
   }
   const said = st.log.length > prev.log.length ? st.log.slice(prev.log.length) : [];
   if (said.some(x => x.late)) { toast(t("Time's up.")); play("bell"); }
-  if (st.clue && said.some(x => x.w && !x.house)) { cwTypeOut($(".cw-slip b"), st.clue.w); if (st.clue.by === mine.name) { CW.word = ""; CW.n = 1; } }
+  if (st.clue && said.some(x => x.w)) { cwTypeOut($(".cw-slip b"), st.clue.w); if (st.clue.by === mine.name) { CW.word = ""; CW.n = 1; } }
   const marks = s => s.board.reduce((a, c) => a + c.at.filter(id => id !== st.you).length, 0); if (!opened.length && marks(st) > marks(prev)) play("tap", { vol: .5 });
   if (cwMove(st) && !cwMove(prev)) { play("turn", { at: opened.length ? 1.1 : .25 }); if (document.hidden) cwTitle(true); if (st.step === "clue") setTimeout(() => { if (matchMedia("(hover:hover)").matches) $("#cw-word")?.focus({ preventScroll: true }); }, 150); }
   if (st.phase === "over" && prev.phase === "play") {
@@ -255,35 +251,4 @@ function cwTypeOut(el, w) {
   if (!el || cwStill()) { play("type"); return; }
   const cs = [...w]; el.textContent = ""; el.classList.add("typing"); el.setAttribute("aria-label", w);
   cs.forEach((c, i) => setTimeout(() => { if (!el.isConnected) return; el.textContent += c; play("type", { vol: .8 }); if (i === cs.length - 1) { el.classList.remove("typing"); play("bell", { at: .12, vol: .5 }); } }, 90 + i * 75));
-}
-
-// ---------- the words we play with ----------
-async function viewWordList() {
-  wvClose(); await authReady;
-  view.innerHTML = `<div class="head"><div><h1>${esc(t("Our words"))}</h1><p class="lede">${esc(t("What gets dealt in Code Words. Ours always come up first; the built-in ones fill the rest of the table. Take out the ones nobody likes, they can always come back."))}</p></div></div>
-    <p class="row"><a class="btn wv-go" href="/words/SQUAD">${esc(t("Sit down at the squad table"))}</a><a class="btn link" href="/play">${esc(t("All games"))}</a></p><div id="cwl"><p class="muted">${esc(t("Loading…"))}</p></div>`;
-  const box = $("#cwl"); let q = "";
-  try { const j = await (await fetch("/play/words/list", { cache: "no-store" })).json(); if (!j.easy) throw 0; CW.lists = j; } catch (e) { box.innerHTML = `<div class="note">${esc(t("Couldn't load the words. Refresh the page to try again."))}</div>`; return; }
-  const can = () => !!AUTH.user, fit = w => !q || w.toLowerCase().includes(q), open = {};
-  const chip = (m, w, by) => `<li><span title="${esc(by ? t("added by {n}", { n: by }) : t("built in"))}">${esc(w)}</span>${can() ? `<button type="button" data-rm="${esc(w)}" data-m="${m}" aria-label="${esc(t("Take out {w}", { w }))}">×</button>` : ""}</li>`;
-  const col = (m, name, txt) => { const L = CW.lists[m], own = L.own.slice().reverse().filter(x => fit(x.w)), base = L.base.filter(fit), out = L.out.filter(fit);
-    return `<section class="cwl-box ${m}"><h2>${esc(t(name))}</h2><p>${esc(t(txt))}</p>
-      ${can() ? `<form data-add="${m}"><label for="cwl-${m}">${esc(t("New words, with commas or on lines of their own"))}</label><textarea id="cwl-${m}" rows="2" maxlength="4000" required></textarea><button class="btn wv-go" type="submit">${esc(t("Add to {m}", { m: t(name) }))}</button></form>` : ""}
-      <h3>${esc(t("Ours"))} <small>${L.own.length}</small></h3>${own.length ? `<ul class="cwl-chips ours">${own.map(x => chip(m, x.w, x.by)).join("")}</ul>` : `<p class="muted">${esc(q && L.own.length ? t("None of ours match.") : t("None yet. Inside jokes work best."))}</p>`}
-      <details data-d="${m}-base" ${open[`${m}-base`] || q ? "open" : ""}><summary>${esc(t("Built in"))} <small>${L.base.length}</small></summary><ul class="cwl-chips">${base.map(w => chip(m, w)).join("")}</ul></details>
-      ${L.out.length ? `<details data-d="${m}-out" ${open[`${m}-out`] ? "open" : ""}><summary>${esc(t("Taken out"))} <small>${L.out.length}</small></summary><ul class="cwl-chips out">${out.map(w => `<li>${can() ? `<button type="button" class="back" data-back="${esc(w)}" data-m="${m}">${esc(w)}<small>${esc(t("bring back"))}</small></button>` : `<span>${esc(w)}</span>`}</li>`).join("")}</ul></details>` : ""}</section>`; };
-  const draw = () => {
-    const txt = {}; box.querySelectorAll("textarea").forEach(x => { txt[x.id] = x.value; });
-    box.innerHTML = `${can() ? "" : `<div class="note">${esc(t("Only the five of us can change the words."))} ${memberBtn()}</div>`}<input class="tg-q" type="search" id="cwl-q" placeholder="${esc(t("Search the words"))}" aria-label="${esc(t("Search the words"))}" value="${esc(q)}"><div class="cwl">${col("easy", "Easy", "Things everybody can picture. Hero and item names get their picture on the card.")}${col("hard", "Hard", "Words that can mean two things, so a clue can go wrong.")}</div>`;
-    for (const [id, v] of Object.entries(txt)) { const x = document.getElementById(id); if (x) x.value = v; }
-  };
-  draw();
-  box.addEventListener("toggle", e => { if (e.target.dataset?.d) open[e.target.dataset.d] = e.target.open; }, true);
-  box.addEventListener("submit", async e => { e.preventDefault(); const m = e.target.dataset.add, ta = e.target.querySelector("textarea"), j = await cwPost({ action: "add", mode: m, words: ta.value }); if (j) { ta.value = ""; toast(t(j.added === 1 ? "One word added." : "{n} words added.", { n: j.added })); draw(); document.getElementById(`cwl-${m}`)?.focus(); } });
-  box.addEventListener("click", async e => {
-    const rm = e.target.closest("[data-rm]"), bk = e.target.closest("[data-back]");
-    if (rm) { if (rm.dataset.sure !== "1") { rm.dataset.sure = "1"; rm.textContent = t("Sure?"); setTimeout(() => { if (rm.isConnected) { rm.dataset.sure = ""; rm.textContent = "×"; } }, 2500); return; } if (await cwPost({ action: "remove", mode: rm.dataset.m, word: rm.dataset.rm })) draw(); }
-    if (bk && await cwPost({ action: "restore", mode: bk.dataset.m, word: bk.dataset.back })) draw();
-  });
-  let qt; box.addEventListener("input", e => { if (e.target.id !== "cwl-q") return; clearTimeout(qt); qt = setTimeout(() => { q = e.target.value.trim().toLowerCase(); draw(); const x = $("#cwl-q"); x.focus(); x.setSelectionRange(x.value.length, x.value.length); }, 180); });
 }
