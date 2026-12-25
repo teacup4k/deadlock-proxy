@@ -163,7 +163,7 @@ function paintHeat(P) {
   }
 }
 // everything the last night gave us, as stories with a weight: the heaviest one is the headline
-function nightNews(P, mc, mem, onStage) {
+function nightNews(P, mc, mem, onStage) {   // `onStage`: the legendaries that stand above the headline already
   const all = P.flatMap(x => x.rows.map(r => ({ ...r, x }))); if (!all.length) return null;
   const last = Math.max(...all.map(r => nightOf(r.start))), today = nightOf(Date.now() / 1000), from = (last * 86400) - 10800 + DAY0;
   // Street Brawl is played for laughs: mentioned, but not in the score (the same as in streaks and records)
@@ -187,7 +187,7 @@ function nightNews(P, mc, mem, onStage) {
   if (w >= 3 && !l) T(78, "clean", t("A clean sheet: {n} games, {n} wins", { n: w }), t("Nobody lost anything all night."), { ...one.at(-1), x: rows.find(r => r.id === one.at(-1).id).x });
   if (l >= 3 && !w) T(70, "clean", t("A night to forget: {n} games, {n} losses", { n: l }), t("Tomorrow, then."), { ...one.at(-1), x: rows.find(r => r.id === one.at(-1).id).x });
   const five = games.find(a => a.length === 5); if (five) T(66, "five", t("All five of us in one lobby"), t(five[0].ns ? "The game wasn't scored." : split(five) ? "Some of us on the wrong side." : five[0].won ? "And we won it." : "It didn't help."), five[0]);
-  const med = (mc?.badges || []).flatMap(b => Object.entries(b.players || {}).filter(([nm, v]) => v.first_time >= from && `${b.id}:${nm}` !== onStage?.key).map(([nm, v]) => ({ b, nm, at: v.first_time }))).sort((a, b) => TIERS_BY(b.b.tier) - TIERS_BY(a.b.tier));
+  const med = (mc?.badges || []).flatMap(b => Object.entries(b.players || {}).filter(([nm, v]) => v.first_time >= from && !onStage?.has(`${b.id}:${nm}`)).map(([nm, v]) => ({ b, nm, at: v.first_time }))).sort((a, b) => TIERS_BY(b.b.tier) - TIERS_BY(a.b.tier));
   if (med.length) { const e = med[0], rare = { legendary: 95, rare: 46, uncommon: 30, common: 22 }[e.b.tier] || 20; S.push({ s: rare, kind: "medal", head: t("{name} earns {m}", { name: e.nm, m: medalName(e.b.id, e.b.name) }), sub: med.length > 1 ? t("{t} medal, and {n} more handed out.", { t: t(TIER_NAME[e.b.tier] || e.b.tier), n: word(med.length - 1) }) : t("{t} medal: {how}.", { t: t(TIER_NAME[e.b.tier] || e.b.tier), how: medalHow(e.b.id, e.b.how) }), nm: e.nm, medal: e.b }); }
   const posts = (mem?.posts || []).filter(p => p.at >= from).sort((a, b) => b.at - a.at), cover = posts.find(p => p.kind !== "video" || (p.poster_size || 0) > 8000) || posts[0];
   if (cover) S.push({ s: 34, kind: "clip", head: cover.title || t("A new memory"), sub: posts.length > 1 ? t("New from {name}, with {n} more in Memories.", { name: cover.by || "?", n: word(posts.length - 1) }) : t("New in Memories, from {name}.", { name: cover.by || "?" }), clip: cover });
@@ -202,7 +202,7 @@ async function homeFront(d) {
   const [P, mc, mem] = await Promise.all([squadRows(), api("type=medal_case").catch(() => null), api("type=memories").catch(() => null), itemLib().catch(() => null)]);
   const box = $("#front"); if (!box?.isConnected || !P.length) return;
   paintHeat(P);
-  const N = nightNews(P, mc, mem, legendStage(P, mc)); if (!N) { box.remove(); return; }
+  const N = nightNews(P, mc, mem, legendStage(P, mc) && new Set(legendsNow(mc).slice(0, LEGEND_MORE + 1).map(e => e.key))); if (!N) { box.remove(); return; }
   const H = $("#fp-head"), mine = N.rows.filter(r => r.x.p.name === me()), lead = N.lead;
   if (H) { H.textContent = `${lead.head}.`; H.classList.remove("wait"); FP.head = H.textContent; $("#fp-sub").textContent = FP.sub = `${lead.sub} ${t(N.label === t("Last night") ? "The squad went {r} last night." : N.label === t("Today so far") ? "The squad is {r} today." : "The squad went {r} on {d}.", { r: `${N.w}–${N.l}`, d: N.label })}`; }
   const pic = e => e.medal ? `<span class="fp-stamp">${medalArt(e.medal.tier, "have", "", e.medal.cat, e.medal.id)}</span>` : e.clip ? memPic(e.clip).replace(/^<(\w+)/, '<$1 class="ready clip"') : e.r ? img(thumb(artOf(e.r.x.h, e.r), 420), heroOf(e.r.x.h, e.r.hero)[0] || "") : "";
