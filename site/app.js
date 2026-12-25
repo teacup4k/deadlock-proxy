@@ -147,6 +147,7 @@ function warm(a) {
   const [x, y] = a.pathname.split("/").filter(Boolean), w = x === "items" && y === "build" ? ["builds"] : WARM[x]; if (!w) return;
   part(w[0]).catch(() => {}); const qs = w.slice(1);
   if (x === "match" && /^\d+$/.test(y || "")) qs.push(`type=match_data&match_id=${y}`); if (x === "boards" && y) qs[0] = `type=site_board&board=${encodeURIComponent(y === "book" ? "kill_record" : y)}`;
+  if (x === "yearbook" && /^20\d\d$/.test(y || "")) qs[0] = `type=almanac&year=${y}`;
   if (x === "p" && y) { const p = player(decodeURIComponent(y)); if (p) hxAll(p.name).catch(() => {}); }
   for (const q of qs) api(q).catch(() => {});
 }
@@ -164,7 +165,7 @@ function forget(q) { if (q) { memo.delete(q); shelf.then(c => c?.delete(shelfKey
 // Something changed behind the page: draw it again where it stands, once everything that was asked for is here. Not under
 // somebody's hands: a page that has been used, or has a window open over it, keeps what it shows until the next visit.
 let redrawT = 0, touched = false;
-const REDRAW = /^\/($|games|memories|medals(?!\/edit)|weekly|boards|p\/|vs|yearbook(?!\/book)|items(\/(broker|christmas))?\/?$)/;
+const REDRAW = /^\/($|games|memories|medals(?!\/edit)|weekly|boards|p\/|vs|yearbook(?!(\/\d+)?\/book)|items(\/(broker|christmas))?\/?$)/;
 function redraw() { clearTimeout(redrawT); redrawT = setTimeout(() => { if (flying.size && !flying.has("type=live")) return redraw(); if (!touched && !SB.on && REDRAW.test(location.pathname) && !document.querySelector("dialog[open]") && !document.hidden) route(); }, 80); }
 for (const e of ["pointerdown", "keydown"]) view.addEventListener(e, () => { touched = true; }, { passive: true });
 // a loading picture only when there's nothing to show within a blink
@@ -290,8 +291,8 @@ async function viewHome(soft) {
     ${WINTER ? `<section class="santa" id="santa" aria-label="${esc(t("Secret Santa"))}" hidden></section>` : ""}
     <section class="chase" id="chase" hidden></section>
     <section class="pulse" id="pulse" aria-label="${esc(t("Squad pulse"))}"><div class="pl-grid">${Array.from({ length: 3 }, () => `<div class="skel" style="height:300px"></div>`).join("")}</div></section>
-    ${almSeason() ? `<a class="alm-ribbon" href="/yearbook" id="alm-ribbon"><span class="alm-rbusts">${d.players.map((p, i) => `<span style="--i:${i}">${img(thumb(p.photo, 200), p.name)}</span>`).join("")}</span>
-      <span class="alm-rtxt"><small>${esc(t("Out now"))}</small><b>${esc(t("The Fairfax Yearbook {y}", { y: almSeason() }))}</b><span id="alm-rnums">${esc(t("Our year in review: every game, the superlatives, the duos."))}</span></span><span class="alm-rgo">${esc(t("Read the year"))}</span></a>` : ""}
+    ${almSeason() ? `<a class="alm-ribbon" href="/yearbook${ribbonNote() ? "#notes" : ""}" id="alm-ribbon"><span class="alm-rbusts">${d.players.map((p, i) => `<span style="--i:${i}">${img(thumb(p.photo, 200), p.name)}</span>`).join("")}</span>
+      <span class="alm-rtxt"><small>${esc(ybEnd(almSeason()) > Date.now() / 1000 ? t("{n} until it's closed", { n: almLeft(ybEnd(almSeason())) }) : t("Closed, and on the shelf"))}</small><b>${esc(t("The Fairfax Yearbook {y}", { y: almSeason() }))}</b><span id="alm-rnums">${esc(t("Our year in review: every game, the superlatives, the duos."))}</span></span><span class="alm-rgo">${esc(t(ribbonNote() ? "Write your note" : ybEnd(almSeason()) > Date.now() / 1000 ? "Read the year" : "Open the book"))}</span></a>` : ""}
     ${orn()}
     <section aria-labelledby="h-latest" class="home-latest">
       <div class="head" style="margin-bottom:14px"><h2 id="h-latest" style="margin:0">${esc(t("Latest squad games"))}</h2><a class="btn" href="/games">${esc(t("All {n} games", { n: d.games.length }))}</a></div>
@@ -304,6 +305,7 @@ async function viewHome(soft) {
   if (d.week_ready === false && weekTries < 4) { weekTries++; setTimeout(async () => { try { await siteData(true); if (location.pathname === "/" && site.week_ready) viewHome(true); else if (location.pathname === "/") viewHome(true); } catch (e) {} }, 4000); }
   homeFront(d).catch(() => { $("#front")?.remove(); const h = $("#fp-head"); if (h?.classList.contains("wait")) { h.textContent = t("The Fairfax five"); h.classList.remove("wait"); } });
   homePulse($("#pulse"), d).catch(() => $("#pulse")?.remove());
+  if (almSeason()) authReady.then(() => { const r = $("#alm-ribbon"); if (r && ribbonNote()) { r.href = "/yearbook#notes"; r.querySelector(".alm-rgo").textContent = t("Write your note"); } }).catch(() => {});
   if (almSeason()) api("type=almanac", 1800000).then(A => { const el = $("#alm-rnums"); if (el) el.textContent = t("{g} games, {h} hours and {w} wins between us. Who carried? Who tilted?", { g: n(A.squad.games), h: n(A.squad.hours), w: n(A.squad.wins) }); }).catch(() => {});
 }
 
@@ -3117,6 +3119,9 @@ async function homePulse(box, d) {
 // (/yearbook/<name>), so the pages and the bot's pictures always say the same thing.
 // December and January: the home page carries the Almanac's ribbon (the year it covers)
 const almSeason = () => { const d = new Date(Date.now() + 10800000), m = d.getUTCMonth(); return m === 11 ? d.getUTCFullYear() : m === 0 ? d.getUTCFullYear() - 1 : 0; };
+const ybEnd = y => Date.UTC(y + 1, 0, 1) / 1000 - 10800;   // when the book of a year is closed
+const almLeft = end => { const s = end - Date.now() / 1000, d = Math.floor(s / 86400), h = Math.max(1, Math.floor(s / 3600)); return d >= 1 ? t(d === 1 ? "1 day" : "{n} days", { n: d }) : t(h === 1 ? "1 hour" : "{n} hours", { n: h }); };
+const ribbonNote = () => !!AUTH.user && ybEnd(almSeason()) > Date.now() / 1000 && !store.get(`ffx-note-${almSeason()}`);
 const ALM_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const almPct = v => `${Math.round((v || 0) * 100)}%`;
 const almK = v => v >= 1000 ? `${(v / 1000).toFixed(1)}k` : n(v);
@@ -3127,7 +3132,7 @@ const almFaces = nm => `<span class="alm-face" style="--c:${esc(ALM.color[nm] ||
 const ALM = { color: {} };
 // the picker: five faces in their own colours, the squad's year first
 function almPick(A, cur) {
-  return `<nav class="alm-pick" aria-label="${esc(t("Whose year"))}"><a href="/yearbook" ${!cur ? 'aria-current="page"' : ""} class="alm-all"><span>${esc(t("Squad"))}</span></a>${A.players.map(p => `<a href="/yearbook/${slug(p.name)}" ${cur === p.name ? 'aria-current="page"' : ""} style="--c:${esc(p.color)}">${img(thumb(p.photo, 96, 96), p.name)}<span>${esc(p.name)}</span></a>`).join("")}</nav>`;
+  return `<nav class="alm-pick" aria-label="${esc(t("Whose year"))}"><a href="${ybHref(A)}" ${!cur ? 'aria-current="page"' : ""} class="alm-all"><span>${esc(t("Squad"))}</span></a>${A.players.map(p => `<a href="${ybHref(A, slug(p.name))}" ${cur === p.name ? 'aria-current="page"' : ""} style="--c:${esc(p.color)}">${img(thumb(p.photo, 96, 96), p.name)}<span>${esc(p.name)}</span></a>`).join("")}</nav>`;
 }
 function almTiles(list) {
   return `<div class="alm-tiles">${list.map(([l, v, sub, cls]) => `<div class="alm-tile ${cls || ""}"><small>${esc(t(l))}</small><b>${v}</b>${sub ? `<span>${sub}</span>` : ""}</div>`).join("")}</div>`;
@@ -3162,13 +3167,15 @@ function almTogether(A) {
     <section class="alm-card"><h3>${esc(t("The duos"))}</h3><ul class="alm-duos">${pairs.map(x => `<li><a href="/vs/${slug(x.a)}/${slug(x.b)}">${almFaces(x.a)}${almFaces(x.b)}<span><b>${esc(x.a)} & ${esc(x.b)}</b><small>${n(x.games)} ${esc(t("games together"))}</small></span><em class="${x.wr >= .5 ? "up" : "down"}">${almPct(x.wr)}</em></a></li>`).join("")}</ul></section>
   </div>`;
 }
-async function viewAlmanac(soft, who) {
-  const mine = token;
+async function viewAlmanac(soft, who, year = 0) {
+  const mine = token; YB.given = year; if (!soft) YB.draft = null;
   if (!soft) waitWith(`<div class="head"><div><h1>${esc(t("The Fairfax Yearbook"))}</h1></div></div>${skeleton(5, 110)}`);
-  const [d, A] = await Promise.all([siteData(), api("type=almanac", 300000)]);
+  const [d, A] = await Promise.all([siteData(), api(`type=almanac${year ? `&year=${year}` : ""}`, 300000), authReady]); await ybSoon(A.year);
   if (mine !== token) return;
   A.players.forEach(p => { ALM.color[p.name] = p.color; });
+  if (ybShut(A) && A.squad.games < 50) { view.innerHTML = `<div class="head"><div><h1>${esc(t("No yearbook of {y}", { y: A.year }))}</h1><p class="lede">${esc(t("The five of us hadn't played enough games that year to fill one."))}</p></div></div><div class="row"><a class="btn" href="/yearbook">${esc(t("To the yearbook"))}</a></div>`; return; }
   if (who) { const p = A.players.find(x => x.name.toLowerCase() === String(who).toLowerCase()); if (p) return almPlayer(A, p, d); }
+  if (!year && ybShut(A)) return viewShelf(A, A.players);
   const sq = A.squad, P = A.players, decided = sq.wins + sq.losses;
   const asOf = A.to * 1000 > Date.now() ? t("so far, as of {d}", { d: almDay(A.generated_at) }) : t("the whole year");
   const months = sq.months.map(m => ({ total: m.total, by: m.by }));
@@ -3181,12 +3188,13 @@ async function viewAlmanac(soft, who) {
       ${almTiles([["Games", n(sq.games), esc(t("{n} with two or more of us", { n: n(sq.together) }))], ["Record", L(`<span class="w">${n(sq.wins)}</span>–<span class="l">${n(sq.losses)}</span>`), decided ? esc(t("{p} wins", { p: almPct(sq.wins / decided) })) : ""],
         ["Hours", n(sq.hours), esc(t("between us"))], ["Kills", k(sq.k), esc(t("{n} assists", { n: k(sq.a) }))], ["MVPs", n(sq.mvps), esc(t("end-of-game"))], ["Medals", n(sq.medals), esc(t("unlocked this year"))]])}
     </section>
-    <a class="bko" href="/yearbook/book"><span class="bko-book" aria-hidden="true"><i></i><b>${A.year}</b></span><span><b>${esc(t("Read it as a book"))}</b><small>${esc(t("Leather cover, real pages, one spread for each of us."))}</small></span><span class="bko-go">${esc(t("Open the book"))}</span></a>
+    ${ybCase(A, P)}
+    <section id="notes" class="yn-wrap" hidden></section>
     <h2 class="wk-sec">${esc(t("The year, month by month"))}</h2>
     <section class="alm-card alm-chart">${almMonths(months, { stacked: true, P })}
       <div class="alm-legend">${P.map(p => `<span><i style="background:${esc(p.color)}"></i>${esc(p.name)}</span>`).join("")}${busiest?.total ? `<span class="alm-busy">${esc(t("Busiest: {m}, {n} games", { m: ALM_MON[busiest.m], n: busiest.total }))}</span>` : ""}</div></section>
     <h2 class="wk-sec">${esc(t("Five files"))}</h2>
-    <div class="alm-files">${P.slice().sort((a, b) => b.games - a.games).map((p, i) => `<a class="alm-file" href="/yearbook/${slug(p.name)}" style="--c:${esc(p.color)};--i:${i}">
+    <div class="alm-files">${P.slice().sort((a, b) => b.games - a.games).map((p, i) => `<a class="alm-file" href="${ybHref(A, slug(p.name))}" style="--c:${esc(p.color)};--i:${i}">
       <span class="alm-bust">${img(thumb(p.photo, 360), p.name)}</span>
       <span class="alm-fname">${esc(p.name)}</span>
       <span class="alm-fline"><b>${n(p.games)}</b> ${esc(t("games"))} · <b>${n(Math.round(p.hours))}</b> h</span>
@@ -3196,10 +3204,10 @@ async function viewAlmanac(soft, who) {
     ${A.awards.length ? `<h2 class="wk-sec">${esc(t("Superlatives"))}</h2><div class="wk-awards2 alm-awards">${A.awards.map(almAward).join("")}</div>` : ""}
     <h2 class="wk-sec">${esc(t("Together"))}</h2>${almTogether(A)}
     <h2 class="wk-sec">${esc(t("Pictures for Discord"))}</h2>
-    <div class="dc-row wk-dc">${dcBtn("almanac", {}, "Post the Yearbook to Discord")}</div>
-    <div class="shots">${shot(`/?type=almanac_image`, t("The Fairfax Yearbook · {y}", { y: A.year }), `/?type=almanac_image`)}</div>
+    <div class="dc-row wk-dc">${dcBtn("almanac", { year: A.year }, "Post the Yearbook to Discord")}</div>
+    <div class="shots">${shot(`/?type=almanac_image&year=${A.year}`, t("The Fairfax Yearbook · {y}", { y: A.year }), `/?type=almanac_image&year=${A.year}`)}</div>
   </article>`;
-  wireTips();
+  wireTips(); ybWire($(".ysh").parentElement, ybAgain); ybNotesInto($("#notes"), A, P); if (!soft && location.hash === "#notes") setTimeout(ybToNote, 60);
 }
 function almPlayer(A, p, d) {
   const mates = A.squad.pairs.filter(x => x.a === p.name || x.b === p.name).map(x => ({ name: x.a === p.name ? x.b : x.a, games: x.games, wr: x.wr })).sort((a, b) => b.games - a.games);
@@ -3230,6 +3238,7 @@ function almPlayer(A, p, d) {
         </div>
       </div>
     </section>
+    ${ybOnPage(p, A)}
     ${top3.length ? `<h2 class="wk-sec">${esc(t("Their heroes"))}</h2><div class="alm-podium">${top3.map((h, i) => `<div class="alm-hcard p${i + 1}"><span class="alm-hart">${img(thumb(h.gloat || h.card, 400), h.hero)}</span><span class="alm-hplace">${i + 1}</span>
       <span class="alm-htxt"><b>${esc(h.hero)}</b><span>${h.games} ${esc(t("games"))} · ${almPct(h.wr)} ${esc(t("wins"))}</span><span>${h.rating != null ? `${h.rating.toFixed(1)}% ${esc(t("avg rating"))} · ` : ""}KDA ${h.kda.toFixed(2)}</span><span class="alm-wrbar"><i style="width:${(h.wr * 100).toFixed(1)}%"></i></span></span></div>`).join("")}</div>
       ${pool.length ? `<div class="alm-pool">${pool.map(h => `<span ${tip(`<b>${esc(h.hero)}</b> · ${h.games} ${esc(t("games"))} · ${almPct(h.wr)} ${esc(t("wins"))}`)}>${img(thumb(h.card, 96, 96), h.hero)}<em>${h.games}</em></span>`).join("")}${p.heroes_played > p.heroes.length ? `<span class="alm-more">+${p.heroes_played - p.heroes.length}</span>` : ""}</div>` : ""}` : ""}
@@ -3248,8 +3257,8 @@ function almPlayer(A, p, d) {
     <div class="alm-games">${gameCard(p.best_game, "Best game", "best", rate)}${gameCard(p.most_kills, "Most kills", "kills", g => esc(t("{n} kills", { n: g.k })))}${gameCard(p.most_assists, "Most assists", "assists", g => esc(t("{n} assists", { n: g.a })))}${gameCard(p.worst_game, "The one we don't talk about", "worst", rate)}</div>
     ${p.medals.length ? `<h2 class="wk-sec">${esc(t("Medals unlocked this year"))}</h2><div class="alm-medals">${["legendary", "rare", "uncommon", "common"].map(tier => { const xs = p.medals.filter(m => m.tier === tier); return xs.length ? `<div class="alm-mrow" style="--tc:${TIER_COLOR[tier]}"><b>${esc(t(TIER_NAME[tier]))}</b><span>${xs.map(m => `<a href="/medals/${tier}" class="alm-medal">${esc(medalName(m.id, m.name))}</a>`).join("")}</span></div>` : ""; }).join("")}</div>` : ""}
     <h2 class="wk-sec">${esc(t("Pictures for Discord"))}</h2>
-    <div class="dc-row wk-dc">${dcBtn("almanac", { player: p.name }, "Post {name}'s year".replace("{name}", p.name))}<a class="btn" href="/p/${slug(p.name)}">${esc(t("Open their file"))}</a></div>
-    <div class="shots">${shot(`/?type=almanac_image&player=${encodeURIComponent(p.name)}`, t("{name}'s {y}", { name: p.name, y: A.year }), `/?type=almanac_image&player=${encodeURIComponent(p.name)}`)}</div>
+    <div class="dc-row wk-dc">${dcBtn("almanac", { player: p.name, year: A.year }, "Post {name}'s year".replace("{name}", p.name))}<a class="btn" href="/p/${slug(p.name)}">${esc(t("Open their file"))}</a></div>
+    <div class="shots">${shot(`/?type=almanac_image&year=${A.year}&player=${encodeURIComponent(p.name)}`, t("{name}'s {y}", { name: p.name, y: A.year }), `/?type=almanac_image&year=${A.year}&player=${encodeURIComponent(p.name)}`)}</div>
   </article>`;
   wireTips();
 }
@@ -3409,12 +3418,12 @@ async function tabRivals(box, p) {
 }
 
 let token = 0, lastSection = null;
-const sectionOf = parts => { const top = parts[0] || ""; return top === "p" ? `p:${(parts[1] || "").toLowerCase()}` : top === "match" ? `match:${parts[1]}` : top === "yearbook" ? `yearbook:${(parts[1] || "").toLowerCase()}` : top === "site" ? "" : top; };
+const sectionOf = parts => { const top = parts[0] || ""; return top === "p" ? `p:${(parts[1] || "").toLowerCase()}` : top === "match" ? `match:${parts[1]}` : top === "yearbook" ? `yearbook:${parts.slice(1, 3).join("/").toLowerCase()}` : top === "site" ? "" : top; };
 function navigate(href, replace, from) {
   try { history.replaceState({ ...(history.state || {}), y: scrollY }, ""); } catch (e) {}
   if (replace) history.replaceState({ y: 0 }, "", href); else history.pushState({ y: 0 }, "", href);
   if (sectionOf(location.pathname.split("/").filter(Boolean).map(decodeURIComponent)) === lastSection) return route();
-  turnTo(() => route(), from);
+  from === false ? route() : turnTo(() => route(), from);   // false: something of its own moves already
 }
 async function route(restoreY) {
   // the Almanac is the Yearbook now: old /almanac links land on the same page
@@ -3446,13 +3455,12 @@ async function route(restoreY) {
     else if (top === "weekly") await viewWeekly(soft, parts[1] === "current" ? "current" : "last");
     else if (top === "boards") await viewBoards(soft, parts[1]);
     else if (top === "vs") await viewVs(soft, parts[1], parts[2]);
-    else if (top === "yearbook" && parts[1] === "book") await viewBook();
     else if (top === "winter") await viewWinter();
     else if (top === "santa") await viewSanta();
     else if (top === "b" && parts[1]) await viewBuild(parts[1]);
     else if (top === "codename" && parts[1]) await viewCodeName(parts[1]);
     else if (top === "edit") await viewCards();
-    else if (top === "yearbook" || top === "almanac") await viewAlmanac(soft, parts[1]);
+    else if (top === "yearbook") { const y = /^20\d\d$/.test(parts[1] || "") ? Number(parts[1]) : 0, x = parts[y ? 2 : 1]; await (x === "book" ? viewBook(y) : viewAlmanac(soft, x, y)); }
     else if (top === "memories") await viewMemories(soft);
     else if (top === "play" && parts[1] === "questions") await viewQuestions();
     else if (top === "play" && parts[1] === "whose") await viewWhose();
@@ -3468,7 +3476,7 @@ async function route(restoreY) {
     else await viewHome(soft);
     if (!site) siteData().catch(() => {});   // the header's "newest squad game" and your name, on every page
     const titles = { yearbook: "The Yearbook", vs: "Head to head", games: "History", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", codename: "Code Name", edit: "Code Name cards", santa: "Santa's workshop", winter: "Winter workshop", b: "Build", play: "Party games", test: "Test bench", items: "Items" };
-    document.title = `${(top === "p" || top === "yearbook") && parts[1] ? parts[1] + " · " : ""}${top !== "p" && titles[top] ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
+    document.title = `${(top === "p" || top === "yearbook") && parts[1] ? parts.slice(1, top === "p" ? 2 : 3).reverse().join(" ") + " · " : ""}${top !== "p" && titles[top] ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
     if (restoreY != null && me === token) window.scrollTo({ top: restoreY });
   } catch (e) {
     if (me !== token) return;
