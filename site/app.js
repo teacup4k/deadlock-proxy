@@ -385,7 +385,7 @@ async function startLive() {
 // (soul lead with objectives on the line, then every squad kill and death) → the lobby side by side
 // → the lanes at 10:00. Everything with detail has a hover card (data-tip).
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-const SLOT_COLOR = { weapon: "#D08A2C", vitality: "#5E9E3A", spirit: "#8C5FC8" };
+const SLOT_COLOR = { weapon: "#DE8A1F", vitality: "#4F9F3C", spirit: "#8F55D8" };
 const TIER_NUM = ["", "I", "II", "III", "IV", "V"];
 const MX_METRICS = [["dmg", "Hero damage"], ["souls", "Souls"], ["obj", "Objective damage"], ["heal", "Healing"], ["taken", "Damage taken"], ["ka", "Kills + assists"]];
 let mxMetric = "dmg";
@@ -2497,7 +2497,7 @@ const noSeat = (game, room) => `<div class="head"><div><h1>${esc(t(GAMES[game].n
 const IMP = { ref: null, q: "", pick: null, tab: "all", eye: null, queue: [], busy: false, lastTick: -1 };
 const impName = (st, id) => st.players.find(p => p.id === id)?.name || "?";
 const IMP_TURN_S = 45;
-const SLOT_INK = { weapon: "#C97A2B", vitality: "#5E9E4A", spirit: "#8A5BC4" };
+const SLOT_INK = SLOT_COLOR;
 const SFX = { on: store.get("ffx-sound") !== "off" };   // the sounds themselves are in sound.js
 // ---- art: hero cards and item tiles ----
 function impThing(name) {
@@ -2742,7 +2742,7 @@ function snowInit() {
 // ---- hats: where each picture's head is, as a share of the frame (x, y, width, tilt). An unlisted picture goes without.
 const HAT_AT = { "Mina_card": [50, 20, 66, -5], "Pocket_card": [60, 20, 58, 8], "Silver_Gloat": [54, 14, 60, 7], "synth_card": [60, 20, 58, 8], "Doorman_card": [44, 12.5, 60, -9], "Venator_Critical_Health": [55, 17, 58, 6] };
 // ---------- Items: the library (every item, what it does, its medal) and the build builder ----------
-const ITEM_SLOTS = [["weapon", "Weapon"], ["vitality", "Vitality"], ["spirit", "Spirit"]];
+const ITEM_SLOTS = [["spirit", "Spirit"], ["vitality", "Vitality"], ["weapon", "Weapon"]];
 const TIER_MEDAL = { 1: "common", 2: "uncommon", 3: "rare", 4: "legendary" };
 const SPIKE_WORD = { weapon: "% weapon damage", vitality: "% bonus health", spirit: " spirit power" };
 const IT_SHOP = { slot: "all", tier: 0, q: "", medal: false }, IT_GIFTS = { slot: "all", tier: 0, q: "", medal: false, found: "all" };
@@ -2790,20 +2790,29 @@ async function viewBroker() {
     <p class="muted" style="margin-top:16px">${esc(t("Ranked and unranked games since 22 December. The record is how the games with that gift went; a handful of games doesn't prove a gift is good or bad."))}</p>`;
   box.onclick = e => { const c = e.target.closest("[data-item]"); if (c) openItem(c.dataset.item); };
 }
+// The list is a shop with three shelves next to each other: spirit on the left, vitality in the middle, weapon on the right. Every
+// line is as high as the next one, so the shelves run in step; inside a price the items stand in the order of the alphabet.
+const SHELVES = [["spirit", "Spirit", `<path d="M12 1.500c1.200 4.200 6.900 6.100 6.900 12.400A6.900 6.900 0 0 1 12 21a6.900 6.900 0 0 1-6.900-7.100c0-3 1.500-5 3.100-6.500.200 1.500.700 2.500 1.700 3.200C9.800 6.900 10.300 4 12 1.500zM12 18.600a3 3 0 0 0 3-3.200c0-2-1.700-2.900-2.400-4.700-1.500 1.600-3.600 2.600-3.600 4.900a3 3 0 0 0 3 3z"/>`],
+  ["vitality", "Vitality", `<path d="M12 21.500C5.500 16.700 1.800 13.300 1.800 8.900A5.400 5.400 0 0 1 7.200 3.400c2 0 3.700 1 4.800 2.700 1.100-1.700 2.800-2.700 4.800-2.700a5.400 5.400 0 0 1 5.400 5.500c0 4.400-3.700 7.800-10.200 12.600zM10.600 8v2.600H8v2.800h2.600V16h2.800v-2.600H16v-2.800h-2.600V8z"/>`],
+  ["weapon", "Weapon", `<path d="M3.200 20.800l3.600-.600 1.900-1.900-3-3-1.900 1.900zM6.800 14.200l3 3L18 9c2.200-2.200 3-5 3-7-2 0-4.800.800-7 3z"/>`]];
+// a little postage stamp: this item is the one on a medal
+const STAMP_MINI = `<path class="p" fill-rule="evenodd" d="M0 0${"h.8a1.200 1.200 0 0 0 2.400 0h.8".repeat(5)}${"v.8a1.200 1.200 0 0 0 0 2.400v.8".repeat(6)}${"h-.8a1.200 1.200 0 0 0-2.400 0h-.8".repeat(5)}${"v-.8a1.200 1.200 0 0 0 0-2.400v-.8".repeat(6)}z"/><path class="f" d="M3 3h14v18H3z"/><path class="p" d="M10 5.600l1.700 3.900 4.200.400-3.200 2.800 1 4.100L10 14.600l-3.700 2.200 1-4.100-3.200-2.800 4.200-.400z"/>`;
+const shelfRow = (x, more) => { const mid = ITEM_MEDAL[x.name], tm = mid && (MEDALS_BY_ID?.[mid]?.tier || TIER_MEDAL[x.tier]);
+  return `<li><button type="button" class="sl-it" data-item="${x.id}"><span class="sl-pic">${x.image ? `<img src="${esc(x.image)}" alt="" loading="lazy" decoding="async">` : `<b>${esc(x.name.split(/\s+/).map(w => w[0]).join("").slice(0, 3))}</b>`}</span><span class="sl-tx"><b>${esc(x.name)}</b><em>${esc(x.desc || x.stats.slice(0, 2).map(s => `${s[1]} ${s[0]}`).join(", "))}</em></span><span class="sl-end">${x.active ? `<span class="sl-act">${esc(t("Active"))}</span>` : ""}${tm ? `<svg class="sl-st ${tm}" viewBox="0 0 20 24" role="img" aria-label="${esc(t("On a medal"))}">${STAMP_MINI}</svg>` : ""}${more}</span></button></li>`; };
 async function viewItems(gifts = false) {
-  view.innerHTML = itemsTabs(gifts ? "gifts" : "lib") + `<div id="it-body"><div class="skel" style="height:300px"></div></div>`;
+  const mine = token; view.innerHTML = itemsTabs(gifts ? "gifts" : "lib") + `<div id="it-body"><div class="skel" style="height:300px"></div></div>`;
   const [lib, b] = await Promise.all([itemLib(), gifts ? api("type=broker", 300000).catch(() => null) : null, medalsById(), siteData().catch(() => null)]);
-  const body = $("#it-body"); if (!body) return;
+  const body = $("#it-body"); if (!body || mine !== token) return;
   // who has played with a Christmas item (by name: some items exist twice in the game's files)
   const who = Object.fromEntries((b?.items || []).map(x => [x.name, x])), all = lib.items.filter(x => isGift(x) === gifts), IT = gifts ? IT_GIFTS : IT_SHOP;
+  const faces = x => gifts && who[x.name] ? `<span class="sl-who" ${tip(`${Object.entries(who[x.name].who).sort((p, q) => q[1] - p[1]).map(([nm, k]) => `${esc(nm)} <b>${n(k)}</b>`).join("<br>")}`)}>${Object.entries(who[x.name].who).sort((p, q) => q[1] - p[1]).slice(0, 3).map(([nm]) => img(thumb(photoOf(nm), 56, 56), nm)).join("")}<small>${L(`${who[x.name].w}–${who[x.name].l}`)}</small></span>` : "";
   const draw = () => {
-    const list = all.filter(x => itemMatch(x, IT) && (!gifts || IT.found === "all" || (IT.found === "yes") === !!who[x.name])), tiers = [...new Set(list.map(x => x.tier))].sort();
-    body.querySelector(".it-list")?.remove();
-    const html = `<div class="it-list">${tiers.length ? tiers.map(tr => { const xs = list.filter(x => x.tier === tr), cost = xs[0]?.cost;
-      return `<section class="it-tier"><header><h2>${esc(t("Tier {n}", { n: tr }))}</h2><span>${esc(t("{c} souls", { c: costTxt(cost) }))}${TIER_MEDAL[tr] && !gifts ? ` · ${esc(t("matches {m} medals", { m: t(TIER_NAME[TIER_MEDAL[tr]]) }))}` : ""}</span></header>
-        <div class="it-grid">${xs.map(x => { const mid = ITEM_MEDAL[x.name], md = mid && MEDALS_BY_ID?.[mid];
-          return `<button type="button" class="it-card" data-item="${x.id}" style="--sc:${SLOT_COLOR[x.slot] || "#8C7A5B"}">${itemIcon(x)}<span class="it-txt"><b>${esc(x.name)}</b><small>${esc(t(ITEM_SLOTS.find(s => s[0] === x.slot)?.[1] || ""))}${x.active ? ` · ${esc(t("Active"))}` : ""}</small><em>${esc(x.desc || x.stats.slice(0, 2).map(s => `${s[1]} ${s[0]}`).join(", "))}</em>${gifts && who[x.name] ? `<span class="it-who">${Object.entries(who[x.name].who).sort((p, q) => q[1] - p[1]).map(([nm]) => img(thumb(photoOf(nm), 56, 56), nm)).join("")}<small>${L(`${who[x.name].w}–${who[x.name].l}`)}</small></span>` : ""}</span></button>`; }).join("")}</div></section>`; }).join("") : `<div class="note">${esc(t("No items match."))}</div>`}</div>`;
-    body.insertAdjacentHTML("beforeend", html);
+    const list = all.filter(x => itemMatch(x, IT) && (!gifts || IT.found === "all" || (IT.found === "yes") === !!who[x.name])).sort((p, q) => p.tier - q.tier || p.name.localeCompare(q.name)), tiers = [...new Set(list.map(x => x.tier))], cols = SHELVES.filter(s => IT.slot === "all" || s[0] === IT.slot);
+    body.querySelector(".sl-shop")?.remove();
+    body.insertAdjacentHTML("beforeend", `<div class="sl-shop ${cols.length === 1 ? "one" : ""}">${tiers.length ? `<div class="sl-heads">${cols.map(([k, nm, ic]) => `<h2 class="s-${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg>${esc(t(nm))}<small>${n(list.filter(x => x.slot === k).length)}</small></h2>`).join("")}</div>`
+      + tiers.map(tr => { const xs = list.filter(x => x.tier === tr), cost = xs[0].cost, md = !gifts && TIER_MEDAL[tr];
+        return `<section class="sl-tier" aria-label="${esc(t("Tier {n}", { n: tr }))}"><header><b>${cost > 9000 ? esc(t("Street Brawl")) : esc(costTxt(cost))}</b>${cost > 9000 ? "" : `<span>${esc(t("souls"))}</span>`}<small>${esc(md ? t("Tier {n}, like the {m} medals", { n: tr, m: t(TIER_NAME[md]) }) : t("Tier {n}", { n: tr }))}</small></header>
+          <div class="sl-cols">${cols.map(([k, nm]) => { const ys = xs.filter(x => x.slot === k); return `<ul class="sl s-${k}" aria-label="${esc(t(nm))}">${ys.map(x => shelfRow(x, faces(x))).join("") || `<li class="sl-no">${esc(t("None at this price"))}</li>`}</ul>`; }).join("")}</div></section>`; }).join("") : `<div class="note">${esc(t("No items match."))}</div>`}</div>`);
   };
   const names = new Set(all.map(x => x.name)), tried = [...names].filter(nm => who[nm]).length, left = eventLeft();
   body.innerHTML = (gifts ? `<div class="ev-bar"><b>${esc(t("{a} of {b} played", { a: tried, b: names.size }))}</b><span>${esc(t("by the squad since 22 December"))}</span>${left ? `<span class="ev-left">${esc(t("Event ends {d}: {left}", { d: eventEnds(), left }))}</span>` : `<span class="ev-left">${esc(t("The event is over"))}</span>`}</div>` : "")

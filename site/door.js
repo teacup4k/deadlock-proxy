@@ -80,8 +80,8 @@ function openDoor({ only = "", why = "" } = {}) {
 // what's on the page may look different to the person who just came in
 function doorAfter() {
   // at a table (or turned away from one a moment ago): sit down again as who you are now
-  if (WV.room || (/^\/(words|wavelength|imposter)\/./.test(location.pathname) && view.querySelector("[data-door]"))) { wvClose(); lastSection = null; return void route(); }
-  if (["", "memories", "santa", "winter", "medals"].includes(location.pathname.split("/")[1] || "") || /^\/(play\/(questions|words)|b\/|items\/build)/.test(location.pathname)) { forget(); const y = scrollY; lastSection = null; route(y); } }
+  if (WV.room || (/^\/(codename|wavelength|imposter)\/./.test(location.pathname) && view.querySelector("[data-door]"))) { wvClose(); lastSection = null; return void route(); }
+  if (["", "memories", "santa", "winter", "medals"].includes(location.pathname.split("/")[1] || "") || /^\/(edit|play|b\/|items\/build|yearbook)/.test(location.pathname)) { forget(); const y = scrollY; lastSection = null; route(y); } }
 document.addEventListener("click", e => { const b = e.target.closest("[data-door]"); if (b) { e.preventDefault(); openDoor({ only: b.dataset.door === "squad" ? "squad" : "" }); } });
 
 // ---------- your account (top right): your picture, your page, sign out. Guests get their pass instead ----------

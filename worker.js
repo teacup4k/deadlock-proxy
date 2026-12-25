@@ -3,6 +3,7 @@ import { PAGE, FILES, APP, PARTS, ART, FONT } from "./dist/site.mjs";
 // what the Durable Object does for the gifts, the builds and the word game
 import { Santa, SANTA_OPEN } from "./server/santa.mjs";
 import { Builds, fromGame, countItems } from "./server/builds.mjs";
+import { notesOf, noteWrite, closesAt } from "./server/yearbook.mjs";
 import { cnInit, cnView, cnMessage, cnMissing, cnDeal, cnTimeUp, cardsOf, cardsEdit, cardsFirst, cardsPublic, cardPicPut, cardPicGet, CARD_EDITORS } from "./server/codename.mjs";
 // ============================================================
 // GLOBAL CONFIGURATION & TUNING
@@ -9822,7 +9823,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "94";
+const SITE_BUILD = "95";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10299,7 +10300,7 @@ async function sitePreview(url, env, ctx) {
   }
   return null;
 }
-const OWN_PATH = /^\/(auth|assets|a|i|wavelength\/(rooms|cards|ws)|snowballs|winter\/settings|santa\/box|play\/cards|robots\.txt|manifest\.webmanifest)(\/|$)/;   // not pages
+const OWN_PATH = /^\/(auth|assets|a|i|wavelength\/(rooms|cards|ws)|snowballs|winter\/settings|santa\/box|play\/cards|yearnotes|robots\.txt|manifest\.webmanifest)(\/|$)/;   // not pages
 // what a page is going to ask for: named in the page's head, so the browser fetches it while the script is still on its way.
 // A browser that has been here before shows what it kept (ffx_k) and only asks whether there's news.
 const PAGE_DATA = { "": ["type=site_data", "type=medal_case", "type=memories", ...Object.values(SQUAD_MAP).map(n => `type=history_all&player=${encodeURIComponent(n)}`)], games: ["type=site_data"], medals: ["type=site_data", "type=medal_case"], weekly: ["type=site_data", "type=weekly_report"],
@@ -10592,6 +10593,12 @@ export default {
     if (url.pathname === "/santa/box" && env.WAVE) {
       const u = await sessionUser(request, env), body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
       return env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/santa", { method: "POST", body: JSON.stringify({ ...body, write: request.method === "POST", who: u?.name || null, admin: !!u?.admin }) });
+    }
+    // the yearbook's notes: everybody reads them, each of the five writes their own, until the year is over
+    if (url.pathname === "/yearnotes" && env.WAVE) {
+      const u = await sessionUser(request, env), body = request.method === "POST" ? await request.json().catch(() => ({})) : {}, year = almanacYear(request.method === "POST" ? body.year : url.searchParams.get("year"));
+      const r = await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/yearnotes", { method: "POST", body: JSON.stringify({ text: body.text, hand: body.hand, ink: body.ink, year, write: request.method === "POST", who: u?.name || null }) }), j = await r.json();
+      return new Response(JSON.stringify({ ...j, you: u?.name || null }), { status: r.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
     if (url.pathname.startsWith("/play/cards") && env.WAVE) {
       const lobby = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)), pic = /^\/play\/cards\/pic\/([a-z0-9]{1,16})\.\d+$/.exec(url.pathname)?.[1];
@@ -12310,9 +12317,13 @@ function almanacPlayer(id, h, y0, y1, mc) {
 }
 
 async function buildAlmanac(year, env, ctx) {
-  const key = `almanac:v4:${year}`, hit = memoryCache.get(key);
+  const key = `almanac:v5:${year}`, hit = memoryCache.get(key);
   if (hit && Date.now() - hit.t < ALMANAC_TTL) return hit.v;
-  // a finished year never changes; this year's is kept for 10 minutes
+  // A finished year is written down for good once the last games of December have come in (three days into January, one KV write):
+  // from then on the book always opens the same, whatever happens to old matches, pictures and ranks
+  const over = Date.now() / 1000 - closesAt(year), forGood = over > 3 * 86400 && env.DEADLOCK_KV ? `yearbook:final:${year}` : null;
+  if (forGood) { const kept = await env.DEADLOCK_KV.get(forGood, "json").catch(() => null); if (kept?.squad) { memoryCache.set(key, { t: Date.now() + 36e5, v: kept }); return kept; } }
+  // this year's is kept for 10 minutes
   const edge = await edgeGet(key), maxAge = year < almanacYear() ? 86400 : ALMANAC_TTL / 1000;
   if (edge?.generated_at && Date.now() / 1000 - edge.generated_at < maxAge) { memoryCache.set(key, { t: Date.now(), v: edge }); return edge; }
   const [y0, y1] = almanacBounds(year);
@@ -12382,7 +12393,11 @@ async function buildAlmanac(year, env, ctx) {
   add("medals", "Medal hunter", top(p => p.medals.length), v => `${v}`, () => "medals unlocked", null);
   add("tilt", "Heartbreak hotel", top(p => p.loss_streak.n), v => `${v} L`, () => "losses in a row", null, true);
   add("deaths", "Respawn enthusiast", top(p => p.d / Math.max(1, p.games)), v => v.toFixed(1), () => "deaths a game", null, true);
-  const out = { year, generated_at: Math.floor(Date.now() / 1000), from: y0, to: y1, squad: sq, awards, players: P.map(({ _ids, ...p }) => p) };
+  // the years with enough games to fill a book (they stand on the shelf)
+  const perYear = {}; for (const h of hs) for (const r of h?.rows || []) { const y = new Date((r.start + LOCAL_TZ_OFFSET_S) * 1000).getUTCFullYear(); (perYear[y] ||= new Set()).add(r.id); }
+  const years = Object.entries(perYear).map(([y, x]) => ({ year: Number(y), games: x.size })).filter(x => x.games >= 50 || x.year === year).sort((a, b) => a.year - b.year);
+  const out = { year, generated_at: Math.floor(Date.now() / 1000), from: y0, to: y1, years, squad: sq, awards, players: P.map(({ _ids, ...p }) => p) };
+  if (forGood && hs.every(Boolean) && sq.games >= 50) await env.DEADLOCK_KV.put(forGood, JSON.stringify(out)).catch(e => console.log("yearbook", e.message));
   memoryCache.set(key, { t: Date.now(), v: out });
   if (ctx?.waitUntil) ctx.waitUntil(edgePut(key, out)); else await edgePut(key, out);
   return out;
@@ -13056,10 +13071,11 @@ export class WaveRoom {
       if (request.method === "POST") { const r = await cardPicPut(this.ctx.storage, q.who, q, await request.arrayBuffer()); return new Response(JSON.stringify(r), { status: r.status || 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }); }
       const p = await cardPicGet(this.ctx.storage, q.id || ""); return p ? new Response(p.b, { headers: { "Content-Type": p.type } }) : new Response("", { status: 404 });
     }
-    if (["/santa", "/builds", "/codename-cards"].includes(url.pathname)) {
+    if (["/santa", "/builds", "/codename-cards", "/yearnotes"].includes(url.pathname)) {
       const b = await request.json().catch(() => ({})), names = Object.values(SQUAD_MAP), out = v => new Response(JSON.stringify(v), { status: v?.status || 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
       if (url.pathname === "/santa") { const S = await (this.santa ||= new Santa(this.ctx.storage, names)).load(); if (!b.write) return out(S.view(b.who)); const r = await S.act(b.who, b.admin, b); return out(r.error ? r : { ...r, box: S.view(b.who) }); }
       if (url.pathname === "/builds") { const B = await (this.builds ||= new Builds(this.ctx.storage, names)).load(); return out(b.write ? await B.act(b.who, b.admin, b) : b.id ? { build: B.one(b.id) } : { builds: B.list(b) }); }
+      if (url.pathname === "/yearnotes") return out(b.write ? await noteWrite(this.ctx.storage, b.who, b.year, b) : await notesOf(this.ctx.storage, b.year));
       return out(b.write ? await cardsEdit(this.ctx.storage, b.who, b) : await cardsOf(this.ctx.storage));
     }
     // and the winter settings: hats by picture, and when the gifts open

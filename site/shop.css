@@ -1,0 +1,37 @@
+
+/* ============================================================
+   THE ITEM LIST (/items and /items/christmas): three shelves next to each other. Spirit left, vitality in the middle, weapon right
+   ============================================================ */
+.s-spirit{--d1:#4B2A7B;--d2:#241340;--hi:#C795FF;--sub:#D9C6F5}.s-vitality{--d1:#24632F;--d2:#0E2E18;--hi:#8FE06A;--sub:#C5E8B6}.s-weapon{--d1:#9A5410;--d2:#482305;--hi:#FFB64D;--sub:#F7D9AE}
+.sl-shop{margin-top:20px}
+.sl-heads,.sl-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.sl-shop.one .sl-heads,.sl-shop.one .sl-cols{grid-template-columns:minmax(0,1fr)}
+.sl-heads{position:sticky;top:0;z-index:6;padding:6px 0 8px;background:linear-gradient(var(--paper) 78%,transparent)}
+.sl-heads h2{margin:0;display:flex;align-items:center;gap:11px;padding:9px 16px 10px 13px;border-radius:12px;font:400 27px/1.050 var(--display);color:#fff;background:linear-gradient(color-mix(in srgb,var(--hi) 34%,var(--d1)),var(--d1));box-shadow:inset 0 0 0 1.500px color-mix(in srgb,var(--hi) 75%,transparent),inset 0 2px 0 rgba(255,255,255,.22),0 6px 14px rgba(6,20,32,.28);text-shadow:0 2px 0 rgba(0,0,0,.35)}
+.sl-heads svg{flex:none;width:28px;height:28px;fill:var(--hi);filter:drop-shadow(0 1px 1px rgba(0,0,0,.4))}.sl-heads small{margin-inline-start:auto;font:600 18px/1 var(--cond);color:var(--sub);text-shadow:none}
+/* a price: the number on a brass rail that runs over all three */
+.sl-tier{margin-top:14px}.sl-tier+.sl-tier{margin-top:34px}
+.sl-tier header{display:flex;align-items:baseline;gap:7px;margin:0 0 10px;color:var(--ink)}.sl-tier header::after{content:"";flex:1;height:3px;align-self:center;margin-inline-start:12px;border-radius:2px;background:linear-gradient(#E9CE86,#A87A2C)}
+.sl-tier header b{font:400 34px/1 var(--display)}.sl-tier header span{font:600 18px/1 var(--cond);color:var(--ink-2)}.sl-tier header small{order:2;font:600 16px/1 var(--cond);color:var(--ink-3)}
+.sl{--row:72px;list-style:none;margin:0;padding:7px;border-radius:14px;display:grid;grid-auto-rows:var(--row);align-content:start;background:linear-gradient(var(--d1),var(--d2));box-shadow:inset 0 0 0 1.500px color-mix(in srgb,var(--hi) 55%,transparent),inset 0 0 40px rgba(0,0,0,.28),0 8px 18px rgba(6,20,32,.24)}
+.sl li{min-width:0;position:relative}.sl li:not(:last-child)::after{content:"";position:absolute;left:64px;right:10px;bottom:0;height:1px;background:color-mix(in srgb,var(--hi) 26%,transparent)}
+.sl-it{all:unset;box-sizing:border-box;width:100%;height:100%;display:grid;grid-template-columns:46px minmax(0,1fr) auto;align-items:center;gap:12px;padding:0 10px 0 8px;border-radius:10px;cursor:pointer;color:#fff;transition:background .12s}
+.sl-it:hover{background:color-mix(in srgb,var(--hi) 22%,transparent)}.sl-it:focus-visible{outline:3px solid #fff;outline-offset:-3px}
+.sl-pic{width:46px;height:46px;border-radius:9px;overflow:hidden;display:grid;place-items:center;background:color-mix(in srgb,var(--hi) 60%,var(--d1));box-shadow:0 0 0 2px var(--hi),0 3px 7px rgba(0,0,0,.4);transition:transform .16s cubic-bezier(.3,1.5,.5,1)}.sl-it:hover .sl-pic{transform:scale(1.080)}
+.sl-pic img{display:block;width:100%;height:100%;object-fit:cover}.sl-pic b{font:700 17px var(--cond)}
+.sl-tx{min-width:0;display:grid;gap:3px}.sl-tx b{font:600 18px/1.100 var(--cond);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl-tx em{font:500 14.500px/1.220 var(--cond);font-style:normal;color:var(--sub);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sl-end{display:flex;align-items:center;gap:8px}.sl-act{font:600 14px/1 var(--cond);padding:4px 8px 5px;border-radius:6px;color:var(--d2);background:var(--hi)}
+.sl-st{--st:#fff;flex:none;width:20px;height:24px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}.sl-st .p{fill:var(--st)}.sl-st .f{fill:rgba(20,16,30,.62)}.sl-st.legendary{--st:#F5CE62}.sl-st.rare{--st:#FF938B}.sl-st.uncommon{--st:#A5C9FF}.sl-st.common{--st:#BCEBC3}
+.sl-who{display:flex;align-items:center}.sl-who img{width:27px;height:27px;border-radius:50%;object-fit:cover;object-position:top;background:var(--d2);box-shadow:0 0 0 1.500px var(--hi)}.sl-who img+img{margin-inline-start:-8px}.sl-who small{margin-inline-start:8px;font:600 16px/1 var(--cond);color:#fff}
+.sl .sl-no{display:grid;place-items:center;text-align:center;font:500 16px/1.300 var(--cond);color:var(--sub);opacity:.8}
+.sl-shop.one .sl{grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));column-gap:10px}
+@media (max-width:1000px){.sl{--row:70px}.sl-act{display:none}.sl-heads h2{font-size:24px}.sl-it{grid-template-columns:42px minmax(0,1fr) auto;gap:10px}.sl-pic{width:42px;height:42px}.sl li:not(:last-child)::after{left:58px}.sl-tx b{font-size:16.500px}.sl-shop:not(.one) .sl-st{position:absolute;left:41px;top:5px;width:17px;height:20px}}
+/* on a phone every item is a tile: its picture with the name under it, still three next to each other */
+@media (max-width:680px){
+  .sl-shop:not(.one) :is(.sl-heads,.sl-cols){gap:7px}.sl-heads h2{padding:8px 3px 9px;gap:5px;justify-content:center;font-size:clamp(14.500px,4.200vw,21px);border-radius:10px}.sl-heads svg{width:clamp(15px,4.600vw,22px);height:22px}.sl-heads small{display:none}
+  .sl-shop:not(.one) .sl{--row:104px;padding:5px 3px;border-radius:11px}
+  .sl-shop:not(.one) .sl-it{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);justify-items:center;align-items:start;gap:6px;padding:9px 3px 0;text-align:center}
+  .sl-shop:not(.one) .sl-pic{width:46px;height:46px}.sl-shop:not(.one) .sl-tx em{display:none}.sl-shop:not(.one) .sl-tx b{white-space:normal;font-size:15px;line-height:1.120;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-wrap:balance}
+  .sl-shop:not(.one) .sl-end{position:absolute;right:5px;top:6px;gap:0}.sl-shop:not(.one) .sl-st{left:auto;right:5px;top:6px;width:14px;height:17px}.sl-shop:not(.one) .sl-who small{display:none}.sl-shop:not(.one) .sl-who{flex-direction:column}.sl-shop:not(.one) .sl-who img{width:21px;height:21px}.sl-shop:not(.one) .sl-who img+img{margin:-8px 0 0}
+  .sl li:not(:last-child)::after{left:10px}.sl-tier header b{font-size:29px}.sl-tier header{flex-wrap:wrap}.sl-tier header::after{min-width:40px}.sl-tier+.sl-tier{margin-top:26px}
+}

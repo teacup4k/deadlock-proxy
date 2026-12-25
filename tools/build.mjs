@@ -138,7 +138,7 @@ function sort(text, wrap = null) { for (const b of blocks(text)) {
   if (b.head.startsWith("@")) { add("app", `${b.head}{${b.in}}`); continue; }
   const by = {}; for (const s of commas(b.head)) (by[ownerOfSel(s)] ||= []).push(s);
   for (const [p, l] of Object.entries(by)) add(p, `${l.join(",")}{${b.in}}`); } }
-const styles = (SEASON === "winter" ? winterize(read("style.css") + read("ink.css")) + read("winter.css") : read("style.css") + read("ink.css")) + read("book.css") + read("club.css") + read("party.css");
+const styles = (SEASON === "winter" ? winterize(read("style.css") + read("ink.css")) + read("winter.css") : read("style.css") + read("ink.css")) + read("book.css") + read("club.css") + read("party.css") + read("shop.css");
 // our own copies of the typefaces, each fetched only when a page uses it
 const FACE = [["Limelight", 400, "limelight"], ["Barlow", 400, "barlow-400"], ["Barlow", 500, "barlow-500"], ["Barlow", 600, "barlow-600"], ["Barlow Condensed", 500, "barlow-condensed-500"], ["Barlow Condensed", 600, "barlow-condensed-600"], ["Barlow Condensed", 700, "barlow-condensed-700"],
   ["UnifrakturMaguntia", 400, "unifrakturmaguntia"], ["Old Standard TT", 400, "old-standard-tt-400"], ["Old Standard TT", 700, "old-standard-tt-700"], ["Old Standard TT", "400 italic", "old-standard-tt-400-italic"], ["La Belle Aurore", 400, "la-belle-aurore"], ["Playfair Display SC", 900, "playfair-display-sc-900"], ["Josefin Sans", 600, "josefin-sans-600"], ["Playpen Sans Arabic", 400, "playpen-sans-arabic", "U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF"]];
