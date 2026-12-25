@@ -486,7 +486,7 @@ addEventListener("pagehide", () => { if (SB.timer) sbFlush(); });
 function memOpen(p, after, posts = [p]) {
   if (!p) return;
   let i = Math.max(0, posts.findIndex(x => x.id === p.id)), dlg = $("#mem-lb");
-  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "mem-lb"; dlg.className = "mem-lb"; document.body.appendChild(dlg); dlg.addEventListener("close", () => { dlg.innerHTML = ""; dlg.onkeydown = null; }); }
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "mem-lb"; dlg.className = "mem-lb"; document.body.appendChild(dlg); dlg.addEventListener("close", () => { dlg.innerHTML = ""; dlg.onkeydown = null; hush(false); }); }
   const canPost = !!AUTH.user, keys = {}, many = posts.length > 1;
   const arrow = (d, l) => `<button class="lb-nav ${d < 0 ? "prev" : "next"}" type="button" data-go="${d}" aria-label="${esc(t(l))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d < 0 ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"}"/></svg></button>`;
   const draw = () => {
@@ -518,7 +518,7 @@ function memOpen(p, after, posts = [p]) {
   // a sideways swipe on the picture (not on the video's own controls)
   let sx = null; dlg.ontouchstart = e => { const s = e.target.closest(".mem-stage"); sx = s && e.touches.length === 1 && e.touches[0].clientY < s.getBoundingClientRect().bottom - 60 ? [e.touches[0].clientX, e.touches[0].clientY] : null; };
   dlg.ontouchend = e => { if (!sx || !many) return; const x = e.changedTouches[0].clientX - sx[0], y = e.changedTouches[0].clientY - sx[1]; if (Math.abs(x) > 60 && Math.abs(x) > 2 * Math.abs(y)) go(x < 0 ? 1 : -1); sx = null; };
-  draw(); if (!dlg.open) dlg.showModal();
+  draw(); if (!dlg.open) dlg.showModal(); hush(true);
 }
 
 // ============================================================

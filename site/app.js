@@ -2051,7 +2051,12 @@ const SEEN_KEY = "ffx-seen", SINCE_KEY = "ffx-since";
 const memFile = (id, poster, v) => `/?type=memory_file&id=${encodeURIComponent(id)}${poster ? "&part=poster" : ""}${v ? `&v=${v}` : ""}`;
 const memSrc = p => p.local || memFile(p.id), memCoverSrc = p => p.local_cover || (p.poster ? memFile(p.id, true, p.cover_v) : p.kind === "image" ? memSrc(p) : "");
 // a cover that came out black (a file this small has nothing on it): show the clip itself, stopped halfway
-const memPic = p => p.kind === "video" && p.poster && !p.local && (p.poster_size || 9e9) < 8000 ? `<video src="${esc(memSrc(p))}#t=${((p.secs || 8) * .5).toFixed(1)}" muted playsinline preload="metadata" tabindex="-1" aria-hidden="true"></video>` : `<img src="${esc(memCoverSrc(p))}" alt="" loading="lazy" decoding="async">`;
+const memPic = p => p.kind === "video" && p.poster && !p.local && (p.poster_size || 9e9) < 8000 ? `<video src="${esc(memSrc(p))}#t=${((p.secs || 8) * .5).toFixed(1)}" muted playsinline preload="metadata" tabindex="-1" aria-hidden="true" data-still></video>` : `<img src="${esc(memCoverSrc(p))}" alt="" loading="lazy" decoding="async">`;
+// …and once that moment is there it becomes a picture: a film costs far more to show than a photo, even one that stands still
+for (const k of ["loadeddata", "seeked"]) document.addEventListener(k, e => {
+  const v = e.target; if (!v.dataset || v.dataset.still !== "" || v.seeking || v.readyState < 2 || !v.videoWidth || Math.abs(v.currentTime - (/#t=([\d.]+)/.exec(v.src)?.[1] || 0)) > 1.5) return;
+  try { v.dataset.still = "1"; const c = document.createElement("canvas"), q = Math.min(1, 960 / v.videoWidth); c.width = v.videoWidth * q; c.height = v.videoHeight * q; c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); c.toBlob(b => { if (!b) return; const i = new Image(); i.alt = ""; i.className = v.className; i.onload = () => v.isConnected && v.replaceWith(i); i.src = URL.createObjectURL(b); }, "image/jpeg", .85); } catch (x) {}
+}, true);
 const FLAKE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9.5 3.5L12 6l2.5-2.5M9.5 20.5L12 18l2.5 2.5M3.4 10.6l3.4-.9-.9-3.4M20.6 13.4l-3.4.9.9 3.4M3.4 13.4l3.4.9-.9 3.4M20.6 10.6l-3.4-.9.9-3.4"/></svg>`;
 // how the gallery is sorted and filtered; the order is remembered on this device
 const MEM_SORTS = [["added", "Recently added"], ["new", "Newest first"], ["old", "Oldest first"], ["long", "Longest clips"], ["title", "Title, A to Z"], ["mix", "Shuffle"]];
@@ -2552,8 +2557,8 @@ const impBigAv = nm => { const ph = seatPic(nm); return ph ? `<img src="${esc(th
 // ---- big moments: one at a time, each fades out before the next ----
 function impMoment(html, kind, ms, sound) { IMP.queue.push({ html, kind, ms, sound }); if (!IMP.busy) impNextMoment(); }
 function impNextMoment() {
-  const m = IMP.queue.shift(); if (!m) { IMP.busy = false; SNOW.fall?.run(SNOW.on); return; }
-  IMP.busy = true; SNOW.fall?.run(false);   // it snows behind these: nobody sees it, and the moment gets the whole computer
+  const m = IMP.queue.shift(); if (!m) { IMP.busy = false; hush(false); return; }
+  IMP.busy = true; hush(true);
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const el = document.createElement("div"); el.className = `imp-moment ${m.kind}`; el.innerHTML = `<div class="imp-m-in">${m.html}</div>`;
   const born = performance.now(); el.addEventListener("click", () => performance.now() - born > 700 && done()); document.body.appendChild(el);   // not by the second half of a double click
@@ -2725,6 +2730,8 @@ function impPickerGrid() {
 // ============================================================
 const WINTER = document.documentElement.classList.contains("winter");
 const SNOW = { on: store.get("ffx-snow") !== "off", fall: null };
+// a clip or a winning moment has the stage: the snow and the lamps behind it hold still, so that it gets the whole computer
+const hush = on => { SNOW.fall?.run(!on && SNOW.on); document.documentElement.classList.toggle("hush", on); };
 // ---------- what is painted in a thread of its own (draw.js) ----------
 // stage(canvas, "snow" | "gold" | "glow", what it needs to know) hands the canvas over. It paints only while somebody can see it,
 // follows the canvas when its size changes, and is thrown away with it. Somebody who asked for less motion gets one still picture.

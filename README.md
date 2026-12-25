@@ -83,6 +83,10 @@ saved builds. The test site has its own, so nothing made there reaches the live 
 - **`site/draw.js`** draws what moves all the time (snow, the gold behind a legendary, the light round the rarest frames, colours
   running through names) in a worker of its own, so the page stays smooth without a graphics chip. `stage(canvas, kind, …)` in `app.js`.
   Rules that keep it smooth: nothing that moves has a blur or a shadow on it, and things off the screen stand still.
+  Many computers draw without a graphics chip (teacup's Chrome does). There, one small `backdrop-filter`, `mix-blend-mode` or see-through
+  full-screen box makes the browser put the whole page together twice for every picture: never `backdrop-filter`, blend only inside
+  something small that is `isolation: isolate`, and full-screen moments get a solid colour under their gradient. `hush(true)` lets the
+  snow and lamps hold still while a clip plays or somebody wins.
 - What was shown last time is kept on the device (`SHELF` in `app.js`), so a page opens at once and is redrawn if something changed.
   Give `SHELF` another number when an answer changes its shape.
 - The front page's title is a set of pictures: after changing `site/masthead.svg` run `tools/masthead.mjs` (needs Chrome).
