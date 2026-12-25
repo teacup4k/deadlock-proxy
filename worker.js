@@ -9854,7 +9854,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "105";
+const SITE_BUILD = "106";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -12958,7 +12958,15 @@ export class WaveRoom {
     return this.s;
   }
   async save() { await this.ctx.storage.put("s", this.s); }
-  sockets() { return this.ctx.getWebSockets().filter(ws => ws !== this.closing); }
+  sockets() { return this.ctx.getWebSockets().filter(ws => ws !== this.closing && ws.readyState === 1); }
+  // A phone that slept or lost its signal never says goodbye. Everybody's page pings every 20 seconds (once a minute in the
+  // background), so a line that has been silent for two and a half minutes is dead: hang up, and tell the others.
+  heardFrom(ws) {
+    const now = Date.now(), H = this.heard ||= new Map(); H.set(ws, now); let gone = false;
+    for (const o of this.sockets()) { const at = H.get(o); if (at == null) H.set(o, now); else if (now - at > 150e3) { H.delete(o); gone = true; try { o.close(4000, "silent"); } catch (e) {} } }
+    for (const o of H.keys()) if (o.readyState !== 1) H.delete(o);
+    return gone;
+  }
   online() { return new Set(this.sockets().map(ws => ws.deserializeAttachment()?.id).filter(Boolean)); }
   guessers() { const on = this.online(); return this.s.players.filter(p => on.has(p.id) && p.id !== this.s.psychic); }
   view(forId) {
@@ -12999,7 +13007,8 @@ export class WaveRoom {
   reveal() {
     const s = this.s, results = [];
     for (const p of this.guessers()) {
-      const g = s.guesses[p.id] || { v: 50 }, pts = waveScore(g.v ?? 50, s.target);
+      const g = s.guesses[p.id]; if (!g?.moved && !g?.locked) continue;   // never touched the needle: that's no guess
+      const pts = waveScore(g.v ?? 50, s.target);
       p.pts = (p.pts || 0) + pts; p.rounds = (p.rounds || 0) + 1;
       results.push({ id: p.id, name: p.name, v: g.v ?? 50, pts, off: Math.round(Math.abs((g.v ?? 50) - s.target)) });
     }
@@ -13081,7 +13090,8 @@ export class WaveRoom {
       if (this.impCurrent() === null) s.phase = "vote";
       return true;
     }
-    if (m.t === "skipturn" && s.phase === "clues") { if (this.impCurrent()) { I.turn++; I.turnAt = Date.now(); } if (this.impCurrent() === null) s.phase = "vote"; return true; }
+    if (m.t === "skipturn" && s.phase === "clues") { const cur = this.impCurrent(); if (cur && m.id && m.id !== cur) return false;   // two people pressed it: one turn, not two
+      if (cur) { I.turn++; I.turnAt = Date.now(); } if (this.impCurrent() === null) s.phase = "vote"; return true; }
     if (m.t === "vote" && s.phase === "vote" && I.order.includes(me.id) && I.order.includes(m.target) && m.target !== me.id) {
       I.votes[me.id] = m.target;
       const voters = I.order.filter(id => on.has(id));
@@ -13252,7 +13262,8 @@ export class WaveRoom {
     await this.load();
     let m; try { m = JSON.parse(raw); } catch (e) { return; }
     const s = this.s, me = ws.deserializeAttachment() || {};
-    if (m.t === "ping") { try { ws.send('{"t":"pong"}'); } catch (e) {} return; }
+    const gone = this.heardFrom(ws);
+    if (m.t === "ping") { try { ws.send('{"t":"pong"}'); } catch (e) {} if (gone) await this.onLeave(null); return; }
     if (m.t === "join") {
       const w = me.who; if (!w?.id) return;
       const id = w.id, taken = nm => s.players.some(x => x.id !== id && x.name === nm); let name = w.name;
@@ -13295,7 +13306,7 @@ export class WaveRoom {
     }
     if (m.t === "start" && (s.phase === "lobby" || s.phase === "reveal")) await this.newRound();
     else if (m.t === "reroll" && s.phase === "clue" && isPsy) await this.drawCard();
-    else if (m.t === "skip" && s.phase === "clue") { s.round = Math.max(0, s.round - 1); await this.newRound(); }
+    else if (m.t === "skip" && s.phase === "clue" && !this.online().has(s.psychic)) { s.round = Math.max(0, s.round - 1); await this.newRound(); }
     else if (m.t === "clue" && s.phase === "clue" && isPsy) { s.clue = String(m.text || "").trim().slice(0, 80) || "(said out loud)"; s.phase = "guess"; s.guesses = {}; }
     else if (m.t === "lock" && s.phase === "guess" && !isPsy) {
       const g = s.guesses[me.id] || (s.guesses[me.id] = { v: 50 });
@@ -13331,6 +13342,6 @@ export class WaveRoom {
     this.broadcast(); this.report();
     this.closing = null;
   }
-  async webSocketClose(ws) { await this.onLeave(ws); }
+  async webSocketClose(ws, code) { try { ws.close(code >= 3000 ? code : 1000); } catch (e) {} await this.onLeave(ws); }
   async webSocketError(ws) { await this.onLeave(ws); }
 }

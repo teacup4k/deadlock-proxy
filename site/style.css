@@ -1528,7 +1528,7 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
 .wv-dial .bn{font:700 17px var(--cond);fill:#1C140D;text-anchor:middle;dominant-baseline:middle}
 .wv-dial .b4+text,.wv-dial .bn{pointer-events:none}
 .wv-dial .screen{fill:#3B2A1C;stroke:#6B5236;stroke-width:1.5}
-.wv-dial .screen-t{font:600 19px var(--cond);fill:#E8D9B5;text-anchor:middle}
+.wv-dial .screen-t{font:600 19px var(--cond);fill:#E8D9B5;text-anchor:middle;pointer-events:none;transition:opacity .2s}.wv-dial.held .screen-t{opacity:0}
 .wv-dial .ticks path{stroke:#D9B866;stroke-width:2;stroke-linecap:round}
 .wv-dial .hub{fill:#1C140D;stroke:#D9B866;stroke-width:3}
 .wv-card{display:flex;justify-content:space-between;gap:12px;margin:10px auto 0;max-width:640px}
@@ -1563,8 +1563,12 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
 .wv-log .lp{flex:none;width:30px;height:24px;border-radius:5px;display:grid;place-items:center;font-weight:700;background:var(--paper-lo)}
 .wv-log .lp.p4{background:#B8342B;color:#fff}.wv-log .lp.p3{background:#E0783A;color:#fff}.wv-log .lp.p2{background:#E9B44C}
 @media (max-width:900px){.wv-main{grid-template-columns:1fr}.wv-lobby{grid-template-columns:1fr}}
-@media (max-width:720px){.wv-board{padding:14px 10px}.wv-card span{font-size:15px;padding:8px 10px}.wv-panel{font-size:16px}}
+@media (max-width:720px){.head:has(+.wv) .lede{display:none}.head:has(+.wv){margin-bottom:12px}.wv-board{padding:14px 10px}.wv-card span{font-size:15px;padding:8px 10px}.wv-panel{font-size:16px}}
 
+.wv-dial .ndl{transform:rotate(var(--a));transition:transform .1s linear,opacity .2s}.wv-dial .ndl .hd{transform:rotate(calc(-1*var(--a)));transition:transform .1s linear}.wv-dial .ndl.me,.wv-dial .ndl.me .hd{transition:none}
+.wv-dial.lift .screen{animation:wv-lift .62s cubic-bezier(.6,.1,.5,1) both;stroke:none}@keyframes wv-lift{0%{transform:rotate(0)}100%{transform:rotate(180deg)}}
+.wv-after{animation:wv-after .35s .62s both}@keyframes wv-after{0%{opacity:0;transform:translateY(6px)}100%{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.wv-dial .ndl,.wv-dial .ndl .hd{transition:none}.wv-dial.lift .screen{display:none}.wv-after{animation:none}}
 .wv-dial .ndl line{stroke:var(--c);stroke-width:4;stroke-linecap:round}
 .wv-dial .ndl line.halo{stroke:#FFF8EA;stroke-width:8}
 .wv-dial .ndl .disc{fill:var(--c);stroke:#FFF8EA;stroke-width:3}

@@ -4,7 +4,7 @@
 // SND_MAP: name -> [file, start, length, loose]. Names that end in a number are takes of one sound: they take turns. "loose" sounds
 // (taps, paper, snow) come out a touch higher or lower every time; the ones with notes in them always stay in tune.
 // teacup can put another sound, or silence, behind any of them in the admin panel (SITE.sounds, by the name without its number).
-const SND = { ctx: null, bus: null, buf: {}, load: {}, late: {}, last: {}, takes: {}, own: {} }, SND_MARK = .02;
+const SND = { t: -1e4, ctx: null, bus: null, buf: {}, load: {}, late: {}, last: {}, takes: {}, own: {} }, SND_MARK = .02;
 for (const k of Object.keys(SND_MAP)) { const m = /^(.+?)(\d)$/.exec(k); if (m) (SND.takes[m[1]] ||= []).push(k); }
 function sfxCtx() {
   if (!SFX.on) return null;
@@ -29,7 +29,9 @@ const sndSwap = name => { const m = /^(step|cn_yes|cn_key)(\d)$/.exec(name), bas
 // play("card"), play("win", {vol: .8}), play("drum", {dur: .7}) fades out after .7 s
 function play(name, { vol = 1, rate = 1, at = 0, late = .5, dur = 0 } = {}) {
   const c = sfxCtx(), [set, up] = sndSwap(name); if (!c || set?.s === "off") return null;
-  if (set?.v != null) vol *= set.v;
+  if (set?.v != null) vol *= set.v; SND.t = performance.now();
+  // browsers keep the sound shut until the first click. What happens before that must not pile up and burst out all at once
+  if (c.state !== "running") { const t0 = performance.now(); c.resume().then(() => { if (c.state === "running" && performance.now() - t0 < 350) play(name, { vol, rate, at, late, dur }); }).catch(() => {}); return null; }
   const asked = c.currentTime, go = (buf, from, len, k = 1) => {
     if (!buf) return; const wait = c.currentTime - asked; if (wait > Math.max(late, len > 1.5 ? 2.5 : 0) + at) return;   // too late to make sense
     const s = c.createBufferSource(), g = c.createGain(); s.buffer = buf; s.playbackRate.value = rate * k; g.gain.value = vol;
@@ -50,6 +52,13 @@ function sfxPaint(b) { const l = t(SFX.on ? "Sound on" : "Sound off"); b.setAttr
 const SPEAKER = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500l4.500 3.800V5.700L7.500 9.500z" fill="currentColor" stroke="none"/><path class="w" d="M15.200 9.200a4 4 0 0 1 0 5.600M17.800 6.800a7.500 7.500 0 0 1 0 10.400"/><path class="x" d="M15.500 9.500l5 5M20.500 9.500l-5 5"/></svg>`;
 document.addEventListener("click", e => { if (e.target.closest("[data-snd]")) sfxToggle(); });
 document.addEventListener("change", e => { if (e.target.type === "checkbox" && !e.target.closest("[data-quiet],.gd-on")) play(e.target.checked ? "on" : "off", { late: 1 }); });
+
+// A press without a sound of its own gets the quiet knock, and windows are heard opening and closing. Never on top of another
+// sound, and not at the game tables, where every move has one already.
+const sndFree = (since = performance.now() - 200) => SFX.on && SND.t < since;
+addEventListener("click", e => { const b = e.isTrusted && e.target.closest?.('button,[role="tab"],[role="radio"],summary'), at = performance.now(); if (b && !b.disabled && !b.closest("[data-snd],[data-quiet],#wv-room,.imp-moment")) setTimeout(() => sndFree(at) && play("tap", { late: .3 }), 35); }, true);
+{ const D = HTMLDialogElement.prototype, show = D.showModal; D.showModal = function () { const at = performance.now() - 90; show.call(this); setTimeout(() => sndFree(at) && play("open", { late: .3 })); };
+  document.addEventListener("close", e => { if (e.target.tagName === "DIALOG" && sndFree()) play("close", { late: .3 }); }, true); }
 
 // ---- the music boxes people make as gifts: ten notes of a scale that can't go wrong, 16 or 32 steps ----
 const TUNE_NOTES = [60, 62, 64, 67, 69, 72, 74, 76, 79, 81], TUNE_NAMES = ["C", "D", "E", "G", "A", "C", "D", "E", "G", "A"];

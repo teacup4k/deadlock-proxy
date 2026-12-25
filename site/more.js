@@ -419,8 +419,8 @@ function sbTally() {
   const el = $("#sb-tally"); if (!el || !site) return;
   const count = nm => Object.values(SB.hits[nm] || {}).reduce((a, x) => a + x, 0), bans = SB.bans.filter(b => b.until > Date.now()), thrown = {};
   for (const m of Object.values(SB.hits)) for (const [nm, c] of Object.entries(m)) thrown[nm] = (thrown[nm] || 0) + c;
-  const arm = Object.entries(thrown).sort((a, b) => b[1] - a[1])[0];
-  el.innerHTML = `<b>${esc(t("Snowballs taken"))}</b>${site.players.map(p => { const by = Object.entries(SB.hits[p.name] || {}).sort((a, b) => b[1] - a[1]); return `<span ${by.length ? tip(by.map(([nm, x]) => `${esc(nm)} <b>${n(x)}</b>`).join("<br>")) : ""}>${face(p.name, 56)}<i>${esc(p.name)}</i><b>${n(count(p.name))}</b></span>`; }).join("")}${arm ? `<em>${esc(t("{name} throws the most: {n}", { name: arm[0], n: n(arm[1]) }))}</em>` : ""}${bans.map(b => `<em class="sb-ban">${esc(t(b.why === "office" ? "{name} sits out until {d}, by order of the office" : "{name} is banned until {d} for using an auto clicker", { name: b.name, d: banTime(b) }))}</em>`).join("")}`;
+  const most = Math.max(0, ...Object.values(thrown)), arms = Object.keys(thrown).filter(nm => thrown[nm] === most).sort();   // equal means equal: all of them
+  el.innerHTML = `<b>${esc(t("Snowballs taken"))}</b>${site.players.map(p => { const by = Object.entries(SB.hits[p.name] || {}).sort((a, b) => b[1] - a[1]); return `<span ${by.length ? tip(by.map(([nm, x]) => `${esc(nm)} <b>${n(x)}</b>`).join("<br>")) : ""}>${face(p.name, 56)}<i>${esc(p.name)}</i><b>${n(count(p.name))}</b></span>`; }).join("")}${most ? `<em>${esc(arms.length > 1 ? t("{names} throw the most: {n} each", { names: and(arms), n: n(most) }) : t("{name} throws the most: {n}", { name: arms[0], n: n(most) }))}</em>` : ""}${bans.map(b => `<em class="sb-ban">${esc(t(b.why === "office" ? "{name} sits out until {d}, by order of the office" : "{name} is banned until {d} for using an auto clicker", { name: b.name, d: banTime(b) }))}</em>`).join("")}`;
 }
 async function sbFlush() {
   const hits = SB.pend, times = SB.times; SB.pend = {}; SB.times = []; SB.timer = 0; if (!times.length) return;

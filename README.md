@@ -37,6 +37,10 @@ saved builds. The test site has its own, so nothing made there reaches the live 
 - **Code Name** (`server/codename.mjs`, `site/codename.js`): `/codename/<ROOM>`, four players at least. The key is only sent to
   spymasters. The cards are edited at `/edit` (`site/cards.js`) by teacup and zes (`CARD_EDITORS`): add, delete, undo, move, pictures.
   A list with fewer than 25 cards (`NEED`) can't be dealt.
+- **The tables** (Code Name, Wavelength, Imposter): one WebSocket each (`wvConnect` in `site/app.js`). The page pings every 20
+  seconds and dials again when nothing comes back; the server hangs up on a line that was silent for 2.5 minutes
+  (`heardFrom`). A table is drawn in parts (`impSet`), and only a part that changed, so what somebody is typing or
+  dragging survives everybody else's moves. A second click within 450 ms never counts (`wvTwice`).
 - **The yearbook** (`server/yearbook.mjs`, `site/yearbook.js`, the book itself is `viewBook` in `site/more.js`): `/yearbook`,
   `/yearbook/<year>`, `/yearbook/<year>/<name>`, `/yearbook/<year>/book`. Each of the five writes one note in it (`/yearnotes`) until
   the year is over on the squad's clock (UTC+3); then the server refuses, the book is closed and `/yearbook` is the shelf. From
@@ -72,6 +76,7 @@ saved builds. The test site has its own, so nothing made there reaches the live 
   page needs and one part per page (`PAGES` in that file), and the styles with it. Everything gets a code in its name (`/a/…`, hero
   pictures `/i/…`) and is kept by browsers for a year. Nothing has to be built by hand: `npx wrangler deploy --dry-run` runs it too.
 - Bump `SITE_BUILD` in `worker.js` on every deploy; it's the number in the footer.
+- The build stops when the page's script uses a name that's defined nowhere (`BROWSER` in `tools/build.mjs`).
 - Short addresses (`SHORT` in `worker.js`): `/party`, `/history`, `/office` and the like go to the right page, and `/zes` to zes's file.
 - A game is listed as soon as a match history knows it, marked "Not rated yet" until deadlock-api hands over the full report
   (`listedGames` in `worker.js`). A day runs from 8 to 8 everywhere (`nightOf` in `site/more.js`), so a late night stays one night.
@@ -86,7 +91,8 @@ saved builds. The test site has its own, so nothing made there reaches the live 
 - A new legendary medal gets the stage at the top of the home page for five days (`LEGEND_DAYS` in `site/legend.js`).
 - Sounds: `site/snd/*.mp3`, one file per family (the page itself, Code Name, the other games, gifts, pets, entrances, music
   boxes, the legendary medal), and `sounds.js` says where each sound is. `tools/sounds` makes them (see its README).
-  `play("name")` in `site/sound.js`.
+  `play("name")` in `site/sound.js`. A press or a window without a sound of its own gets the quiet knock (`sndFree`), and
+  nothing is played before the first click (browsers would let it all burst out at once).
 - Pets: `site/pets/*.webp`, a strip of twelve pictures per animal, made by `tools/pets/make.py`; `site/pets.js` makes them walk.
 - `site/lib`: rough.js 4.6.6 (hand-inked lines) and page-flip 2.0.7 (the Yearbook's pages), both MIT, loaded only where used. The
   typefaces in `site/fonts` are listed with their licences in `site/lib/LICENSES.txt`.

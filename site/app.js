@@ -2095,8 +2095,8 @@ async function dcShare(btn) {
     const r = await fetch("/?type=discord_post", { method: "POST", headers: { "Content-Type": "application/json" }, body: btn.dataset.share });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
-    btn.classList.add("done"); label.textContent = t("Posted"); toast(t("The bot posted it: {x}", { x: j.title || "" }));
-  } catch (e) { label.textContent = old; btn.classList.remove("busy"); btn.disabled = false; toast(e.message); return; }
+    btn.classList.add("done"); play("ok"); label.textContent = t("Posted"); toast(t("The bot posted it: {x}", { x: j.title || "" }));
+  } catch (e) { label.textContent = old; btn.classList.remove("busy"); btn.disabled = false; play("error"); toast(e.message); return; }
   setTimeout(() => { btn.classList.remove("busy", "done"); label.textContent = old; btn.disabled = false; }, 15000);
 }
 document.addEventListener("click", e => { const b = e.target.closest("[data-share]"); if (b) { e.preventDefault(); dcShare(b); } });
@@ -2290,11 +2290,20 @@ let benchSub = 3, benchWho = "";
 // The psychic sees where the target is between two ideas and gives a hint. Everyone else turns their
 // OWN dial and locks it in; the psychic watches every needle move live. Each guess scores on its own,
 // and the psychic gets the average of what their hint earned. Rooms are live (one WebSocket per page).
-const WV = { game: "wavelength", ws: null, room: null, st: null, retry: 0, timer: null, ping: null, sendAt: 0, pending: null, drag: false, mine: 50, who: null };
+const WV = { game: "wavelength", ws: null, room: null, st: null, retry: 0, timer: null, ping: null, dead: 0, sendAt: 0, pending: null, drag: false, mine: 50, who: null };
 const WV_COLORS = ["#2E6F8E", "#3F7F4E", "#8C5FC8", "#C27C1C", "#1F8A8A", "#B04A7A", "#5E6E2A", "#7A4E2C"];
 const wvCode = () => Array.from({ length: 4 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
-function wvClose() { clearTimeout(WV.timer); clearInterval(WV.ping); if (WV.ws) { WV.ws.onclose = null; try { WV.ws.close(); } catch (e) {} } WV.ws = null; WV.room = null; WV.st = null; }
-function wvSend(m) { if (WV.ws?.readyState === 1) WV.ws.send(JSON.stringify(m)); }
+function wvHang() { clearTimeout(WV.timer); clearTimeout(WV.dead); clearInterval(WV.ping); WV.dead = 0; const ws = WV.ws; WV.ws = null; if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; try { ws.close(); } catch (e) {} } }
+function wvClose() { wvHang(); WV.room = null; WV.st = null; }
+// A double click is one click: the button under the mouse may already be another one ("Lock it in" turns into "Change my guess").
+const wvTwice = () => { const now = performance.now(), twice = now - (WV.clicked || -1e4) < 450; if (!twice) WV.clicked = now; return twice; };
+const WV_QUIET = new Set(["ping", "join", "dial", "eye"]);
+function wvSend(m) {
+  const quiet = WV_QUIET.has(m.t); if (WV.ws?.readyState !== 1) { if (!quiet) toast(t("One moment, reconnecting…")); return; }
+  WV.ws.send(JSON.stringify(m)); if (!quiet) wvPing(3500);   // a move that gets no answer: the line is dead
+}
+// A line can go dead without a word: a phone that slept, another Wi-Fi. A ping that nobody answers gives it away.
+function wvPing(wait = 5000) { const ws = WV.ws; if (ws?.readyState !== 1) return; ws.send('{"t":"ping"}'); WV.dead ||= setTimeout(() => { WV.dead = 0; if (WV.ws === ws && WV.room) { const room = WV.room; wvHang(); wvConnect(room); wvStatus(t("Reconnecting…")); } }, wait); }
 // what just happened at the table, as sounds
 function wvSounds(prev, m) {
   if (!prev) return;
@@ -2308,32 +2317,37 @@ function wvConnect(room) {
   WV.room = room; sndReady("ui", WV.game === "codename" ? "codename" : "party");
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/wavelength/ws?room=${encodeURIComponent(room)}${WV.game === "wavelength" ? "" : `&game=${WV.game}`}`);
   WV.ws = ws;
-  ws.onopen = () => { WV.retry = 0; wvSend({ t: "join" }); clearInterval(WV.ping); WV.ping = setInterval(() => wvSend({ t: "ping" }), 25000); wvStatus(""); };
+  ws.onopen = () => { WV.retry = 0; wvSend({ t: "join" }); clearInterval(WV.ping); WV.ping = setInterval(wvPing, 20000); wvStatus(""); };
   ws.onmessage = e => {
-    let m; try { m = JSON.parse(e.data); } catch (x) { return; }
-    if (m.t === "door") { ws.onclose = null; WV.room = null; AUTH.user = null; AUTH.guest = null; meChip(); wvWho().then(w => { if (w) { WV.who = w; wvConnect(room); } }); return; }
+    clearTimeout(WV.dead); WV.dead = 0; let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (m.t === "door") { wvHang(); WV.room = null; AUTH.user = null; AUTH.guest = null; meChip(); wvWho().then(w => { if (w) { WV.who = w; wvConnect(room); } }); return; }
     if (m.t === "state" && m.game === "codename") cwOnState(m);
     else if (m.t === "state" && m.game === "imposter") impOnState(m);
     else if (m.t === "eye") impOnEye(m.name);
     else if (m.t === "err") { if (!(WV.game === "codename" && cwErr(m.text))) { toast(t(m.text)); sfx.error(); } }
     else if (m.t === "state") {
-      const prev = WV.st; WV.st = m; wvSounds(prev, m);
+      const prev = WV.st; WV.st = m; WV.lift = m.phase === "reveal" && (prev?.phase === "guess" || WV.lift && prev?.round === m.round); wvSounds(prev, m);
       const g = m.guesses[m.you];
-      if (!prev || prev.phase !== m.phase || prev.round !== m.round) WV.mine = g?.v ?? 50;
-      wvDraw();
+      const news = !!prev && (prev.phase !== m.phase || prev.round !== m.round); if (!prev || news) WV.mine = g?.v ?? 50;
+      wvDraw(); if (news && (m.phase === "clue" && m.psychic === m.you || m.phase === "guess" && m.psychic !== m.you)) wvTitle(true); if (news && m.phase !== "lobby") wvIntoView($("#wv-top"), $(".wv-board"));
     } else if (m.t === "dial" && WV.st) {
-      (WV.st.guesses[m.id] ||= {}).v = m.v;
+      Object.assign(WV.st.guesses[m.id] ||= {}, { v: m.v, moved: true });
       if (m.id === WV.st.you) { if (!WV.drag) { WV.mine = m.v; wvNeedles(); } } else wvNeedles();
     }
   };
   ws.onclose = () => { clearInterval(WV.ping); if (WV.room !== room) return; wvStatus(t("Reconnecting…")); WV.timer = setTimeout(() => WV.room === room && wvConnect(room), Math.min(8000, 600 * 2 ** WV.retry++)); };
 }
 // phones drop the connection when the browser goes to the background: reconnect the moment it's back
+// the table is in another tab: its title says it's up to you
+function wvTitle(on) { if (on && document.hidden && !WV.title) { WV.title = document.title; document.title = `${t("Your turn")} · ${t(GAMES[WV.game].name)}`; } else if (!on && WV.title) { document.title = WV.title; WV.title = ""; } }
+const wvAwake = () => { if (document.visibilityState !== "visible") return; wvTitle(false); if (!WV.room || !WV.who) return; if (!WV.ws || WV.ws.readyState > 1) { const room = WV.room; wvHang(); WV.retry = 0; wvConnect(room); } else wvPing(2500); };
 // @part party
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible" || !WV.room || !WV.who) return;
-  if (!WV.ws || WV.ws.readyState > 1) { clearTimeout(WV.timer); WV.retry = 0; wvConnect(WV.room); }
-});
+{ document.addEventListener("visibilitychange", wvAwake); addEventListener("online", wvAwake); addEventListener("offline", () => { if (WV.room) wvStatus(t("Reconnecting…")); }); }
+// a new round, or it's up to you: the table comes into view when part of it is off the screen
+function wvIntoView(top, all) {
+  if (!top || !all) return; const a = top.getBoundingClientRect(), b = all.getBoundingClientRect(); if (a.top >= -4 && b.bottom <= innerHeight + 4) return;
+  scrollTo({ top: Math.max(0, scrollY + a.top - 10), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
 function wvStatus(msg) { const el = $("#wv-status"); if (el) { el.textContent = msg; el.hidden = !msg; } }
 const WVC = { cx: 200, cy: 212, R: 186 };
 const wvPt = (v, r = WVC.R) => { const a = Math.PI * (1 - v / 100); return [WVC.cx + r * Math.cos(a), WVC.cy - r * Math.sin(a)]; };
@@ -2358,38 +2372,41 @@ function wvNeedleList(st) {
     .map(p => { const g = st.guesses[p.id] || {}; return mk(p.id, p.name, g.v ?? 50, { locked: !!g.locked, idle: !g.moved }); });
   return [mk(st.you, st.players.find(p => p.id === st.you)?.name, WV.mine, { locked: !!st.guesses[st.you]?.locked })];
 }
+// a needle stands straight up and is turned to its place, so it can glide there; the face on it is turned back
+const wvTilt = v => `${(1.8 * v - 90).toFixed(1)}deg`;
 function wvNeedleSvg(n) {
-  const [x, y] = wvPt(n.v, WVC.R - 4), r = n.me ? 16 : 14, ph = wvPhoto(n.name), cid = "wvc-" + String(n.id).replace(/[^a-z0-9]/gi, "");
-  const X = x.toFixed(1), Y = y.toFixed(1);
-  return `<g class="ndl ${n.me ? "me" : ""} ${n.locked ? "locked" : ""} ${n.idle ? "idle" : ""}" data-id="${esc(n.id)}" style="--c:${n.color}">
-    <line class="halo" x1="200" y1="212" x2="${X}" y2="${Y}"/><line x1="200" y1="212" x2="${X}" y2="${Y}"/>
-    <circle class="disc" cx="${X}" cy="${Y}" r="${r}"/>
-    ${ph ? `<clipPath id="${cid}"><circle cx="${X}" cy="${Y}" r="${r - 2}"/></clipPath><image href="${esc(ph)}" x="${(x - r + 2).toFixed(1)}" y="${(y - r + 2).toFixed(1)}" width="${2 * r - 4}" height="${2 * r - 4}" preserveAspectRatio="xMidYMin slice" clip-path="url(#${cid})"/>`
-      : `<text x="${X}" y="${Y}">${wvInit(n.name)}</text>`}</g>`;
+  const L0 = 4 - WVC.R, r = n.me ? 16 : 14, ph = wvPhoto(n.name), cid = "wvc-" + String(n.id).replace(/[^a-z0-9]/gi, "");
+  return `<g class="ndl ${n.me ? "me" : ""} ${n.locked ? "locked" : ""} ${n.idle ? "idle" : ""}" data-id="${esc(n.id)}" style="--c:${n.color};--a:${wvTilt(n.v)}">
+    <line class="halo" y2="${L0}"/><line y2="${L0}"/><g transform="translate(0 ${L0})"><g class="hd"><circle class="disc" r="${r}"/>
+    ${ph ? `<clipPath id="${cid}"><circle r="${r - 2}"/></clipPath><image href="${esc(ph)}" x="${2 - r}" y="${2 - r}" width="${2 * r - 4}" height="${2 * r - 4}" preserveAspectRatio="xMidYMin slice" clip-path="url(#${cid})"/>` : `<text>${wvInit(n.name)}</text>`}</g></g></g>`;
 }
 function wvNeedles() {
   const g = $(".wv-dial .ndls"), st = WV.st; if (!g || !st) return;
-  g.innerHTML = wvNeedleList(st).map(wvNeedleSvg).join("");
+  const N = wvNeedleList(st), who = N.map(n => n.id).join(); if (g._w !== who) { g._w = who; g.innerHTML = N.map(wvNeedleSvg).join(""); }
+  else N.forEach((n, i) => { const e = g.children[i]; e.style.setProperty("--a", wvTilt(n.v)); e.classList.toggle("locked", !!n.locked); e.classList.toggle("idle", !!n.idle); });
   $(".wv-dial")?.setAttribute("aria-valuenow", Math.round(WV.mine));
 }
 function wvDialSvg(st, canTurn) {
   const ticks = Array.from({ length: 21 }, (_, i) => { const [x1, y1] = wvPt(i * 5, WVC.R + 4), [x2, y2] = wvPt(i * 5, WVC.R + (i % 5 ? 10 : 16)); return `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}"/>`; }).join("");
-  const show = st.target != null, covered = !show && st.phase !== "lobby";
-  return `<svg class="wv-dial ${canTurn ? "turn" : ""}" viewBox="-12 -12 424 246" role="slider" aria-label="${esc(t("Your guess"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(WV.mine)}" tabindex="${canTurn ? 0 : -1}">
+  const show = st.target != null, covered = !show && st.phase !== "lobby", lift = st.phase === "reveal" && WV.lift;   // the screen is drawn away while the drum rolls
+  return `<svg class="wv-dial ${canTurn ? "turn" : ""} ${lift ? "lift" : ""}" viewBox="-12 -12 424 246" role="slider" aria-label="${esc(t("Your guess"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(WV.mine)}" tabindex="${canTurn ? 0 : -1}">
     <path class="face" d="${wvWedge(0, 100)}"/>
     <g class="bands">${show ? wvBands(st.target) : ""}</g>
+    ${lift ? `<clipPath id="wv-top-half"><path d="M-12-12h424v224H-12z"/></clipPath><g clip-path="url(#wv-top-half)"><g transform="translate(${WVC.cx} ${WVC.cy})"><path class="screen" d="M${2 - WVC.R} 0A${WVC.R - 2} ${WVC.R - 2} 0 0 1 ${WVC.R - 2} 0Z"/></g></g>` : ""}
     ${covered ? `<path class="screen" d="${wvWedge(0, 100, WVC.R - 2)}"/><text x="200" y="168" class="screen-t">${esc(t(st.phase === "clue" ? "The psychic is looking…" : "Where does the hint point?"))}</text>` : ""}
     <g class="ticks">${ticks}</g>
-    <g class="ndls">${wvNeedleList(st).map(wvNeedleSvg).join("")}</g>
+    <g class="ndls" transform="translate(${WVC.cx} ${WVC.cy})"></g>
     <circle cx="200" cy="212" r="15" class="hub"/>
   </svg>`;
 }
+// The table is drawn in parts, and a part only when it changed: the hint somebody is typing and the needle in somebody's
+// hand live through whatever the others are doing.
 function wvDraw() {
   const box = $("#wv-room"), st = WV.st; if (!box || !st) return;
   const meId = st.you, psy = st.players.find(p => p.id === st.psychic), iAmPsy = st.psychic === meId;
   const online = st.players.filter(p => p.on), myG = st.guesses[meId] || {}, canTurn = st.phase === "guess" && !iAmPsy && !myG.locked;
   const guessers = online.filter(p => p.id !== st.psychic), lockedN = guessers.filter(p => st.guesses[p.id]?.locked).length;
-  const card = st.card ? `<div class="wv-card"><span class="l">← ${esc(st.card[0])}</span><span class="r">${esc(st.card[1])} →</span></div>` : "";
+  const card = st.card ? `<div class="wv-card"><span class="l">←\u00A0${esc(st.card[0])}</span><span class="r">${esc(st.card[1])}\u00A0→</span></div>` : "";
   let panel = "";
   if (st.phase === "lobby") panel = `<p>${esc(t(online.length < 2 ? "Waiting for the squad. Anyone on the Wavelength page can see this game and join it." : "{n} players here. Start when you're ready.", { n: online.length }))}</p><button class="btn wv-go" data-wv="start" type="button">${esc(t("Start the first round"))}</button>`;
   else if (st.phase === "clue") panel = iAmPsy
@@ -2404,38 +2421,36 @@ function wvDraw() {
   else if (st.phase === "reveal") {
     const L2 = st.last || { results: [] }, mine = L2.results.find(r => r.id === meId);
     const word = p => p === 4 ? t("Bullseye!") : p === 3 ? t("So close.") : p === 2 ? t("In the zone.") : t("Missed it.");
-    panel = `<p class="wv-pts p${iAmPsy ? L2.psyPts : mine?.pts ?? 0}"><b>+${iAmPsy ? L2.psyPts : mine?.pts ?? 0}</b> ${esc(iAmPsy ? t("for your hint (the average of everyone's points)") : mine ? word(mine.pts) : t("You watched this one."))}</p>
+    panel = `<div class="${WV.lift ? "wv-after" : ""}"><p class="wv-pts p${iAmPsy ? L2.psyPts : mine?.pts ?? 0}"><b>+${iAmPsy ? L2.psyPts : mine?.pts ?? 0}</b> ${esc(iAmPsy ? t("for your hint (the average of everyone's points)") : mine ? word(mine.pts) : t("You watched this one."))}</p>
       <ol class="wv-results">${L2.results.map(r => `<li style="--c:${wvColor(st, r.id)}">${wvAv(r.name)}<b>${esc(r.name)}</b><span>${esc(t("off by {n}", { n: r.off }))}</span><em class="p${r.pts}">+${r.pts}</em></li>`).join("")}
         <li class="psy">${wvAv(L2.psychic)}<b>${esc(L2.psychic)} ★</b><span>${esc(t("psychic"))}</span><em class="p${L2.psyPts}">+${L2.psyPts}</em></li></ol>
-      <button class="btn wv-go" data-wv="start" type="button">${esc(t("Next round"))}</button>`;
+      <button class="btn wv-go" data-wv="start" type="button">${esc(t("Next round"))}</button></div>`;
   }
   const table = st.players.filter(p => p.on || p.pts).sort((a, b) => b.pts - a.pts);
-  box.innerHTML = `
-    <div class="wv-top"><div><span class="wv-code">${esc(t("Room"))} <b>${esc(WV.room)}</b></span><button class="btn" data-wv="copy" type="button">${esc(t("Copy link"))}</button><a class="btn link" href="/play">${esc(t("All games"))}</a></div>
-      <div class="wv-score"><span>${esc(t("Round {n}", { n: st.round || 0 }))}</span>${table[0]?.pts ? `<b>${esc(table[0].name)}</b><small>${esc(t("leads with {n}", { n: table[0].pts }))}</small>` : ""}</div></div>
-    <p id="wv-status" class="wv-status" hidden></p>
-    <div class="wv-main">
-      <div class="wv-board">${wvDialSvg(st, canTurn)}${card}<div class="wv-panel">${panel}</div></div>
-      <aside class="wv-side">
-        <h3>${esc(t("Players"))}</h3>
-        <ul class="wv-players">${table.map(p => { const g = st.guesses[p.id], isP = p.id === st.psychic && st.phase !== "lobby";
-          const state = st.phase === "guess" && !isP && p.on ? (g?.locked ? `<em class="ok">${esc(t("locked"))}</em>` : g?.moved ? `<em class="mv">${esc(t("turning"))}</em>` : `<em class="wait">${esc(t("thinking"))}</em>`) : isP ? `<em>${esc(t("psychic"))}</em>` : `<em class="none"></em>`;
-          return `<li class="${p.on ? "on" : "off"}" style="--c:${wvColor(st, p.id)}">${wvAv(p.name)}<b>${esc(p.name)}${p.id === meId ? ` <small>${esc(t("you"))}</small>` : ""}</b>${state}<span class="pp">${p.pts}</span></li>`; }).join("")}</ul>
-        <p class="wv-rule">${esc(t("Guessers score their own needle: 4 for a bullseye, then 3, then 2. The psychic scores the average."))}</p>
-        ${st.log.length ? `<h3>${esc(t("Last rounds"))}</h3><ol class="wv-log">${st.log.slice().reverse().map(l => `<li><span class="lp p${l.best?.pts ?? 0}">+${l.best?.pts ?? 0}</span><span><b>“${esc(l.clue)}”</b> ${esc(t("by {name}", { name: l.psychic }))}<small>${esc(l.card[0])} ↔ ${esc(l.card[1])}${l.best ? ` · ${esc(t("closest: {name}", { name: l.best.name }))}` : ""}</small></span></li>`).join("")}</ol>` : ""}
-        ${st.round ? `<button class="btn link" data-wv="reset" type="button">${esc(t("New game (scores to 0)"))}</button>` : ""}
-      </aside>
-    </div>`;
-  const dial = $(".wv-dial", box);
-  if (canTurn && dial) {
-    const at = e => { const r = dial.getBoundingClientRect(), sx = 424 / r.width, x = (e.clientX - r.left) * sx - 12, y = (e.clientY - r.top) * sx - 12; let a = Math.atan2(WVC.cy - y, x - WVC.cx); if (a < 0) a = x < WVC.cx ? Math.PI : 0; return Math.max(0, Math.min(100, 100 * (1 - a / Math.PI))); };
-    const set = (v, end) => { if (Math.floor(v / 4) !== Math.floor(WV.mine / 4)) play("dial", { rate: .8 + v / 160 }); WV.mine = v; wvNeedles(); const now = Date.now(); clearTimeout(WV.pending); if (end || now - WV.sendAt > 60) { WV.sendAt = now; wvSend({ t: "dial", v, end }); } else WV.pending = setTimeout(() => { WV.sendAt = Date.now(); wvSend({ t: "dial", v: WV.mine }); }, 70); };
-    dial.addEventListener("pointerdown", e => { WV.drag = true; dial.setPointerCapture(e.pointerId); set(at(e)); });
-    dial.addEventListener("pointermove", e => { if (WV.drag) set(at(e)); });
-    const end = () => { if (WV.drag) { WV.drag = false; set(WV.mine, true); } };
-    dial.addEventListener("pointerup", end); dial.addEventListener("pointercancel", end);
-    dial.addEventListener("keydown", e => { const d = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0; if (d) { e.preventDefault(); set(Math.max(0, Math.min(100, WV.mine + d * (e.shiftKey ? 5 : 1))), true); } });
-  }
+  if (!$("#wv-panel")) box.innerHTML = `<div class="wv-top" id="wv-top"></div><p id="wv-status" class="wv-status" hidden></p>
+    <div class="wv-main"><div class="wv-board"><div id="wv-face"></div><div id="wv-card"></div><div class="wv-panel" id="wv-panel"></div></div><aside class="wv-side" id="wv-side"></aside></div>`;
+  impSet("#wv-top", `<div><span class="wv-code">${esc(t("Room"))} <b>${esc(WV.room)}</b></span><button class="btn" data-wv="copy" type="button">${esc(t("Copy link"))}</button><a class="btn link" href="/play">${esc(t("All games"))}</a></div>
+    <div class="wv-score">${st.round ? `<span>${esc(t("Round {n}", { n: st.round }))}</span>` : ""}${table[0]?.pts ? `<b>${esc(table[0].name)}</b><small>${esc(t("leads with {n}", { n: table[0].pts }))}</small>` : ""}</div>`);
+  const face = $("#wv-face"), key = [st.phase, st.round, canTurn, st.target].join("|");
+  if (face._k !== key) { face._k = key; WV.drag = false; face.innerHTML = wvDialSvg(st, canTurn); wvNeedles(); if (canTurn) wvTurn(face.firstElementChild); } else wvNeedles();
+  impSet("#wv-card", card); impSet("#wv-panel", panel);
+  impSet("#wv-side", `<h3>${esc(t("Players"))}</h3>
+    <ul class="wv-players">${table.map(p => { const g = st.guesses[p.id], isP = p.id === st.psychic && st.phase !== "lobby";
+      const state = st.phase === "guess" && !isP && p.on ? (g?.locked ? `<em class="ok">${esc(t("locked"))}</em>` : g?.moved ? `<em class="mv">${esc(t("turning"))}</em>` : `<em class="wait">${esc(t("thinking"))}</em>`) : isP ? `<em>${esc(t("psychic"))}</em>` : `<em class="none"></em>`;
+      return `<li class="${p.on ? "on" : "off"}" style="--c:${wvColor(st, p.id)}">${wvAv(p.name)}<b>${esc(p.name)}${p.id === meId ? ` <small>${esc(t("you"))}</small>` : ""}</b>${state}<span class="pp">${p.pts}</span></li>`; }).join("")}</ul>
+    <p class="wv-rule">${esc(t("Guessers score their own needle: 4 for a bullseye, then 3, then 2. The psychic scores the average."))}</p>
+    ${st.log.length ? `<h3>${esc(t("Last rounds"))}</h3><ol class="wv-log">${st.log.slice().reverse().map(l => `<li><span class="lp p${l.best?.pts ?? 0}">+${l.best?.pts ?? 0}</span><span><b>“${esc(l.clue)}”</b> ${esc(t("by {name}", { name: l.psychic }))}<small>${esc(l.card[0])} ↔ ${esc(l.card[1])}${l.best ? ` · ${esc(t("closest: {name}", { name: l.best.name }))}` : ""}</small></span></li>`).join("")}</ol>` : ""}
+    ${st.round ? `<button class="btn link" data-wv="reset" type="button">${esc(t("New game (scores to 0)"))}</button>` : ""}`);
+}
+// your needle in your hand: mouse, finger or the arrow keys
+function wvTurn(dial) {
+  const at = e => { const r = dial.getBoundingClientRect(), sx = 424 / r.width, x = (e.clientX - r.left) * sx - 12, y = (e.clientY - r.top) * sx - 12; let a = Math.atan2(WVC.cy - y, x - WVC.cx); if (a < 0) a = x < WVC.cx ? Math.PI : 0; return Math.max(0, Math.min(100, 100 * (1 - a / Math.PI))); };
+  const set = (v, end) => { if (Math.floor(v / 4) !== Math.floor(WV.mine / 4)) play("dial", { rate: .8 + v / 160 }); WV.mine = v; wvNeedles(); const now = Date.now(); clearTimeout(WV.pending); if (end || now - WV.sendAt > 60) { WV.sendAt = now; wvSend({ t: "dial", v, end }); } else WV.pending = setTimeout(() => { WV.sendAt = Date.now(); wvSend({ t: "dial", v: WV.mine }); }, 70); };
+  dial.addEventListener("pointerdown", e => { if (e.button > 0) return; WV.drag = true; dial.classList.add("held"); try { dial.setPointerCapture(e.pointerId); } catch (x) {} set(at(e)); });
+  dial.addEventListener("pointermove", e => { if (!WV.drag) return; if (e.pointerType === "mouse" && !e.buttons) return void end(); set(at(e)); });
+  const end = () => { if (WV.drag) { WV.drag = false; set(WV.mine, true); } };
+  dial.addEventListener("pointerup", end); dial.addEventListener("pointercancel", end);
+  dial.addEventListener("keydown", e => { const d = e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : 0; if (d) { e.preventDefault(); set(Math.max(0, Math.min(100, WV.mine + d * (e.shiftKey ? 5 : 1))), true); } });
 }
 // every hero and item in the game, to jog your memory while you think of a hint
 const WVR = { tab: "heroes", q: "", slot: "", tier: 0, data: null };
@@ -2541,7 +2556,7 @@ function impNextMoment() {
   IMP.busy = true;
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const el = document.createElement("div"); el.className = `imp-moment ${m.kind}`; el.innerHTML = `<div class="imp-m-in">${m.html}</div>`;
-  el.addEventListener("click", () => done()); document.body.appendChild(el);
+  const born = performance.now(); el.addEventListener("click", () => performance.now() - born > 700 && done()); document.body.appendChild(el);   // not by the second half of a double click
   if (m.sound) m.sound();
   let gone = false; const done = () => { if (gone) return; gone = true; el.classList.add("out"); setTimeout(() => { el.remove(); impNextMoment(); }, reduce ? 50 : 320); };
   setTimeout(done, reduce ? Math.min(m.ms, 1600) : m.ms);
@@ -2558,7 +2573,8 @@ function impEvents(prev, st) {
     impMoment(`<div class="imp-flip"><div class="imp-card-face front"><span>${esc(t("Top secret"))}</span></div>${face}</div><p class="imp-m-sub">${esc(st.amImposter ? t("Everyone else knows the word.") : t("One of you doesn't know this."))}</p>`, "deal", 3000, () => { sfx.flip(); setTimeout(() => st.amImposter ? sfx.caught() : sfx.call(), 750); });
   }
   if (st.clues.length > prev.clues.length && st.phase !== "lobby") sfx.clue();
-  if (st.phase === "clues" && st.current === meId && prev.current !== meId) setTimeout(sfx.turn, st.clues.length > prev.clues.length ? 180 : 0);
+  if ((st.phase === "clues" && st.current === meId && prev.current !== meId) || (prev.phase !== st.phase && (st.phase === "vote" || st.phase === "guess" && st.accused === meId))) wvTitle(true);
+  if (st.phase === "clues" && st.current === meId && prev.current !== meId) setTimeout(sfx.turn, st.round !== prev.round ? 3100 : st.clues.length > prev.clues.length ? 180 : 0);   // the first one hears it when the card is put away
   if (prev.phase === "clues" && st.phase === "vote") impMoment(`<h2 class="imp-m-big">${esc(t("Vote!"))}</h2><p class="imp-m-sub">${esc(t("Who doesn't know the word?"))}</p>`, "vote", 1700, sfx.call);
   if (st.phase === "vote" && st.voted.length > prev.voted.length) sfx.vote();
   if (prev.phase === "vote" && st.phase === "guess") {
@@ -2589,11 +2605,11 @@ async function viewImposter(room) {
     const st = WV.st; if (!$("#imp-panel") || WV.game !== "imposter") { if (!$("#wv-room")) clearInterval(IMP.iv); return; }
     if (st?.phase !== "clues" || st.current !== st.you) return;
     const left = Math.ceil(IMP_TURN_S - (Date.now() + (IMP.off || 0) - st.turnAt) / 1000);
-    if (left > 0 && left <= 5 && left !== IMP.lastTick) { IMP.lastTick = left; sfx.tick(); }
+    if (left > 0 && left <= 5 && left !== IMP.lastTick) { IMP.lastTick = left; play("tick", { vol: 1.7 }); }
   }, 250);
   box.addEventListener("click", e => {
     const b = e.target.closest("[data-imp]"); if (!b) return;
-    const k = b.dataset.imp;
+    const k = b.dataset.imp; if (["start", "endvote", "endguess", "skipturn", "lockguess"].includes(k) && wvTwice()) return;
     if (k === "copy") { navigator.clipboard?.writeText(`${location.origin}/imposter/${WV.room}`).then(() => { b.textContent = t("Link copied"); setTimeout(() => b.textContent = t("Copy link"), 1500); }); return; }
     if (k === "vote") { IMP.myVote = b.dataset.id; box.querySelectorAll(".imp-vote button").forEach(x => x.classList.toggle("on", x === b)); return wvSend({ t: "vote", target: b.dataset.id }); }
     if (k === "cat") return wvSend({ t: "settings", category: b.dataset.v });
@@ -2601,6 +2617,7 @@ async function viewImposter(room) {
     if (k === "tab") { IMP.tab = b.dataset.v; return impPickerGrid(); }
     if (k === "pick") { IMP.pick = b.dataset.v; sfx.vote(); wvSend({ t: "eye", name: IMP.pick }); impPickerGrid(); return; }
     if (k === "lockguess") { if (IMP.pick) wvSend({ t: "guess", text: IMP.pick }); return; }
+    if (k === "skipturn") return wvSend({ t: k, id: b.dataset.id });
     wvSend({ t: k });
   });
   box.addEventListener("submit", e => {
@@ -2651,7 +2668,7 @@ function impDraw(prev) {
       ${settings}<button class="btn wv-go big" data-imp="start" type="button" ${online.length < (st.min || 3) ? "disabled" : ""}>${esc(online.length < (st.min || 3) ? t("Needs {n} more", { n: (st.min || 3) - online.length }) : t("Deal the cards"))}</button></div>`;
   else if (st.phase === "clues") panel = st.current === meId
     ? `<div class="imp-turn"><h2>${esc(t("Your turn"))}</h2><form class="wv-clue" data-imp-clue><input id="imp-clue" name="w" maxlength="24" placeholder="${esc(t("One word"))}" autocomplete="off" required><button class="btn wv-go" type="submit">${esc(t("Give my clue"))}</button></form><p class="muted">${esc(st.amImposter ? t("Say something that fits what you've heard so far.") : t("Don't say the word itself."))}</p></div>`
-    : `<p class="imp-wait">${wvAv(nm(st.current))} ${esc(t("{name} is thinking of a clue…", { name: nm(st.current) }))}</p><button class="btn link" data-imp="skipturn" type="button">${esc(t("Skip {name}", { name: nm(st.current) }))}</button>`;
+    : `<p class="imp-wait">${wvAv(nm(st.current))} ${esc(t("{name} is thinking of a clue…", { name: nm(st.current) }))}</p><button class="btn link" data-imp="skipturn" data-id="${esc(st.current)}" type="button">${esc(t("Skip {name}", { name: nm(st.current) }))}</button>`;
   else if (st.phase === "vote") {
     const voters = st.order.filter(id => st.players.find(p => p.id === id)?.on);
     panel = st.order.includes(meId)
@@ -2907,10 +2924,10 @@ async function viewWavelength(soft, room) {
   if (!who) { view.innerHTML = noSeat("wavelength", room); return; }
   WV.who = who; await siteData().catch(() => {}); wvConnect(room);
   $("#wv-room").addEventListener("click", async e => {
-    const b = e.target.closest("[data-wv]"); if (!b) return;
+    const b = e.target.closest("[data-wv]"); if (!b || wvTwice()) return;
     const k = b.dataset.wv;
     if (k === "copy") { navigator.clipboard?.writeText(`${location.origin}/wavelength/${WV.room}`).then(() => { b.textContent = t("Link copied"); setTimeout(() => b.textContent = t("Copy link"), 1500); }); }
-    else if (k === "reset") { if (confirm(t("Start a new game? Scores go back to 0."))) wvSend({ t: "reset" }); }
+    else if (k === "reset") { if (b.dataset.sure === "1") return wvSend({ t: "reset" }); b.dataset.sure = "1"; b.textContent = t("Sure? Everybody goes back to 0"); setTimeout(() => { if (b.isConnected) { b.dataset.sure = ""; b.textContent = t("New game (scores to 0)"); } }, 3000); }
     else if (k === "lock") wvSend({ t: "lock", v: WV.mine });
     else wvSend({ t: k });
   });

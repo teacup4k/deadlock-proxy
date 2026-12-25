@@ -62,7 +62,7 @@ function openDoor({ only = "", why = "" } = {}) {
     dlg.addEventListener("click", async e => {
       if (e.target === dlg || e.target.closest("[data-shut]")) return dlg.close();
       if (e.target.closest("[data-out]")) { dlg.close(); return signOut(); }
-      const as = e.target.closest("[data-as]"); if (as) { as.disabled = true; await fetch("/auth/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ as: as.dataset.as }) }); authTake(await (await fetch("/auth/me", { cache: "no-store" })).json()); await winterAgain(); play("door"); dlg.close("in"); return; }
+      const as = e.target.closest("[data-as]"); if (as) { as.disabled = true; await fetch("/auth/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ as: as.dataset.as }) }); authTake(await (await fetch("/auth/me", { cache: "no-store" })).json()); await santaBox(true).catch(() => {}); play("door"); dlg.close("in"); return; }
       const h = e.target.closest("[data-hero]"); if (h) { S.hero = heroes.find(x => x.id === Number(h.dataset.hero)); if (!S.hero[S.art]) S.art = "card"; dlg.querySelectorAll("[data-hero]").forEach(b => b.setAttribute("aria-pressed", String(b === h))); play("tap"); return pass(); }
       const a = e.target.closest("[data-art]"); if (a) { S.art = a.dataset.art; play("tap"); return pass(); }
     });

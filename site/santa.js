@@ -108,7 +108,7 @@ async function showGift(id, after) {
   if (g) { inside(); dlg.showModal(); play("open"); return; }
   // three pulls: the ribbon, the paper, the lid
   sndReady("ui", "gifts"); let step = 0; const STEPS = [t("Pull the ribbon"), t("Tear the paper"), t("Keep going"), t("Lift the lid")];
-  dlg.classList.add("shut"); dlg.innerHTML = `<button class="door-x" type="button" data-shut aria-label="${esc(t("Close"))}">×</button><div class="gd-dark"><i class="gd-ray"></i><button type="button" class="gd-box s0" data-step="0" autofocus>${boxArt(box.wrap, "", true)}</button>${box.tag ? `<p class="gd-tag">${esc(box.tag)}</p>` : ""}<p class="gd-do">${esc(STEPS[0])}</p></div>`;
+  dlg.classList.add("shut"); dlg.innerHTML = `<button class="door-x" type="button" data-shut aria-label="${esc(t("Close"))}">×</button><div class="gd-dark"><i class="gd-ray"></i><button type="button" class="gd-box s0" data-step="0" data-quiet autofocus>${boxArt(box.wrap, "", true)}</button>${box.tag ? `<p class="gd-tag">${esc(box.tag)}</p>` : ""}<p class="gd-do">${esc(STEPS[0])}</p></div>`;
   const bx = dlg.querySelector(".gd-box"), say = dlg.querySelector(".gd-do");
   bx.addEventListener("click", async () => {
     if (bx.disabled) return; step++; navigator.vibrate?.(12); bx.classList.remove("jig"); void bx.offsetWidth; bx.classList.add("jig");

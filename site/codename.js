@@ -3,7 +3,7 @@
 // ============================================================
 // The rules, the key and who may do what live in server/codename.mjs. This page draws what the server sends (somebody
 // who guesses never even receives whose word is whose) and only redraws the parts that changed.
-const CW = { off: 0, iv: 0, tick: -1, mine: -1, n: 1, word: "", at: 0, lists: null, agents: null, agKey: "", title: "" };
+const CW = { hold: 0, off: 0, iv: 0, tick: -1, mine: -1, n: 1, word: "", at: 0, lists: null, agents: null, agKey: "", title: "" };
 const CW_NAME = ["Hidden King", "Archmother"];
 const CW_ICO = {
   0: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.600 7.200l5 4.300L12 3.800l4.400 7.700 5-4.300L19.400 17H4.600zM4.800 18.600h14.400v2.200H4.800z"/></svg>`,
@@ -65,7 +65,8 @@ async function viewCodeName(room) {
     if (k === "timer") { play("cn_point"); return wvSend({ t: "settings", timer: Number(v) }); }
     if (k === "n") { CW.n = v === "∞" ? "∞" : Number(v); play("cn_point"); box.querySelectorAll(".cw-key").forEach(x => x.setAttribute("aria-pressed", String(x === b))); return; }
     if (k === "point") return cwPoint(Number(b.dataset.i));
-    if (k === "pick") { const i = b.dataset.i != null ? Number(b.dataset.i) : CW.mine; if (i >= 0) { b.disabled = true; wvSend({ t: "pick", i }); setTimeout(() => { b.disabled = false; }, 900); } return; }
+    // one card at a time: a double click must not turn over the next one you were pointing at
+    if (k === "pick") { const i = b.dataset.i != null ? Number(b.dataset.i) : CW.mine; if (i >= 0 && performance.now() > CW.hold) { CW.hold = performance.now() + 900; b.disabled = true; wvSend({ t: "pick", i }); setTimeout(() => { b.disabled = false; cwDraw(); }, 920); } return; }
     if (k === "stop" && b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = t("End it for everybody?"); setTimeout(() => { if (b.isConnected) { b.dataset.sure = ""; b.textContent = t("End this game"); } }, 3000); return; }
     if (k === "pass" || k === "shuffle") play(k === "pass" ? "cn_point" : "cn_sit");
     wvSend({ t: k });
@@ -156,11 +157,11 @@ function cwBanner(st) {
     ${st.ends ? `<div class="cw-clock" id="cw-clock"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/><circle class="run" cx="22" cy="22" r="19" pathLength="100"/></svg><b></b></div>` : ""}</div>`;
 }
 function cwClock() {
-  const el = $("#cw-clock"), st = WV.st; if (!$("#wv-room.cw")) { clearInterval(CW.iv); cwTitle(false); return; } if (!el || !st?.ends) return;
+  const el = $("#cw-clock"), st = WV.st; if (!$("#wv-room.cw")) { clearInterval(CW.iv); return; } if (!el || !st?.ends) return;
   const left = Math.max(0, st.ends - (Date.now() + CW.off)), s = Math.ceil(left / 1000), mine = cwMe(st).team === st.turn;
   const b = el.querySelector("b"), txt = cwSecs(s); if (b.textContent !== txt) b.textContent = txt;
   el.querySelector(".run").style.strokeDashoffset = 100 - 100 * left / (st.timer * 1000 || 1); el.classList.toggle("hurry", s <= 10);
-  if (s <= 10 && s > 0 && s !== CW.tick && mine) { CW.tick = s; if (s === 10 || s <= 5) play(s === 10 ? "cn_hurry" : "cn_tick"); } else if (s > 10) CW.tick = -1;
+  if (s <= 10 && s > 0 && s !== CW.tick && mine) { CW.tick = s; if (s === 10 || s <= 5) play(s === 10 ? "cn_hurry" : "cn_tick", { vol: 1.7 }); } else if (s > 10) CW.tick = -1;   // louder than the rest: it has to be heard over people talking
 }
 // the 25 cards stay in the page for the whole round, so they can be turned over where they lie
 function cwBoard(st, prev) {
@@ -207,7 +208,7 @@ function cwBar(st) {
       <div class="cw-type"><input id="cw-word" maxlength="24" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="${esc(t("One word"))}" value="${esc(CW.word)}" required><button class="btn cw-go" type="submit">${esc(t("Send it"))}</button></div>
       <div class="cw-keys" role="group" aria-label="${esc(t("How many cards"))}">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0, "∞"].map(n => `<button type="button" class="cw-key" data-cw="n" data-v="${n}" aria-pressed="${CW.n === n}" aria-label="${esc(n === "∞" ? t("as many as they like") : String(n))}">${n}</button>`).join("")}</div></form>`;
   if (mv) { const c = st.board[CW.mine], on = c && !c.open && c.at.includes(st.you);
-    return `${on ? `<button class="btn cw-go" type="button" data-cw="pick">${esc(t("Turn over {w}", { w: c.w }))}</button>` : `<p>${esc(t("Tap a card to point at it. Tap it again to let go."))}</p>`}<button class="btn" type="button" data-cw="pass" ${st.picks ? "" : "disabled"}>${esc(t("Stop here"))}</button>`; }
+    return `${on ? `<button class="btn cw-go" type="button" data-cw="pick" ${performance.now() < CW.hold ? "disabled" : ""}>${esc(t("Turn over {w}", { w: c.w }))}</button>` : `<p>${esc(t("Tap a card to point at it. Tap it again to let go."))}</p>`}<button class="btn" type="button" data-cw="pass" ${st.picks ? "" : "disabled"}>${esc(t("Stop here"))}</button>`; }
   if (m.team == null) return `<p>${esc(t("You're watching."))}</p>${[0, 1].map(k => `<button class="btn" type="button" data-cw="seat" data-v="${k}" data-role="op">${esc(t("Guess for {s}", { s: cwSide(k) }))}</button>`).join("")}${skip}`;
   return `<p>${esc(gone ? t(role === "spy" ? "{s} has no spymaster at the table right now." : "Nobody is here to guess for {s}.", { s: role === "spy" ? cwSide(st.turn).replace(/^t/, "T") : cwSide(st.turn) }) : other ? t(m.role === "spy" ? "The other side is up. Think of your next clue." : "The other side is up. Talk it over quietly.") : t(m.role === "spy" ? "They're guessing. Keep a straight face." : "Your spymaster is thinking."))}</p>${skip}`;
 }
@@ -215,9 +216,6 @@ function cwLogHtml(st) {
   return st.log.length ? `<h2>${esc(t("Clues so far"))}</h2><ol>${[...st.log].reverse().map(x => cwSaid(x).replace("<li>", `<li class="k${x.t}"><i class="cw-ico">${CW_ICO[x.t]}</i>`)).join("")}</ol>` : "";
 }
 // ---------- what just happened: sounds, the clue being typed, the end ----------
-function cwTitle(on) { if (on && !CW.title) { CW.title = document.title; document.title = t("Your turn · Code Name"); } else if (!on && CW.title) { document.title = CW.title; CW.title = ""; } }
-// @part codename
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") cwTitle(false); });
 function cwEvents(prev, st) {
   if (!prev || prev.game !== "codename") return;
   const mine = cwMe(st), still = cwStill();
@@ -238,7 +236,7 @@ function cwEvents(prev, st) {
   const marks = s => s.board.reduce((a, c) => a + c.at.filter(id => id !== st.you).length, 0); if (!opened.length && marks(st) > marks(prev)) play("cn_point", { vol: .6, rate: 1.12 });
   if (st.turn !== prev.turn) CW.run = 0;
   if (st.phase === "play" && st.turn !== prev.turn && !cwMove(st) && !said.some(x => x.late)) play("cn_pass", { at: opened.length ? 1 : .1 });
-  if (cwMove(st) && !cwMove(prev)) { play("cn_go", { at: opened.length ? 1.1 : st.clue && said.some(x => x.w) ? .25 + .075 * [...st.clue.w].length + .9 : .25 }); if (document.hidden) cwTitle(true); if (st.step === "clue") setTimeout(() => { if (matchMedia("(hover:hover)").matches) $("#cw-word")?.focus({ preventScroll: true }); }, 150); }
+  if (cwMove(st) && !cwMove(prev)) { play("cn_go", { at: opened.length || said.some(x => x.late) ? 1.1 : st.clue && said.some(x => x.w) ? .25 + .075 * [...st.clue.w].length + .9 : .25 }); wvTitle(true); if (st.step === "clue") setTimeout(() => { if (matchMedia("(hover:hover)").matches) $("#cw-word")?.focus({ preventScroll: true }); }, 150); }
   if (st.phase === "over" && prev.phase === "play") {
     const k = st.winner, won = mine.team == null || mine.team === k, team = st.players.filter(p => p.team === k), A = cwAgents(st), last = [...st.log].reverse().find(x => x.picks)?.picks?.at(-1);
     const faces = team.length ? `<div class="cw-crew">${team.map(p => `<span>${impBigAv(p.name)}<b>${esc(p.name)}</b></span>`).join("")}</div>` : `<div class="cw-crew"><span class="cw-ico">${CW_ICO[k]}</span></div>`;
@@ -251,7 +249,7 @@ function cwEvents(prev, st) {
 }
 // the clue comes in over the wire, letter by letter
 function cwTypeOut(el, w) {
-  if (!el || cwStill()) { play("cn_clue"); return; }
+  if (!el || cwStill() || document.hidden) { play("cn_clue"); return; }   // a tab in the background would type one letter a second
   const cs = [...w]; el.textContent = ""; el.classList.add("typing"); el.setAttribute("aria-label", w);
   cs.forEach((c, i) => setTimeout(() => { if (!el.isConnected) return; el.textContent += c; play("cn_key"); if (i === cs.length - 1) { el.classList.remove("typing"); play("cn_clue", { at: .1 }); } }, 90 + i * 75));
 }
