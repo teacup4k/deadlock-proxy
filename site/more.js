@@ -5,7 +5,7 @@
 
 // ---- libraries, only on the pages that use them (self-hosted, see site/lib) ----
 const LIBS = {};
-const lib = (file, ready) => LIBS[file] ||= new Promise((ok, no) => { const s = document.createElement("script"); s.src = FILES[file]; s.onload = () => ok(ready()); s.onerror = () => { delete LIBS[file]; no(new Error(file)); }; document.head.append(s); });
+const lib = (file, ready) => LIBS[file] ||= new Promise((ok, no) => { const s = document.createElement("script"); s.src = FILES[file]; s.onload = () => ok(ready()); s.onerror = () => { delete LIBS[file]; lostFile().catch(no); }; document.head.append(s); });
 const roughLib = () => lib("rough.js", () => window.rough);
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SVGNS = "http://www.w3.org/2000/svg";

@@ -84,16 +84,18 @@ const resTxt = r => t(r.ns ? "Not scored" : r.won ? "Win" : "Loss");
 // any other, it just answers with a promise: $go fetches the part and calls it. $x is how a part reaches the things in app.js.
 const BUILD = "__VERSION__", FILES = "__FILES__", PARTS = "__PARTS__", $x = Object.create(null), $fn = {}, $got = {};
 const addFile = (tag, set) => new Promise((ok, no) => { const el = document.createElement(tag); el.onload = ok; el.onerror = () => { el.remove(); no(new Error("part")); }; Object.assign(el, set); document.head.append(el); });
+// a file that isn't there: most likely a new version went live while this page was open. Its files have new names, so take the new page
+// (once in half a minute, so it can never go round in circles)
+const lostFile = async () => {
+  const v = await fetch("/?type=version").then(r => r.json()).catch(() => null);
+  let last = Date.now(); try { last = Number(sessionStorage.getItem("ffx-took")) || 0; sessionStorage.setItem("ffx-took", String(Date.now())); } catch (e) {}
+  if (v && `${v.worker_version}.${v.site_build}` !== BUILD && Date.now() - last > 30000) { location.reload(); return new Promise(() => {}); }
+  throw new Error(t("This page couldn't be fetched. Check your connection and try again."));
+};
 const part = nm => $got[nm] ||= (async () => {
   const P = PARTS[nm];
   try { await Promise.all([...(P.on || []).map(part), addFile("script", { src: P.js }), P.css && addFile("link", { rel: "stylesheet", href: P.css })]); }
-  catch (e) {
-    delete $got[nm];
-    // a new version went live while this page was open: its files have new names, so take the new page
-    const v = await fetch("/?type=version").then(r => r.json()).catch(() => null);
-    if (v && `${v.worker_version}.${v.site_build}` !== BUILD) { location.reload(); return new Promise(() => {}); }
-    throw new Error(t("This page couldn't be fetched. Check your connection and try again."));
-  }
+  catch (e) { delete $got[nm]; await lostFile(); }
   const [open, shared] = self.$parts[nm]($x);
   Object.assign($fn, open); Object.defineProperties($x, Object.getOwnPropertyDescriptors(shared));
 })();
