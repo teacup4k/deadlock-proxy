@@ -113,11 +113,16 @@ export function cnDeal(s, lists, now = Date.now()) {
   cw.board = shuffle(deck).map((c, i) => ({ w: c.w, id: c.id, ...(c.pic ? { pic: c.pic } : {}), ...(c.cut ? { cut: 1 } : {}), k: keys[i], open: false, marks: [] }));
   Object.assign(cw, { phase: "play", turn: cw.first, step: "clue", clue: null, picks: 0, log: [], winner: null, why: null }); s.round = (s.round || 0) + 1; setClock(cw, now);
 }
-// is this a fair clue? One word, and not one that's on the table (or part of one)
+// Is this a fair clue? One word, and not one that's on the table, nor a form of it (Walker: Walk, Walkers) or something it's
+// the beginning or end of (Book: Bookshelf, Notebook). That "planet" has a "lane" in the middle is nobody's fault.
 export function clueProblem(cw, word) {
   const c = cnNorm(word); if (!c) return "Say one word.";
   if (/\s/.test(word.trim())) return "One word only.";
-  for (const x of cw.board) if (!x.open) for (const part of [x.w, ...x.w.split(/[^\p{L}\p{N}']+/u)]) { const w = cnNorm(part); if (w.length < 3 || w === "the") { if (w === c) return `“${x.w}” is on the table.`; continue; } if (w === c || (c.length >= 3 && w.includes(c) && c.length >= w.length - 3) || (c.includes(w) && w.length >= 4)) return `Too close to “${x.w}”, which is on the table.`; }
+  const stem = w => { let i = 0; while (i < c.length && c[i] === w[i]) i++; return i; };   // Rejuvenate, Rejuvenator
+  const near = w => w === c || (w.length >= 4 && (c.startsWith(w) || c.endsWith(w))) || (w.length >= 6 && c.includes(w)) || (c.length >= 3 && c.length >= w.length - 3 && w.startsWith(c)) || (c.length >= 4 && c.length >= w.length - 3 && w.endsWith(c)) || (stem(w) >= 6 && stem(w) >= Math.max(c.length, w.length) - 3);
+  for (const x of cw.board) if (!x.open) for (const part of [x.w, ...x.w.split(/[^\p{L}\p{N}']+/u)]) {
+    const w = cnNorm(part); if (w === c) return `“${x.w}” is on the table.`; if (w.length >= 3 && w !== "the" && near(w)) return `Too close to “${x.w}”, which is on the table.`;
+  }
   return null;
 }
 // a message from one player. Returns true when something changed, or { err }
