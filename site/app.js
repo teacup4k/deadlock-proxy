@@ -2187,7 +2187,7 @@ function wvConnect(room) {
     if (m.t === "state" && m.game === "words") cwOnState(m);
     else if (m.t === "state" && m.game === "imposter") impOnState(m);
     else if (m.t === "eye") impOnEye(m.name);
-    else if (m.t === "err") { toast(t(m.text)); sfx.error(); }
+    else if (m.t === "err") { if (!(WV.game === "words" && cwErr(m.text))) { toast(t(m.text)); sfx.error(); } }
     else if (m.t === "state") {
       const prev = WV.st; WV.st = m; wvSounds(prev, m);
       const g = m.guesses[m.you];
@@ -2342,13 +2342,15 @@ async function wvRef(box) {
 }
 const TIERS_ITEM = [1, 2, 3, 4, 5];
 const wvWho = () => needPlayer(t("Everyone at the table needs a name. Sign in, or come in as a guest."));
-// ---------- party games hub: Wavelength and Imposter, the live tables, and the question list ----------
+// ---------- party games hub: Code Words, Wavelength and Imposter, the live tables, and the lists of words and questions ----------
 const GAMES = {
+  words: { name: "Code Words", blurb: "Two sides, 25 words on the table. Your spymaster says one word and a number, you find the words it's for, and nobody touches the assassin. Easy or Hard, with our own words in it.", min: 2 },
   wavelength: { name: "Wavelength", blurb: "One of you sees where the target sits between two ideas and gives a hint. Everyone turns their own needle to match.", min: 2 },
   imposter: { name: "Imposter", blurb: "Everyone gets the same secret hero except one. Give one-word clues, then vote out who's faking it.", min: 3 }
 };
-// little drawings for the two games: a dial for Wavelength, a line-up with one faker for Imposter
+// little drawings for the games: a half-turned table for Code Words, a dial for Wavelength, a line-up with one faker for Imposter
 const PARTY_ART = {
+  words: `<svg viewBox="0 0 220 132">${Array.from({ length: 15 }, (_, i) => { const x = 4 + (i % 5) * 43, y = 6 + Math.floor(i / 5) * 42, k = "a--b-b-a--x-ba-"[i], f = { a: "#E3A33B", b: "#4F8FDF", x: "#1A1013", "-": "#F8F0DC" }[k]; return `<g><rect x="${x}" y="${y + 2}" width="38" height="35" rx="4" fill="rgba(10,24,36,.35)"/><rect x="${x}" y="${y}" width="38" height="35" rx="4" fill="${f}"/>${k === "-" ? `<rect x="${x + 7}" y="${y + 15}" width="${[24, 18, 22][i % 3]}" height="5" rx="1.500" fill="#4A4232"/>` : k === "x" ? `<path transform="translate(${x + 7} ${y + 5.500})" d="M11 1.500h2v5.300h4.600v2.300h-3V17L12 22.500 9.400 17V9.100h-3V6.800H11z" fill="#E4564B"/>` : k === "a" ? `<path transform="translate(${x + 7} ${y + 5.500})" d="M2.600 7.200l5 4.300L12 3.800l4.400 7.700 5-4.300L19.400 17H4.600zM4.800 18.600h14.400v2.200H4.800z" fill="#4A2B05"/>` : `<path transform="translate(${x + 7} ${y + 5.500})" d="M15.800 2.700a9.600 9.600 0 1 0 5.600 13.600A8 8 0 0 1 15.800 2.700z" fill="#0A2550"/>`}</g>`; }).join("")}</svg>`,
   wavelength: `<svg viewBox="0 0 160 96"><path d="M10 88 A70 70 0 0 1 150 88" fill="#E8DBC0" stroke="#5E4A2E" stroke-width="3"/>
     <path d="M80 88 L36.6 33.1 A70 70 0 0 1 60.3 20.8Z" fill="#E8B04A"/><path d="M80 88 L60.3 20.8 A70 70 0 0 1 99.7 20.8Z" fill="#D2584A"/><path d="M80 88 L99.7 20.8 A70 70 0 0 1 123.4 33.1Z" fill="#E8B04A"/>
     <line x1="80" y1="88" x2="96" y2="26" stroke="#1C140D" stroke-width="4" stroke-linecap="round"/><circle cx="80" cy="88" r="8" fill="#1C140D"/></svg>`,
@@ -2366,7 +2368,7 @@ async function viewPlay() {
         <h2>${esc(t("Whose game?"))}</h2><p>${esc(t("A real game from the ledger, one clue at a time: their items first, the hero last. Guess which of the five played it, early for more points. Ten rounds, play any time."))}</p><small>${esc(t("1 player · on your own"))}</small>
         <div class="row"><a class="btn wv-go" href="/play/whose">${esc(t("Play now"))}</a></div></article></div>
     <section class="party-live"><h2 class="mx-h2">${esc(t("Tables open now"))}</h2><div id="wv-rooms"><p class="muted">${esc(t("Looking…"))}</p></div></section>
-    <p class="party-more"><a class="btn" href="/play/questions">${esc(t("Add or remove Wavelength questions"))}</a></p>`;
+    <p class="party-more"><a class="btn" href="/play/words">${esc(t("Our Code Words"))}</a> <a class="btn" href="/play/questions">${esc(t("Wavelength questions"))}</a></p>`;
   view.querySelectorAll("[data-newtable]").forEach(b => b.addEventListener("click", () => navigate(`/${b.dataset.newtable}/${wvCode()}`)));
   const load = async () => {
     const el = $("#wv-rooms"); if (!el) return;

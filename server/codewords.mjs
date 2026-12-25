@@ -128,8 +128,8 @@ export function cwMessage(s, on, me, m, now = Date.now()) {
     const n = m.n === "∞" ? "∞" : Math.max(0, Math.min(9, Math.round(Number(m.n)) || 0));
     cw.clue = { w: word, n, t: cw.turn, by: s.players.find(p => p.id === me)?.name || "?" }; cw.step = "guess"; cw.picks = 0; cw.log.push({ ...cw.clue, picks: [] }); setClock(cw, now); return true;
   }
-  // the other side may cover for a spymaster who walked out
-  if (m.t === "skip" && cw.step === "clue" && !onTeam(s, on, cw.turn, "spy").length) { nextTurn(s, now); return true; }
+  // anybody may move the game on when the side whose turn it is has walked out
+  if (m.t === "skip" && !onTeam(s, on, cw.turn, cw.step === "clue" ? "spy" : "op").length) { nextTurn(s, now); return true; }
   if (!mine || seat.r !== "op" || cw.step !== "guess") return false;
   const c = cw.board[Number(m.i)];
   if (m.t === "mark" && c && !c.open) { c.marks ||= []; c.marks = c.marks.includes(me) ? c.marks.filter(x => x !== me) : [...c.marks, me]; return true; }

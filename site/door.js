@@ -12,7 +12,7 @@ const authReady = fetch("/auth/me", { cache: "no-store" }).then(r => r.json()).t
 const me = () => AUTH.ready ? AUTH.user?.name || "" : store.get(ME_KEY);
 const signInHref = () => `/auth/discord?return=${encodeURIComponent(location.pathname + location.search.replace(/[?&]signin=\w+/, ""))}`;
 const memberBtn = (label = "Sign in with Discord") => AUTH.test ? `<button type="button" class="btn discord-btn" data-door="squad">${DC_ICON}<span>${esc(t(label))}</span></button>` : `<a class="btn discord-btn" href="${esc(signInHref())}">${DC_ICON}<span>${esc(t(label))}</span></a>`;
-async function signOut() { try { await fetch("/auth/logout", { method: "POST" }); } catch (e) {} authTake({ user: null, guest: null }); SB.on && sbSet(false); lastSection = null; route(); }
+async function signOut() { try { await fetch("/auth/logout", { method: "POST" }); } catch (e) {} authTake({ user: null, guest: null }); SB.on && sbSet(false); wvClose(); lastSection = null; route(); }
 // one of the five, or stop here: shows the door with the reason. Returns the name, or "" when they didn't come in
 async function needSquad(why) { await authReady; if (AUTH.user) return AUTH.user.name; await openDoor({ only: "squad", why }); return AUTH.user?.name || ""; }
 // anybody who may play: one of the five or a guest
@@ -78,7 +78,10 @@ function openDoor({ only = "", why = "" } = {}) {
   });
 }
 // what's on the page may look different to the person who just came in
-function doorAfter() { if (["", "memories", "santa", "winter", "medals"].includes(location.pathname.split("/")[1] || "") || /^\/(play\/(questions|words)|b\/|items\/build)/.test(location.pathname)) { memo.clear(); const y = scrollY; lastSection = null; route(y); } }
+function doorAfter() {
+  // at a table (or turned away from one a moment ago): sit down again as who you are now
+  if (WV.room || (/^\/(words|wavelength|imposter)\/./.test(location.pathname) && view.querySelector("[data-door]"))) { wvClose(); lastSection = null; return void route(); }
+  if (["", "memories", "santa", "winter", "medals"].includes(location.pathname.split("/")[1] || "") || /^\/(play\/(questions|words)|b\/|items\/build)/.test(location.pathname)) { memo.clear(); const y = scrollY; lastSection = null; route(y); } }
 document.addEventListener("click", e => { const b = e.target.closest("[data-door]"); if (b) { e.preventDefault(); openDoor({ only: b.dataset.door === "squad" ? "squad" : "" }); } });
 
 // ---------- your account (top right): your picture, your page, sign out. Guests get their pass instead ----------
