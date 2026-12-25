@@ -125,16 +125,17 @@ function prankFace(style, url) {
 // ---- putting it on somebody ----
 // the newest gift of a kind wins; stamps, pets and bubbles add up
 const newest = (list, kind) => list.filter(g => g.kind === kind).sort((a, b) => (b.opened_at || 1e12) - (a.opened_at || 1e12))[0]?.data;
-let SANTA = { box: null, at: 0 };
+const SANTA = { box: null, at: 0, ask: null };
 const giftsOf = name => (SANTA.box?.gifts || []).filter(g => g.to === name && g.on !== false);
 // last visit's gifts, so nothing pops in late
 try { const c = JSON.parse(store.get("ffx-dressed") || "null"); if (c?.gifts) SANTA.box = c; } catch (e) {}
 async function santaBox(force) {
   if (!force && SANTA.at && Date.now() - SANTA.at < 45000) return SANTA.box;
-  try { const r = await fetch("/santa/box", { cache: "no-store" }), j = await r.json(); if (r.ok && j.people) santaTake(j); } catch (e) {}
-  return SANTA.box;
+  // asked once however many parts of the page need it; tried again when the server was just waking up
+  SANTA.ask ||= (async () => { for (let i = 0; i < 3; i++) { try { const r = await fetch("/santa/box", { cache: "no-store" }), j = await r.json(); if (r.ok && j.people) { santaTake(j); break; } } catch (e) {} await new Promise(r => setTimeout(r, 900 + i * 1500)); } SANTA.ask = null; })();
+  await SANTA.ask; return SANTA.box;
 }
-function santaTake(j) { SANTA = { box: j, at: Date.now() }; const on = { gifts: (j.gifts || []).filter(g => g.on) }, s = JSON.stringify(on); store.set("ffx-dressed", on.gifts.length && s.length < 200000 ? s : ""); }
+function santaTake(j) { SANTA.box = j; SANTA.at = Date.now(); const on = { gifts: (j.gifts || []).filter(g => g.on) }, s = JSON.stringify(on); store.set("ffx-dressed", on.gifts.length && s.length < 200000 ? s : ""); }
 function letters(el, name) {   // the ransom note: every letter cut from another page
   const F = ["Limelight", "UnifrakturMaguntia", "Barlow Condensed", "Playfair Display SC", "Old Standard TT", "Josefin Sans"], C = [["#F7F1E1", "#1D232B"], ["#1D232B", "#F7F1E1"], ["#C62F35", "#FFF3E6"], ["#E9B93C", "#1D232B"], ["#CFE3EE", "#1B2B38"], ["#F2C4CF", "#5A1524"]];
   el.innerHTML = [...name].map((c, i) => { const h = (c.charCodeAt(0) * 7 + i * 13) % 97; return `<span class="rl" style="font-family:'${F[h % F.length]}',serif;background:${C[(h + i) % C.length][0]};color:${C[(h + i) % C.length][1]};--r:${(h % 13) - 6}deg;--y:${(h % 5) - 2}px">${esc(c)}</span>`; }).join("");

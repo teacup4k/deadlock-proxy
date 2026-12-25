@@ -608,7 +608,7 @@ h2.sec::after{content:"";flex:1;height:2px;background:var(--ink-2);box-shadow:0 
 .pc-frame::after{content:"";position:absolute;inset:6px;border:1.5px solid rgba(255,240,200,.35);border-radius:4px;pointer-events:none}
 .pc-num{position:absolute;top:8px;inset-inline-start:8px;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--seal);color:var(--seal-ink);
   font:400 22px/1 var(--display);box-shadow:0 0 0 2px rgba(28,20,13,.35),0 3px 6px rgba(0,0,0,.35)}
-.pc-badge{position:absolute;inset-inline-end:7px;bottom:7px;width:44px;height:44px;object-fit:contain;filter:drop-shadow(0 2px 3px rgba(0,0,0,.6));transform:translateZ(20px)}
+.pc-badge{position:absolute;inset-inline-end:9px;bottom:9px;width:46px;height:46px;padding:4px;object-fit:contain;border-radius:50%;background:radial-gradient(circle at 50% 35%,#4E6B7E,#16242F 78%);box-shadow:0 0 0 2px var(--brass),0 3px 8px rgba(0,0,0,.5);transform:translateZ(20px)}
 .pc-hero{position:absolute;inset-inline-end:8px;bottom:8px;width:46px;height:46px;border-radius:8px;overflow:hidden;border:2px solid var(--paper-hi);box-shadow:0 2px 6px rgba(0,0,0,.45)}
 .pc-hero img{width:100%;height:100%;object-fit:cover;object-position:50% 10%}
 .pc-body{display:flex;flex-direction:column;align-items:center;text-align:center;padding:12px 4px 0;gap:2px;flex:1}
@@ -2124,7 +2124,7 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 .gc-rate small{font:600 13px var(--cond);color:var(--ink-3)}
 .gc-rp{grid-column:1/-1;font:700 14px var(--cond);font-style:normal;padding:2px 8px;border-radius:6px;justify-self:start}
 .gc-rp.up{color:var(--win);background:color-mix(in srgb,var(--win) 12%,transparent)}.gc-rp.down{color:var(--loss);background:color-mix(in srgb,var(--loss) 12%,transparent)}
-.gc-items{grid-area:items;justify-self:end}
+.gc-items{grid-area:items;justify-self:end;padding-block:10px}
 .gc-items .slots{--sz:33px}
 .gc-noitems{display:block;width:213px;padding:10px 12px;border:1.5px dashed rgba(156,135,99,.45);border-radius:10px;text-align:center;font:600 14px var(--cond);color:var(--ink-3)}
 .gc.brawl{cursor:default}
@@ -2634,7 +2634,9 @@ a.gc:hover .gc-art img{transform:scale(1.07)}
 /* ===================== v54: whole busts, bigger items, nothing scrolls sideways ===================== */
 /* history cards: the slanted frame holds the whole bust, standing upright on a sunburst (never zoomed to a face) */
 .gc-art{overflow:hidden;background:radial-gradient(85% 70% at 44% 100%,color-mix(in srgb,var(--res) 58%,#3A2A1C),transparent 72%),repeating-conic-gradient(from -90deg at 44% 112%,rgba(255,236,190,.075) 0 6deg,transparent 6deg 12deg),#1E150E}
-.gc-art img{inset:9px auto 0 6%;width:100%;height:calc(100% - 9px);object-fit:contain;object-position:50% 100%;transform-origin:50% 100%}
+.gc-art img{inset:9px auto 0 47%;height:calc(100% - 9px);object-fit:contain;object-position:50% 100%;transform-origin:50% 100%}
+/* a whole bust standing in a wide frame: the pictures end in a straight cut at both shoulders, so the sides fade out */
+.gc-art img,.hz-art img,.alm-bust img,.wk-aw2.hero .aw-pic>img,.alm-awards .wk-aw2 .aw-pic>img{width:auto!important;max-width:none;aspect-ratio:280/380;translate:-50% 0;-webkit-mask:linear-gradient(90deg,transparent,#000 11% 89%,transparent);mask:linear-gradient(90deg,transparent,#000 11% 89%,transparent)}
 a.gc:hover .gc-art img{transform:scale(1.05)}
 .gc-art::after{background:linear-gradient(0deg,rgba(20,12,8,.5),transparent 36%)}
 @media (min-width:1181px){.gc{grid-template-columns:176px minmax(150px,1fr) 150px 140px auto;min-height:124px}}
@@ -3008,7 +3010,7 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
 .wk-aw2.shame{--accent:var(--loss)}.wk-aw2.fame{--accent:var(--win)}
 .aw-pic{position:relative;display:block;clip-path:polygon(0 0,100% 0,84% 100%,0 100%);background:radial-gradient(85% 70% at 44% 100%,color-mix(in srgb,var(--accent) 55%,#3A2A1C),transparent 72%),repeating-conic-gradient(from -90deg at 44% 112%,rgba(255,236,190,.08) 0 6deg,transparent 6deg 12deg),#1E150E}
 .aw-pic>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 15%}
-.wk-aw2.hero .aw-pic>img{inset:10px auto 0 0;width:92%;height:calc(100% - 10px);object-fit:contain;object-position:50% 100%}
+.wk-aw2.hero .aw-pic>img{inset:8px auto 0 45%;width:92%;height:calc(100% - 10px);object-fit:contain;object-position:50% 100%}
 .aw-who{position:absolute;left:8px;bottom:8px;width:38px;height:38px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 2.5px var(--paper-hi),0 3px 8px rgba(0,0,0,.5)}
 .aw-who img{width:100%;height:100%;object-fit:cover}
 .aw-coin{position:absolute;right:10px;top:10px;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;font-size:21px;line-height:1;
@@ -3033,7 +3035,7 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
 }
 /* hero mastery cards: the whole bust stands above the numbers instead of a zoomed face behind them */
 .hz-art{position:relative;inset:auto;grid-row:1;min-height:180px;background:radial-gradient(70% 80% at 50% 100%,rgba(217,184,102,.38),transparent 70%),repeating-conic-gradient(from -90deg at 50% 110%,rgba(255,236,190,.07) 0 6deg,transparent 6deg 12deg)}
-.hz-art img{position:absolute;inset:14px 0 0 0;width:100%;height:calc(100% - 14px);object-fit:contain;object-position:50% 100%;transform-origin:50% 100%}
+.hz-art img{position:absolute;inset:14px auto 0 50%;width:100%;height:calc(100% - 14px);object-fit:contain;object-position:50% 100%;transform-origin:50% 100%}
 .hz-art::after{background:linear-gradient(0deg,rgba(18,11,7,.85),transparent 28%)}
 .hz-card:hover .hz-art img{transform:scale(1.04)}
 .hz-body{padding-top:6px}
@@ -3181,7 +3183,7 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
 .alm-file:hover{transform:translateY(-4px);box-shadow:0 14px 26px rgba(42,28,19,.18)}
 .alm-bust{position:relative;display:block;aspect-ratio:4/3.4;clip-path:polygon(0 0,100% 0,100% 88%,0 100%);
   background:radial-gradient(80% 70% at 50% 100%,color-mix(in srgb,var(--c) 70%,#2A1C13),transparent 75%),repeating-conic-gradient(from -90deg at 50% 110%,rgba(255,236,190,.1) 0 6deg,transparent 6deg 12deg),#1E150E}
-.alm-bust img{position:absolute;left:0;right:0;bottom:0;margin:auto;width:100%;height:94%;object-fit:contain;object-position:50% 100%}
+.alm-bust img{position:absolute;left:50%;right:auto;bottom:0;margin:0;width:100%;height:94%;object-fit:contain;object-position:50% 100%}
 .alm-fname{font:400 26px/1.05 var(--display);padding:4px 12px 0}
 .alm-fline{font:500 14.5px var(--cond);color:var(--ink-3);padding:0 12px}
 .alm-fline b{color:var(--ink);font-weight:700}
@@ -3192,7 +3194,7 @@ a.gc:hover .gc-art img{transform:scale(1.05)}
 .alm-fav span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .alm-open{margin:6px 12px 0;font:700 13px var(--cond);color:var(--gold-dk);letter-spacing:.04em}
 .alm-open::after{content:" →"}
-.alm-awards .wk-aw2 .aw-pic>img{inset:10px auto 0 0;width:92%;height:calc(100% - 10px);object-fit:contain;object-position:50% 100%}
+.alm-awards .wk-aw2 .aw-pic>img{inset:8px auto 0 45%;width:92%;height:calc(100% - 10px);object-fit:contain;object-position:50% 100%}
 a.wk-aw2{text-decoration:none;color:inherit}
 /* together */
 .alm-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}

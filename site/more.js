@@ -33,7 +33,7 @@ const countIO = "IntersectionObserver" in window ? new IntersectionObserver(es =
   const step = now => { const f = Math.min(1, (now - t0) / D), v = Math.round(to * (1 - Math.pow(1 - f, 3))); el.textContent = n(v); if (f < 1 && el.isConnected) requestAnimationFrame(step); };
   requestAnimationFrame(step);
 }), { threshold: .4 }) : null;
-const countUps = (root = view) => { if (countIO && !calm()) root.querySelectorAll("[data-count]:not([data-counted])").forEach(el => { el.dataset.counted = "1"; countIO.observe(el); }); };
+const countUps = (root = view) => { if (countIO && !calm()) root.querySelectorAll("[data-count]:not([data-counted])").forEach(el => { el.dataset.counted = "1"; if (el.offsetWidth) { el.style.display = "inline-block"; el.style.minWidth = `${el.offsetWidth}px`; } countIO.observe(el); }); };
 
 // ---- the five players' whole histories, once ----
 const DAY0 = 8 * 3600;                                                   // a squad night runs from 8 am to 8 am, Riyadh time

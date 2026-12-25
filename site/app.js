@@ -53,6 +53,8 @@ const k = v => { v = Number(v || 0); return v >= 1e6 ? `${(v / 1e6).toFixed(1)}M
 const signed = v => `${v > 0 ? "+" : ""}${v}`;
 // a picture at the size it's shown. Square or round ones are cut around the hero's face (faces.js), tall ones from the top
 const thumb = (u, w, h) => { if (!u) return ""; const cut = h && w / h > .8 ? faceCut(u, w / h) : ""; return `https://wsrv.nl/?url=${encodeURIComponent(u)}${cut}&w=${w}${h ? `&h=${h}&fit=cover${cut ? "" : "&a=top"}` : ""}&output=webp&q=82`; };
+// a picture for a frame of w by h: always cut round the face, so a narrow frame still gets the whole of it
+const framed = (u, w, h) => { const cut = u ? faceCut(u, w / h) : ""; return cut ? `https://wsrv.nl/?url=${encodeURIComponent(u)}${cut}&w=${w}&h=${h}&fit=cover&output=webp&q=82` : thumb(u, w, h); };
 const day = t0 => new Date(t0 * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const ago = t0 => {
   if (!t0) return "";
@@ -63,7 +65,8 @@ const ago = t0 => {
   return d < 31 ? `${d} day${d === 1 ? "" : "s"} ago` : day(t0);
 };
 const slug = name => encodeURIComponent(String(name).toLowerCase());
-const img = (src, alt, cls = "") => src ? `<img src="${esc(src)}" alt="${esc(alt)}" ${cls ? `class="${cls}"` : ""} loading="lazy" decoding="async" onload="this.classList.add('ready')" onerror="this.style.visibility='hidden'">` : `<span class="blank" aria-hidden="true"></span>`;
+// small square faces get a dark plate behind them: the game's pictures are cut out, and on paper they looked like loose hats
+const img = (src, alt, cls = "") => src ? `<img src="${esc(src)}" alt="${esc(alt)}" class="${/&w=(\d+)&h=\1&fit=cover&output/.test(src) ? "hf " : ""}${cls}" loading="lazy" decoding="async" onload="this.classList.add('ready')" onerror="this.style.visibility='hidden'">` : `<span class="blank" aria-hidden="true"></span>`;
 const pct = v => v == null ? "—" : L(`${Number(v).toFixed(1)}%`);
 const seal = (g, c) => g ? `<span class="grade" dir="ltr" style="background:${esc(c || "#3A2E21")};color:${LIGHT_SEALS.includes(c) ? "#1C140D" : "#FFFDF7"}">${esc(g)}</span>` : "";
 const resWord = r => t(r === "win" ? "Win" : r === "loss" ? "Loss" : r === "not_scored" ? "Not scored" : "Squad vs squad");
@@ -759,7 +762,7 @@ async function viewPlayer(soft, name, tab = "file", arg) {
         ${rankShow(p)}
         <div class="muted num" style="font:600 16px var(--cond)">${esc(t("Operative file · plays {hero}", { hero: p.identity_hero }))}</div>
         <h1>${esc(p.name)}</h1>
-        <div class="row" style="margin-top:8px;font:600 19px var(--cond)">${rankLine(p)}${p.rank?.peak ? `<span class="chip">${esc(t("Season peak {x}", { x: p.rank.peak }))}</span>` : ""}${p.rank?.win_streak > 1 ? `<span class="chip">${esc(t("{n} ranked wins in a row", { n: p.rank.win_streak }))}</span>` : ""}</div>
+        <div class="row" style="margin-top:8px;font:600 19px var(--cond)"><span>${rankLine(p)}</span>${p.rank?.peak ? `<span class="chip">${esc(t("Season peak {x}", { x: p.rank.peak }))}</span>` : ""}${p.rank?.win_streak > 1 ? `<span class="chip">${esc(t("{n} ranked wins in a row", { n: p.rank.win_streak }))}</span>` : ""}</div>
         <div class="facts">
           <div class="fact"><small>${esc(t("Medals"))}</small><b>${L(`${p.medals.count}<span class="muted" style="font-size:18px"> / ${p.medals.total}</span>`)}</b></div>
           <div class="fact"><small>${esc(t("Legendary"))}</small><b style="color:var(--gold-dk)">${p.medals.legendary}</b></div>
@@ -1542,7 +1545,7 @@ async function viewWeekly(soft, which = "last") {
   const heroIn = detail => { const d0 = ` ${String(detail || "").toLowerCase().replace(/[^a-z0-9&' ]+/g, " ")} `;
     return (ref.heroes || []).filter(h => d0.includes(` ${h.name.toLowerCase()} `)).sort((x, y) => y.name.length - x.name.length)[0] || null; };
   const award = (a, i, side) => { const h = heroIn(a.detail), who = (a.who || []).slice(0, 2), bad = a.shame || side === "shame";
-    const pic = h ? img(thumb((bad ? h.critical : h.gloat) || h.card, 300), h.name) : who.map(nm => img(thumb(photoOf(nm), 300, 360), nm)).join("");
+    const pic = h ? img(thumb((bad ? h.critical : h.gloat) || h.card, 300), h.name) : who.map(nm => img(who.length > 1 ? framed(photoOf(nm), 150, 340) : thumb(photoOf(nm), 300, 360), nm)).join("");
     return `<article class="wk-aw2 ${bad ? "shame" : side === "fame" ? "fame" : ""} ${h ? "hero" : `n${who.length || 1}`}" style="--i:${i}">
       <span class="aw-pic">${pic}${h && who[0] ? `<span class="aw-who">${img(thumb(photoOf(who[0]), 80, 80), who[0])}</span>` : ""}</span>
       <div class="aw-txt"><small>${esc(tx(a.title))}</small><span class="aw-big">${L(esc(a.big ?? ""))}</span><b>${esc(tx(a.name || who.join(" & ")))}</b>${a.detail ? `<i>${esc(tx(a.detail))}</i>` : ""}</div>
@@ -2677,14 +2680,14 @@ const eventLeft = () => { const s = EVENT.to - Date.now() / 1000, d = Math.floor
   return s <= 0 ? "" : d >= 1 ? t(d === 1 ? "1 day left" : "{n} days left", { n: d }) : t(h === 1 ? "1 hour left" : "{n} hours left", { n: Math.max(1, h) }); };
 const eventEnds = () => new Date(EVENT.to * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
 const isGift = x => /\/seasonal\/christmas\//.test(x?.image || "");
-const ITEMS_LEDE = { build: "Plan a build: what it costs, how many souls go into each type, and the investment bonuses your hero unlocks along the way.",
+const ITEMS_LEDE = { build: "Make builds like the game's own, see what they cost and which bonuses they unlock, and send them to anyone.",
   gifts: "The winter event's own items and what each one does. The faces are who in the squad has played with it.",
   broker: "What we took from the Broker, and how those games went.",
   lib: "Every item in the shop and what it does. The ones with a stamp are the item on that medal." };
 function itemsTabs(cur) {
   const tab = (key, href, full, short) => `<a href="${href}" ${cur === key ? 'aria-current="page"' : ""}><span class="lg">${esc(t(full))}</span><span class="sm">${esc(t(short))}</span></a>`;
   return `<div class="head"><div><h1>${esc(t("Items"))}</h1><p class="lede">${esc(t(ITEMS_LEDE[cur] || ITEMS_LEDE.lib))}</p></div></div>
-    <nav class="subtabs it-tabs" aria-label="${esc(t("Items"))}">${tab("lib", "/items", "Item library", "Library")}${tab("gifts", "/items/christmas", "Christmas items", "Christmas")}${tab("broker", "/items/broker", "The Broker", "Broker")}${tab("build", "/items/build", "Build builder", "Builder")}</nav>`;
+    <nav class="subtabs it-tabs" aria-label="${esc(t("Items"))}">${tab("lib", "/items", "Item library", "Library")}${tab("gifts", "/items/christmas", "Christmas items", "Christmas")}${tab("broker", "/items/broker", "The Broker", "Broker")}${tab("build", "/items/build", "Build builder", "Builds")}</nav>`;
 }
 function itemFilters(st, extra = "") {
   return `<div class="it-bar"><input class="it-q" type="search" placeholder="${esc(t("Search items"))}" value="${esc(st.q)}" aria-label="${esc(t("Search items"))}">
@@ -2751,131 +2754,16 @@ async function openItem(id) {
     ${x.stats.length ? `<dl class="it-stats">${x.stats.map(([l, v, innate]) => `<div class="${innate ? "innate" : ""}"><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""}
     ${(x.from || []).length || (x.into || []).length ? `<div class="it-tree">${(x.from || []).map(c => ITEM_BY_ID[c]).filter(Boolean).map(c => `<button type="button" data-goto="${c.id}" style="--sc:${SLOT_COLOR[c.slot]}">${itemIcon(c)}<span><small>${esc(t("Built from"))}</small><b>${esc(c.name)}</b><em>${esc(t("saves {n} if you own it", { n: n(c.cost || 0) }))}</em></span></button>`).join("")}${(x.into || []).map(c => ITEM_BY_ID[c]).filter(Boolean).map(c => `<button type="button" data-goto="${c.id}" style="--sc:${SLOT_COLOR[c.slot]}">${itemIcon(c)}<span><small>${esc(t("Upgrades into"))}</small><b>${esc(c.name)}</b><em>${esc(t("Tier {n} · {c} souls", { n: c.tier, c: costTxt(c.cost) }))}</em></span></button>`).join("")}</div>` : ""}
     ${mid ? `<a class="it-onmedal" href="/medals/${TIER_MEDAL[x.tier]}">${medalArt(TIER_MEDAL[x.tier], "have", "", md?.cat || "", mid)}<span><small>${esc(t("The item on this medal"))}</small><b>${esc(medalName(mid, md?.name || mid))}</b><em>${esc(medalHow(mid, md?.how || ""))}</em></span></a>` : ""}
-    ${isGift(x) ? `<p class="muted" style="margin:14px 0 0">${esc(t("Only in the winter event, which ends {d}.", { d: eventEnds() }))}</p>` : `<div class="row"><a class="btn wv-go" href="/items/build?add=${x.id}">${esc(t("Add to my build"))}</a></div>`}`;
+    ${isGift(x) ? `<p class="muted" style="margin:14px 0 0">${esc(t("Only in the winter event, which ends {d}.", { d: eventEnds() }))}</p>` : `<div class="row"><a class="btn wv-go" href="/items/build/edit?add=${x.id}">${esc(t("Add to my build"))}</a></div>`}`;
   document.body.appendChild(dlg); dlg.showModal();
   dlg.addEventListener("close", () => dlg.remove());
   dlg.addEventListener("click", e => { const g = e.target.closest("[data-goto]"); if (g) { dlg.close(); return openItem(g.dataset.goto); } if (e.target === dlg || e.target.closest(".it-x") || e.target.closest("a")) dlg.close(); });
 }
 
-// ---- the build builder: sections like the in-game build editor, and the shop's upgrade rule ----
-// Buying an item whose component you hold consumes the component and takes its price off;
-// a component only discounts the first item it upgrades into.
-const BB_KEY = "ffx-build2";
-const BB_DEFAULT = () => [{ name: t("Early game"), note: "", items: [] }, { name: t("Mid game"), note: "", items: [] }, { name: t("Late game"), note: "", items: [] }, { name: t("Situational"), note: "", items: [], side: true }];
-const BB = { hero: 0, sections: BB_DEFAULT(), active: 0, pick: { slot: "all", tier: 0, q: "", medal: false } };
-function bbLoad() {
-  const q = new URLSearchParams(location.search);
-  let saved = null; try { saved = JSON.parse(store.get(BB_KEY) || "null"); } catch (e) {}
-  if (!saved) { try { const old = JSON.parse(store.get("ffx-build") || "null"); if (old?.items?.length) saved = { hero: old.hero, sections: [{ ...BB_DEFAULT()[0], items: old.items }, ...BB_DEFAULT().slice(1)] }; } catch (e) {} }
-  if (q.get("b")) { try { const d = JSON.parse(decodeURIComponent(escape(atob(q.get("b"))))); saved = { hero: d.h, sections: d.s.map(([name, note, items, side]) => ({ name, note, items: items.map(String), side: !!side })) }; } catch (e) { toast(t("That build link couldn't be read.")); } }
-  if (saved?.sections?.length) BB.sections = saved.sections.map(s => ({ name: String(s.name || "").slice(0, 40), note: String(s.note || "").slice(0, 200), items: (s.items || []).map(String).filter(id => ITEM_BY_ID[id]), side: !!s.side }));
-  BB.hero = Number(q.get("h") || saved?.hero || 0);
-  const add = q.get("add"); if (add && ITEM_BY_ID[add]) { const sec = BB.sections.find(s => !s.side) || BB.sections[0]; if (!sec.items.includes(add)) sec.items.push(add); }
-  BB.active = Math.min(BB.active, BB.sections.length - 1);
-  if ([...q.keys()].length) history.replaceState(history.state, "", "/items/build");
-}
-const bbSave = () => store.set(BB_KEY, JSON.stringify({ hero: BB.hero, sections: BB.sections }));
-const bbShare = () => btoa(unescape(encodeURIComponent(JSON.stringify({ h: BB.hero, s: BB.sections.map(s => [s.name, s.note, s.items.map(Number), s.side ? 1 : 0]) }))));
-// walk the build in buying order (situational left out) and work out what each purchase really costs
-function bbWalk() {
-  const owned = [], used = new Set(), steps = [], per = { weapon: 0, vitality: 0, spirit: 0 };
-  let paid = 0, peak = 0;
-  BB.sections.forEach((sec, si) => sec.items.forEach((id, ii) => {
-    const x = ITEM_BY_ID[id]; if (!x) return;
-    const step = { si, ii, id, x, cost: x.cost || 0, full: x.cost || 0, from: null, into: null, side: sec.side };
-    if (!sec.side) {
-      const comp = (x.from || []).map(String).find(c => owned.includes(c) && !used.has(c));
-      if (comp) { const cx = ITEM_BY_ID[comp]; step.from = cx; step.cost = Math.max(0, step.full - (cx?.cost || 0)); used.add(comp); owned.splice(owned.indexOf(comp), 1);
-        const prev = steps.find(s => s.id === comp && !s.into && !s.side); if (prev) prev.into = x; }
-      owned.push(id); paid += step.cost; per[x.slot] = (per[x.slot] || 0) + step.cost; peak = Math.max(peak, owned.length);
-      step.total = paid; step.held = owned.length;
-    }
-    steps.push(step);
-  }));
-  const side = BB.sections.filter(s => s.side).flatMap(s => s.items).reduce((a, id) => a + (ITEM_BY_ID[id]?.cost || 0), 0);
-  return { steps, paid, per, held: owned.length, peak, side };
-}
-async function viewBuilder() {
-  view.innerHTML = itemsTabs("build") + `<div id="bb"><div class="skel" style="height:420px"></div></div>`;
-  const lib = await itemLib(); await medalsById();
-  bbLoad();
-  if (!BB.hero || !lib.heroes.find(h => h.id === BB.hero)) { const mine = (await siteData().catch(() => null))?.players?.find(x => x.name === me()); BB.hero = lib.heroes.find(h => h.name === mine?.identity_hero)?.id || lib.heroes[0]?.id || 0; }
-  const box = $("#bb");
-  box.innerHTML = `<div class="bb"><div class="bb-left" id="bb-left"></div><div class="bb-right"><div class="bb-adding" id="bb-adding"></div>${itemFilters(BB.pick)}<div class="bb-pick" id="bb-pick"></div></div></div>`;
-  const inBuild = () => new Set(BB.sections.flatMap(s => s.items));
-  const drawPick = () => {
-    const have = inBuild(), list = lib.items.filter(x => !isGift(x) && itemMatch(x, BB.pick));
-    $("#bb-adding").innerHTML = `${esc(t("Tap an item to add it to"))} <b>${esc(BB.sections[BB.active]?.name || "")}</b>`;
-    $("#bb-pick").innerHTML = list.length ? list.map(x => { const comp = (x.from || []).map(c => ITEM_BY_ID[c]?.name).filter(Boolean);
-      return `<button type="button" class="bb-it ${have.has(String(x.id)) ? "in" : ""}" data-add="${x.id}" ${tip(`<b>${esc(x.name)}</b> · ${esc(costTxt(x.cost))}${comp.length ? `<br>${esc(t("Upgrades from {c}", { c: comp.join(", ") }))}` : ""}<br>${esc((x.desc || "").slice(0, 160))}`)}>${itemIcon(x)}<span>${esc(x.name)}</span><small>${esc(costTxt(x.cost))}${comp.length ? " ⤴" : ""}</small></button>`; }).join("") : `<p class="muted">${esc(t("No items match."))}</p>`;
-  };
-  const draw = () => { bbSave(); const keep = document.activeElement?.dataset?.secname; $("#bb-left").innerHTML = bbPanel(lib); drawPick(); if (keep != null) { const el = box.querySelector(`[data-secname="${keep}"]`); el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); } };
-  draw(); wireTips();
-  wireItemFilters(box.querySelector(".bb-right"), BB.pick, drawPick);
-  box.addEventListener("click", e => {
-    const a = e.target.closest("[data-add]");
-    if (a) { const id = a.dataset.add, sec = BB.sections[BB.active]; const where = BB.sections.findIndex(s => s.items.includes(id));
-      if (where >= 0 && where === BB.active) { sec.items.splice(sec.items.indexOf(id), 1); } else { if (where >= 0) BB.sections[where].items.splice(BB.sections[where].items.indexOf(id), 1); sec.items.push(id); }
-      draw(); return; }
-    const act = e.target.closest("[data-active]"); if (act && !e.target.closest("input,button:not([data-active]),textarea")) { BB.active = Number(act.dataset.active); draw(); return; }
-    const rm = e.target.closest("[data-rm]"); if (rm) { const [si, ii] = rm.dataset.rm.split(":").map(Number); BB.sections[si].items.splice(ii, 1); draw(); return; }
-    const mv = e.target.closest("[data-mv]"); if (mv) { const [si, ii] = mv.dataset.at.split(":").map(Number), d = Number(mv.dataset.mv), sec = BB.sections[si];
-      const j = ii + d; if (j >= 0 && j < sec.items.length) [sec.items[ii], sec.items[j]] = [sec.items[j], sec.items[ii]];
-      else { const to = BB.sections[si + d]; if (to) { const [id] = sec.items.splice(ii, 1); d < 0 ? to.items.push(id) : to.items.unshift(id); } }
-      draw(); return; }
-    const delSec = e.target.closest("[data-delsec]"); if (delSec) { const i = Number(delSec.dataset.delsec); if (BB.sections.length <= 1) return; if (BB.sections[i].items.length && delSec.dataset.sure !== "1") { delSec.dataset.sure = "1"; delSec.textContent = t("Sure?"); return; } BB.sections.splice(i, 1); BB.active = Math.min(BB.active, BB.sections.length - 1); draw(); return; }
-    if (e.target.closest("[data-addsec]")) { const side = BB.sections.findIndex(s => s.side); const at = side >= 0 ? side : BB.sections.length; BB.sections.splice(at, 0, { name: t("New section"), note: "", items: [] }); BB.active = at; draw(); return; }
-    if (e.target.closest("[data-clear]")) { if (e.target.closest("[data-clear]").dataset.sure !== "1") { e.target.closest("[data-clear]").dataset.sure = "1"; e.target.closest("[data-clear]").textContent = t("Sure?"); return; } BB.sections = BB_DEFAULT(); BB.active = 0; draw(); return; }
-    if (e.target.closest("[data-share]")) { const url = `${location.origin}/items/build?b=${encodeURIComponent(bbShare())}`; navigator.clipboard?.writeText(url).then(() => toast(t("Link copied. Anyone who opens it sees this build."))); return; }
-    if (e.target.closest("[data-hero-pick]")) return openHeroPick(lib, id => { BB.hero = id; draw(); });
-    const info = e.target.closest("[data-info]"); if (info) openItem(info.dataset.info);
-  });
-  box.addEventListener("input", e => {
-    const n = e.target.closest("[data-secname]"); if (n) { BB.sections[Number(n.dataset.secname)].name = n.value.slice(0, 40); bbSave(); const pick = $("#bb-adding b"); if (pick && Number(n.dataset.secname) === BB.active) pick.textContent = n.value; }
-    const no = e.target.closest("[data-secnote]"); if (no) { BB.sections[Number(no.dataset.secnote)].note = no.value.slice(0, 200); bbSave(); }
-  });
-}
-function bbPanel(lib) {
-  const hero = lib.heroes.find(h => h.id === BB.hero), w = bbWalk();
-  const core = w.paid;
-  const spikes = ITEM_SLOTS.map(([k, l]) => {
-    const steps = (hero?.spikes?.[k] || []).slice().sort((a, b) => a[0] - b[0]), have = w.per[k] || 0, max = Math.max(steps.at(-1)?.[0] || 1, have, 1);
-    const got = steps.filter(s => have >= s[0]).at(-1), next = steps.find(s => have < s[0]);
-    return `<div class="bb-sp" style="--sc:${SLOT_COLOR[k]}"><div class="bb-sp-h"><b>${esc(t(l))}</b><span>${esc(t("{n} souls", { n: n(have) }))}</span><em>${got ? `+${got[1]}${esc(t(SPIKE_WORD[k]))}` : esc(t("no bonus yet"))}</em></div>
-      <div class="bb-sp-bar"><i style="width:${Math.min(100, 100 * have / max).toFixed(1)}%"></i>${steps.map(s => `<s class="${have >= s[0] ? "on" : ""}" style="left:${(100 * s[0] / max).toFixed(2)}%" ${tip(`<b>${esc(t("{g} souls in {c}", { g: n(s[0]), c: t(l) }))}</b><br>+${s[1]}${esc(t(SPIKE_WORD[k]))}`)}></s>`).join("")}</div>
-      <small>${next ? esc(t("Next: +{b}{w} at {g} souls ({m} more)", { b: next[1], w: t(SPIKE_WORD[k]), g: n(next[0]), m: n(next[0] - have) })) : steps.length ? esc(t("Every bonus in this category reached")) : esc(t("No investment bonus data for this hero"))}</small></div>`;
-  }).join("");
-  const secs = BB.sections.map((sec, si) => {
-    const st = w.steps.filter(s => s.si === si), sub = st.reduce((a, s) => a + s.cost, 0), endTotal = st.filter(s => !s.side).at(-1)?.total;
-    return `<section class="bb-sec ${si === BB.active ? "active" : ""} ${sec.side ? "side" : ""}" data-active="${si}">
-      <header><input class="bb-secname" data-secname="${si}" value="${esc(sec.name)}" aria-label="${esc(t("Section name"))}" maxlength="40">
-        <span class="bb-sub">${esc(t(st.length === 1 ? "{n} item" : "{n} items", { n: st.length }))} · ${esc(t("{c} souls", { c: n(sub) }))}${endTotal != null ? ` · <b>${esc(t("{t} by the end", { t: n(endTotal) }))}</b>` : sec.side ? ` · ${esc(t("not counted"))}` : ""}</span>
-        ${si === BB.active ? `<em class="bb-here">${esc(t("Adding here"))}</em>` : `<button type="button" class="bb-pickhere" data-active="${si}">${esc(t("Add here"))}</button>`}
-        <button type="button" class="bb-del" data-delsec="${si}" aria-label="${esc(t("Delete section"))}" ${BB.sections.length <= 1 ? "disabled" : ""}>×</button></header>
-      <textarea class="bb-note" data-secnote="${si}" rows="1" maxlength="200" placeholder="${esc(t("Note for this section (optional)"))}">${esc(sec.note)}</textarea>
-      <ol class="bb-row">${st.length ? st.map(s => `<li class="bb-item ${s.into ? "consumed" : ""} ${s.from ? "upgrade" : ""}" style="--sc:${SLOT_COLOR[s.x.slot]}">
-          <button type="button" class="bb-ic" data-info="${s.x.id}" aria-label="${esc(s.x.name)}">${itemIcon(s.x)}</button>
-          <span class="bb-nm"><b>${esc(s.x.name)}</b><small>${s.from ? `<s>${n(s.full)}</s> ${n(s.cost)}` : n(s.cost)}${s.total != null ? ` · ${esc(t("{n} total", { n: n(s.total) }))}` : ""}</small>
-            ${s.from ? `<em class="up">${esc(t("upgrades {c}", { c: s.from.name }))}</em>` : s.into ? `<em class="into">${esc(t("becomes {c}", { c: s.into.name }))}</em>` : ""}</span>
-          <span class="bb-ctl"><button type="button" data-mv="-1" data-at="${si}:${s.ii}" aria-label="${esc(t("Buy earlier"))}" ${si === 0 && s.ii === 0 ? "disabled" : ""}>‹</button><button type="button" data-mv="1" data-at="${si}:${s.ii}" aria-label="${esc(t("Buy later"))}" ${si === BB.sections.length - 1 && s.ii === sec.items.length - 1 ? "disabled" : ""}>›</button><button type="button" data-rm="${si}:${s.ii}" aria-label="${esc(t("Remove"))}">×</button></span></li>`).join("")
-        : `<li class="bb-empty">${esc(si === BB.active ? t("Pick items on the right to add them here.") : t("Empty. Tap “Add here”, then pick items."))}</li>`}</ol></section>`;
-  }).join("");
-  const medals = BB.sections.flatMap(s => s.items).map(id => ITEM_MEDAL[ITEM_BY_ID[id]?.name]).filter(Boolean);
-  return `<div class="bb-head"><button type="button" class="bb-hero" data-hero-pick>${hero ? img(thumb(hero.card || hero.image, 200, 250), hero.name) : ""}<span><small>${esc(t("Hero"))}</small><b>${esc(hero?.name || t("Pick a hero"))}</b><em>${esc(t("Change"))}</em></span></button>
-      <div class="bb-tot"><small>${esc(t("Core build"))}</small><b>${n(core)}</b><span>${esc(t("souls · {h} items held at the end", { h: w.held }))}${w.side ? ` · ${esc(t("+{n} situational", { n: n(w.side) }))}` : ""}</span>
-        ${w.peak > 12 ? `<span class="bb-warn">${esc(t("Holds {n} items at once; you only have 12 slots plus flex slots.", { n: w.peak }))}</span>` : ""}
-        <div class="bb-mix">${ITEM_SLOTS.map(([k]) => `<i style="flex:${w.per[k] || 0};background:${SLOT_COLOR[k]}"></i>`).join("")}</div>
-        <div class="bb-mixl">${ITEM_SLOTS.map(([k, l]) => `<span style="--sc:${SLOT_COLOR[k]}">${esc(t(l))} ${core ? Math.round(100 * (w.per[k] || 0) / core) : 0}%</span>`).join("")}</div></div></div>
-    <div class="bb-spikes">${spikes}</div>
-    <h3 class="bb-h3">${esc(t("The build"))}<span class="bb-acts"><button type="button" class="btn" data-addsec>${esc(t("Add a section"))}</button><button type="button" class="btn" data-share ${w.steps.length ? "" : "disabled"}>${esc(t("Copy link"))}</button><button type="button" class="btn link" data-clear>${esc(t("Start over"))}</button></span></h3>
-    <p class="bb-rule">${esc(t("Upgrades follow the shop: buying an item whose component you already have takes the component's price off and uses it up. Situational items aren't counted in the total."))}</p>
-    <div class="bb-secs">${secs}</div>
-    ${medals.length ? `<p class="bb-medals">${esc(t("Medal items in this build:"))} ${[...new Set(medals)].map(m => `<span>${medalArt(MEDAL_TIER_OF(m), "have", "", "", m)}${esc(medalName(m, MEDALS_BY_ID?.[m]?.name || m))}</span>`).join("")}</p>` : ""}`;
-}
 const MEDAL_TIER_OF = mid => MEDALS_BY_ID?.[mid]?.tier || TIER_MEDAL[ITEM_BY_NAME[MEDAL_ITEM[mid]]?.tier] || "common";
 function openHeroPick(lib, done) {
   const dlg = document.createElement("dialog"); dlg.className = "it-dlg hero-dlg";
-  dlg.innerHTML = `<button type="button" class="it-x" aria-label="${esc(t("Close"))}">×</button><h2>${esc(t("Pick a hero"))}</h2><div class="hero-grid">${lib.heroes.map(h => `<button type="button" data-h="${h.id}" class="${h.id === BB.hero ? "on" : ""}">${img(thumb(h.card || h.image, 160, 200), h.name)}<span>${esc(h.name)}</span></button>`).join("")}</div>`;
+  dlg.innerHTML = `<button type="button" class="it-x" aria-label="${esc(t("Close"))}">×</button><h2>${esc(t("Pick a hero"))}</h2><div class="hero-grid">${lib.heroes.map(h => `<button type="button" data-h="${h.id}" class="${h.id === BE?.b.hero ? "on" : ""}">${img(thumb(h.card || h.image, 160, 200), h.name)}<span>${esc(h.name)}</span></button>`).join("")}</div>`;
   document.body.appendChild(dlg); dlg.showModal();
   dlg.addEventListener("close", () => dlg.remove());
   dlg.addEventListener("click", e => { const b = e.target.closest("[data-h]"); if (b) { done(Number(b.dataset.h)); dlg.close(); } else if (e.target === dlg || e.target.closest(".it-x")) dlg.close(); });
@@ -3442,6 +3330,7 @@ function navigate(href, replace, from) {
 async function route(restoreY) {
   // the Almanac is the Yearbook now: old /almanac links land on the same page
   if (/^\/almanac(\/|$)/.test(location.pathname)) try { history.replaceState(history.state, "", location.pathname.replace(/^\/almanac/, "/yearbook") + location.search); } catch (e) {}
+  if (/^\/items\/build\/?$/.test(location.pathname) && /[?&](b|add|h)=/.test(location.search)) try { history.replaceState(history.state, "", `/items/build/edit${location.search}`); } catch (e) {}   // links from the old builder
   const parts = location.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const top = parts[0] === "site" ? "" : (parts[0] || "");
   const section = sectionOf(parts);
@@ -3453,7 +3342,7 @@ async function route(restoreY) {
   if (!soft) sbSet(false);
   if (!soft && restoreY == null) window.scrollTo({ top: 0 });
   if (!soft) { delete view.dataset.file; }
-  view.classList.remove("news");
+  view.classList.remove("news"); view.onclick = null; document.body.classList.remove("wide");
   if (!(["wavelength", "imposter", "words"].includes(top) && parts[1]) && WV.ws) wvClose();
   tuneStop?.();
   try {
@@ -3480,7 +3369,7 @@ async function route(restoreY) {
     else if (top === "play" || (["wavelength", "words", "imposter"].includes(top) && !parts[1])) await viewPlay();
     else if (top === "wavelength") await viewWavelength(soft, parts[1]);
     else if (top === "imposter" && parts[1]) await viewImposter(parts[1]);
-    else if (top === "items" && parts[1] === "build") await viewBuilder();
+    else if (top === "items" && parts[1] === "build") await (parts[2] === "edit" ? viewBuilder() : viewBuilds());
     else if (top === "items" && parts[1] === "broker") await viewBroker();
     else if (top === "items" && parts[1] === "christmas") await viewItems(true);
     else if (top === "items") await viewItems();
