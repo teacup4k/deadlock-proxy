@@ -68,7 +68,11 @@ const ofBtn = (act, label, cls = "", o = "") => `<button type="button" class="bt
 async function viewOffice(soft, room = "") {
   const mine = token; await authReady; if (mine !== token) return;
   const top = (h, p) => `<div class="head"><div><h1>${esc(h)}</h1><p class="lede">${esc(p)}</p></div></div>`;
-  if (!AUTH.user?.admin) { view.innerHTML = `<div class="office">${top("The office", "This room has one key, and teacup has it.")}<div class="note">${AUTH.user ? "" : memberBtn()} <a class="btn" href="/">Go to the squad</a></div></div>`; return; }
+  if (!AUTH.user?.admin) {
+    view.innerHTML = `<div class="office">${top("The office", "This room has one key, and teacup has it.")}<div class="note"><div class="of-row">${AUTH.test ? `<span class="of-grow">On the test site you can stand in for anyone, teacup too.</span><button type="button" class="btn solid" id="of-in">Come in as teacup</button>` : AUTH.user ? "" : memberBtn()}<a class="btn" href="/">Go to the squad</a></div></div></div>`;
+    $("#of-in")?.addEventListener("click", async e => { e.target.disabled = true; try { await fetch("/auth/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"as":"teacup"}' }); authTake(await (await fetch("/auth/me", { cache: "no-store" })).json()); play("door"); } catch (err) {} if (mine === token) viewOffice(false, room); });
+    return;
+  }
   SITE.edOff?.(); const R = OF_ROOMS.find(r => r[0] === room); OF.room = R ? room : "";
   if (!OF.d || !soft) { if (!OF.d) view.innerHTML = `<div class="office">${top("The office", "Finding the key…")}${skeleton(3, 120)}</div>`; try { await ofAsk(); OF.lib ||= await (await fetch(OF.d.office)).json(); } catch (e) { if (mine === token) view.innerHTML = `<div class="office">${top("The office", e.message)}</div>`; return; } if (mine !== token) return; }
   await Promise.all([siteData().catch(() => {}), room === "medals" ? itemLib().catch(() => {}) : 0, ["players", "games"].includes(room) ? api("type=wave_ref", 3600000).then(x => { OF.ref = x; }).catch(() => {}) : 0]); if (mine !== token) return;

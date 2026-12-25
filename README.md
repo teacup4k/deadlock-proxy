@@ -72,6 +72,9 @@ saved builds. The test site has its own, so nothing made there reaches the live 
   page needs and one part per page (`PAGES` in that file), and the styles with it. Everything gets a code in its name (`/a/…`, hero
   pictures `/i/…`) and is kept by browsers for a year. Nothing has to be built by hand: `npx wrangler deploy --dry-run` runs it too.
 - Bump `SITE_BUILD` in `worker.js` on every deploy; it's the number in the footer.
+- Short addresses (`SHORT` in `worker.js`): `/party`, `/history`, `/office` and the like go to the right page, and `/zes` to zes's file.
+- A game is listed as soon as a match history knows it, marked "Not rated yet" until deadlock-api hands over the full report
+  (`listedGames` in `worker.js`). A day runs from 8 to 8 everywhere (`nightOf` in `site/more.js`), so a late night stays one night.
 - **`site/draw.js`** draws what moves all the time (snow, the gold behind a legendary, the light round the rarest frames, colours
   running through names) in a worker of its own, so the page stays smooth without a graphics chip. `stage(canvas, kind, …)` in `app.js`.
   Rules that keep it smooth: nothing that moves has a blur or a shadow on it, and things off the screen stand still.
