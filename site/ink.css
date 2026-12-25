@@ -67,7 +67,7 @@
 @keyframes ember{0%{transform:translate(0,0) scale(1);opacity:0}12%{opacity:1}60%{opacity:.85}100%{transform:translate(12px,-210px) scale(.3);opacity:0}}
 .heat{position:absolute;z-index:2;left:9px;bottom:10px;max-width:calc(100% - 82px);padding:4px 9px;border-radius:4px;font:700 14.5px/1.15 var(--cond);color:#fff;background:#B8480F;box-shadow:0 2px 5px rgba(0,0,0,.4)}
 .heat.c{background:#2F6E93}.heat .sm{display:none}
-@media (max-width:1000px){.heat{font-size:14px;padding:3px 8px}.heat .lg{display:none}.heat .sm{display:inline}}
+@media (max-width:1000px){.heat{font-size:14px;padding:3px 8px;max-width:none}.heat .lg{display:none}.heat .sm{display:inline}}
 /* records to beat */
 .chase{margin:30px 0 0}
 .ch-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}

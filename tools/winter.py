@@ -1,34 +1,69 @@
 """Draws the snow, lights and pines and writes site/winter.css from winter.tpl.css. Run: python3 tools/winter.py"""
 import os; HERE=os.path.dirname(os.path.abspath(__file__))
-import random, urllib.parse
+import random, re
 def uri(svg): return "url(\"data:image/svg+xml,"+svg.replace('"',"'").replace('#','%23').replace('<','%3C').replace('>','%3E')+"\")"
 def f(x): return ('%.1f'%x).rstrip('0').rstrip('.')
-def cap(w,h,seed,ends=True,top=6,drops=None,tile=False):
-    """a lump of snow lying on an edge: soft top, uneven hanging bottom"""
-    R=random.Random(seed); n=drops or max(4,round(w/22)); base=h*.52
-    pts=[]; step=w/n
-    for i in range(n+1): pts.append((i*step, base+R.uniform(-1.5,1.5)))
-    if tile: pts[-1]=(w,pts[0][1])
-    tops=[(w*i/6, top+R.uniform(-top*.55,top*.35)) for i in range(7)]
-    if tile: tops[-1]=(w,tops[0][1])
-    if ends: tops[0]=(4,top+4); tops[-1]=(w-4,top+4); pts[0]=(3,base); pts[-1]=(w-3,base)
+def curve(pts,close=True):
+    """a smooth line through the points (Catmull-Rom as beziers)"""
+    n=len(pts); g=lambda i: pts[i%n] if close else pts[max(0,min(n-1,i))]
     d=f"M{f(pts[0][0])} {f(pts[0][1])}"
-    if ends: d+=f"C-2 {f(base-4)} -1 {f(top+3)} {f(tops[0][0])} {f(tops[0][1])}"
-    else: d+=f"L0 {f(tops[0][1])}"
-    for a,b in zip(tops,tops[1:]):
-        m=(b[0]-a[0])*.5; d+=f"C{f(a[0]+m)} {f(a[1]-(0 if tile else 1))} {f(b[0]-m)} {f(b[1]-(0 if tile else 1))} {f(b[0])} {f(b[1])}"
-    if ends: d+=f"C{f(w+1)} {f(top+3)} {f(w+2)} {f(base-4)} {f(pts[-1][0])} {f(pts[-1][1])}"
-    else: d+=f"L{f(w)} {f(pts[-1][1])}"
-    for a,b in reversed(list(zip(pts,pts[1:]))):
-        dep=R.uniform(.18,.95)*(h-base-1.5); m=(b[0]-a[0])
-        # from b back to a: a rounded drip
-        d+=f"C{f(b[0]-m*.12)} {f(b[1]+dep*1.25)} {f(a[0]+m*.18)} {f(a[1]+dep*1.3)} {f(a[0])} {f(a[1])}"
-    return d+"Z"
-def capsvg(w,h,seed,**k):
-    d=cap(w,h,seed,**k); gid=f"g{seed}"
-    par="" if k.get('tile') else " preserveAspectRatio='none'"
-    return uri(f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {w} {h}' width='{w}' height='{h}'{par}><defs><linearGradient id='{gid}' x1='0' y1='0' x2='0' y2='1'><stop offset='.35' stop-color='#fff'/><stop offset='1' stop-color='#C6DBE9'/></linearGradient></defs><path d='{d}' fill='url(#{gid})'/></svg>")
-CAP_OP=capsvg(220,34,11,top=7,drops=9); CAP_TAB=capsvg(110,20,5,top=5,drops=5); CAP_EDGE=capsvg(360,26,23,ends=False,tile=True,top=6,drops=15); CAP_WIDE=capsvg(640,30,31,top=7,drops=24)
+    for i in range(n if close else n-1):
+        a,b,c,e=g(i-1),g(i),g(i+1),g(i+2)
+        d+=f"C{f(b[0]+(c[0]-a[0])/6)} {f(b[1]+(c[1]-a[1])/6)} {f(c[0]-(e[0]-b[0])/6)} {f(c[1]-(e[1]-b[1])/6)} {f(c[0])} {f(c[1])}"
+    return d+("Z" if close else "")
+def drips(x0,x1,base,lo,hi,seed,step=11):
+    """the hanging edge, from right to left: round lumps that never look like lace"""
+    R=random.Random(seed); out=[]; x=x1
+    while x>x0+step*.7:
+        w=min(R.uniform(.7,1.5)*step,x-x0); w=x-x0 if x-x0-w<step*.55 else w; d=R.uniform(lo,hi)*min(1,.45+w/step*.5); out+=[(x-w*.24,base+d*.86),(x-w*.52,base+d),(x-w*.80,base+d*.74),(x-w,base-R.uniform(0,.8))]; x-=w
+    return out
+# A cap is three pictures: a left end that lies round the corner, a middle that repeats a whole number of times, a right end.
+# Where they meet the snow is always as thick, so a cap fits any width without being stretched.
+def pieces(name,h,corner,joint,under,lo,hi,seed,mid=64,end=44,step=11):
+    T,B=joint,under; R=random.Random(seed+5)
+    col=f"<linearGradient id='{name}' x1='0' y1='0' x2='0' y2='1'><stop offset='.3' stop-color='#fff'/><stop offset='.72' stop-color='#E6F1F8'/><stop offset='1' stop-color='#A9C8DC'/></linearGradient>"
+    def pic(d,top,w,flip=False):
+        body=f"<path d='{d}' fill='url(#{name})'/><path d='{top}' fill='none' stroke='#9DBDD1' stroke-opacity='.55' stroke-width='.9'/>"
+        if flip: body=f"<g transform='translate({w} 0) scale(-1 1)'>{body}</g>"
+        return uri(f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {w} {h}' width='{w}' height='{h}' preserveAspectRatio='none'><defs>{col}</defs>{body}</svg>")
+    # left end: up round the corner, along the top, back along the drips
+    def side(sd):
+        top=corner+[(end*.72,T-.8)]; low=drips(corner[-1][0]*.62,end-7,B,lo,hi*.8,sd,step)
+        tl=curve(top,False); tl+=f"C{f(end*.85)} {f(T-.6)} {f(end-3)} {f(T)} {end} {f(T)}"
+        d=tl+f"V{f(B)}"+curve([(end,B)]+low+[(corner[0][0]+3.2,corner[0][1]+1.8)],False)[len(f"M{end} {f(B)}"):]+f"C{f(corner[0][0]+1)} {f(corner[0][1]+2.4)} {f(corner[0][0]-.6)} {f(corner[0][1]+1.2)} {f(corner[0][0])} {f(corner[0][1])}Z"
+        return d,tl
+    ld,lt=side(seed); rd,rt=side(seed+3)
+    # middle
+    k=4; tp=[(mid*i/k,T+(0 if i in(0,k) else R.uniform(-1.7,1.1))) for i in range(k+1)]; tt=f"M0 {f(T)}"
+    for a,b in zip(tp,tp[1:]): m=(b[0]-a[0])*.5; tt+=f"C{f(a[0]+m)} {f(a[1])} {f(b[0]-m)} {f(b[1])} {f(b[0])} {f(b[1])}"
+    low=drips(5,mid-5,B,lo,hi,seed+9,step)
+    md=tt+f"V{f(B)}"+curve([(mid,B)]+low+[(0,B)],False)[len(f"M{mid} {f(B)}"):]+"Z"
+    return pic(ld,lt,end),pic(md,tt,mid),pic(rd,rt,end,True)
+# the tab: 9px round corners, the cap starts 2px outside and 9px above it
+TAB=pieces('t',18,[(1,14.5),(1.6,9.5),(5.2,6),(12,4.3)],4,9.5,1.6,5,4,mid=62,end=26,step=15)
+# the portraits: corners cut at 12px, the cap starts 5px outside and 13px above the frame
+FRAME=pieces('o',38,[(1.4,27.5),(3,20),(8.5,12.5),(17,6.3),(27,4.6)],5,16.5,3,10,21,mid=96,end=48,step=22)
+# the sheet: 10px round corner
+EDGE=pieces('s',22,[(1,16),(1.8,10.5),(6,6.8),(14,5)],4.6,12.5,1,5,33,mid=150,end=30,step=22)
+def paper_snow():
+    """snow along the torn top of the newspaper in the masthead: it goes into site/index.html (the sheet of paper leans, so does the snow)"""
+    p=HERE+'/../site/index.html'; h=open(p).read(); q=h.index('<g filter="url(#wm-shadow)"><path d="M')
+    pts=[tuple(map(float,m)) for m in re.findall(r'[ML]([\d.]+),([\d.]+)',h[q:h.index('Z',q)])]
+    edge=[pts[0]]
+    for x in pts[1:]:
+        if x[0]<edge[-1][0]: break
+        edge.append(x)
+    y=lambda x: min((abs(e[0]-x),e[1]) for e in edge)[1]
+    R=random.Random(8); x1=edge[-1][0]; xs=[2+i*(x1-4)/26 for i in range(27)]
+    H=[9,12,8,11,14,10,7,9,13,15,11,8,10,14,12,8,7,11,15,13,9,8,12,14,10,8,9]
+    top=[(x,y(x)-H[i%len(H)]*min(1,(i+.9)/2.4,(26.9-i)/2.4)) for i,x in enumerate(xs)]
+    low=[]; x=x1-3
+    while x>6: w=min(R.uniform(13,31),x-2); d=R.uniform(2.5,9); low+=[(x-w*.25,y(x-w*.25)+d*.86+2),(x-w*.52,y(x-w*.52)+d+2),(x-w*.8,y(x-w*.8)+d*.75+2),(x-w,y(x-w)+R.uniform(.5,2))]; x-=w
+    low=[q for q in low if q[0]>9]+[(5,y(5)+6),(1,y(2)+7)]
+    d=curve([(-1.5,y(2)+2)]+top+[(x1+2.5,y(x1)+2),(x1+2,y(x1)+7)]+low)
+    g=f'<!--snow--><g class="wm-snow"><defs><linearGradient id="wms" x1="0" y1="0" x2="0" y2="1"><stop offset=".3" stop-color="#fff"/><stop offset="1" stop-color="#BBD5E5"/></linearGradient></defs><path d="{d}" fill="#0A1E2D" opacity=".28" transform="translate(1 3)"/><path d="{d}" fill="url(#wms)"/></g><!--/snow-->'
+    h=re.sub(r'<!--snow-->.*?<!--/snow-->','',h,flags=re.S); a=h.index('</svg></a>'); open(p,'w').write(h[:a].rstrip()+'\n      '+g+'\n    '+h[a:])
+paper_snow()
 # ---- the lights: a wire from hook to hook with five bulbs; two sets so they can take turns
 cols=['#E2574C','#F3C14B','#58B07A','#74C2EA','#F6EBD0']
 def bulbs(on,W=400):
@@ -77,6 +112,6 @@ FLAKE="<g stroke='#B08A3E' stroke-width='1.5' stroke-linecap='round' fill='none'
 H1=S(f"<path d='M0 6h52M80 6h52' stroke='#B08A3E' stroke-width='2'/>{FLAKE}<circle cx='57' cy='6' r='1.5' fill='#B08A3E'/><circle cx='75' cy='6' r='1.5' fill='#B08A3E'/>",132,12)
 BALL=S("<defs><radialGradient id='b' cx='.35' cy='.3' r='.8'><stop offset='.2' stop-color='#fff'/><stop offset='1' stop-color='#A9C6DA'/></radialGradient></defs><circle cx='16' cy='16' r='13' fill='url(#b)' stroke='#5C7F97' stroke-width='1.2'/><path d='M10 21c2 2 5 3 8 2M20 9l1 1M12 12l1 0' stroke='#8FB0C6' stroke-width='1.4' stroke-linecap='round' fill='none'/>",32,32)
 tpl=open(HERE+'/winter.tpl.css').read()
-for k,v in dict(CAP_OP=CAP_OP,CAP_TAB=CAP_TAB,CAP_EDGE=CAP_EDGE,CAP_WIDE=CAP_WIDE,LIGHTS0=L0,LIGHTSA=LA,LIGHTSB=LB,FAR=FAR,NEAR=NEAR,H1=H1,BALL=BALL).items(): tpl=tpl.replace(f"@{k}@",v)
+for k,v in dict(TAB_L=TAB[0],TAB_M=TAB[1],TAB_R=TAB[2],OP_L=FRAME[0],OP_M=FRAME[1],OP_R=FRAME[2],SH_L=EDGE[0],SH_M=EDGE[1],SH_R=EDGE[2],LIGHTS0=L0,LIGHTSA=LA,LIGHTSB=LB,FAR=FAR,NEAR=NEAR,H1=H1,BALL=BALL).items(): tpl=tpl.replace(f"@{k}@",v)
 assert '@' not in tpl.replace('@media','').replace('@keyframes','').replace('@supports',''), [l for l in tpl.split('\n') if '@' in l and '@media' not in l and '@key' not in l][:3]
 open(HERE+'/../site/winter.css','w').write(tpl); print(len(tpl))

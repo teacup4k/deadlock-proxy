@@ -51,7 +51,8 @@ const L = s => `<bdi dir="ltr">${s}</bdi>`;              // numbers like "9 / 4 
 const n = v => Number(v ?? 0).toLocaleString("en-US");
 const k = v => { v = Number(v || 0); return v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e4 ? `${(v / 1e3).toFixed(1)}k` : n(v); };
 const signed = v => `${v > 0 ? "+" : ""}${v}`;
-const thumb = (u, w, h) => u ? `https://wsrv.nl/?url=${encodeURIComponent(u)}&w=${w}${h ? `&h=${h}&fit=cover&a=top` : ""}&output=webp&q=82` : "";
+// a picture at the size it's shown. Square or round ones are cut around the hero's face (faces.js), tall ones from the top
+const thumb = (u, w, h) => { if (!u) return ""; const cut = h && w / h > .8 ? faceCut(u, w / h) : ""; return `https://wsrv.nl/?url=${encodeURIComponent(u)}${cut}&w=${w}${h ? `&h=${h}&fit=cover${cut ? "" : "&a=top"}` : ""}&output=webp&q=82`; };
 const day = t0 => new Date(t0 * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const ago = t0 => {
   if (!t0) return "";
@@ -87,12 +88,10 @@ async function api(q, ttl = 60000) {
 }
 
 let site = null;
-let askedWho = false;
 async function siteData(force) {
   if (!site || force) site = await api("type=site_data", force ? 0 : 30000);
   syncMedalItems(site?.medal_items);
   setStatus(site); meChip();
-  if (!askedWho) { askedWho = true; if (!me() && !store.get(ME_GUEST) && !location.pathname.startsWith("/wavelength")) setTimeout(() => askWho(), 600); }
   return site;
 }
 function setStatus(d) {
@@ -135,8 +134,8 @@ const placed = r => !!r?.name && !/^Obscurus/.test(r.name);
 function rankLine(p) {
   const r = p.rank;
   if (!r?.name) return esc(t("Unranked"));
-  if (!placed(r)) return `${esc(r.name)} · ${esc(t("not placed yet"))}`;
-  return `${esc(r.name)}${r.points != null ? ` · ${esc(t("{n} pts", { n: n(r.points) }))}` : ""}`;
+  const two = x => `${esc(r.name)}<span class="rk-dot"> · </span><span class="nb">${esc(x)}</span>`;
+  return !placed(r) ? two(t("not placed yet")) : r.points != null ? two(t("{n} pts", { n: n(r.points) })) : esc(r.name);
 }
 function rankBadge(p, cls = "rankb") {
   const u = p.rank?.image_live || p.rank?.image, alt = p.rank?.image_live && p.rank?.image ? p.rank.image : "";
@@ -178,7 +177,7 @@ const periodText = w => !w ? "" : w.start && w.end ? `${shortDay(w.start)} – $
 const TIERS_BY = tier => -TIERS.indexOf(tier);   // bigger = rarer
 let weekTries = 0;
 async function viewHome(soft) {
-  const intro = `<div class="fp-date"><span>${esc(new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</span><div class="home-acts">${WINTER ? `<button class="btn snowball" type="button" id="sb-go" aria-pressed="${SB.on}">${esc(t("Throw snowballs"))}</button>` : ""}<a class="btn vs-btn" href="/vs">${esc(t("Head to head"))}</a></div></div>
+  const intro = `<div class="fp-date"><span>${esc(new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</span><div class="home-acts">${WINTER ? `<button class="btn snowball" type="button" id="sb-go" aria-pressed="${SB.on}">${esc(t("Throw snowballs"))}</button>` : ""}<a class="btn vs-btn" href="/vs">${esc(t("Head to head"))}</a></div></div>${soft && $("#legend") ? `<i id="lg-here"></i>` : legendWait()}
     <div class="fp-top"><div><h1 id="fp-head" class="${FP.head ? "" : "wait"}">${esc(FP.head || t("Setting the type"))}</h1><p class="lede" id="fp-sub">${esc(FP.sub)}</p><a class="fp-link" id="fp-go" href="/games" hidden></a></div><a class="fp-art" id="fp-art" href="/games" tabindex="-1" aria-hidden="true"></a></div>`;
   if (!soft) view.innerHTML = intro + `<div class="roster">${Array.from({ length: 5 }, () => `<div><div class="skel" style="aspect-ratio:3/4"></div><div class="skel" style="height:56px;margin-top:6px"></div></div>`).join("")}</div>`;
   const d = await siteData();
@@ -186,14 +185,16 @@ async function viewHome(soft) {
       <div class="frame"><div class="frame-in">${img(thumb(p.photo, 480, 640), p.name)}<span class="place">${p.rank?.name ? i + 1 : ""}</span>${rankBadge(p)}</div></div>
       <div class="plaque"><div class="op-name">${esc(p.name)}</div><div class="op-rank">${rankLine(p)}</div></div>
       ${p.week?.games ? `<div class="op-week" ${tip(esc(t("This week: {w} wins, {l} losses, average rating {r}%", { w: p.week.wins, l: p.week.games - p.week.wins, r: Number(p.week.avg_rating).toFixed(1) })))}><span class="wl">${p.week.wins}<i>–</i>${p.week.games - p.week.wins}</span><span class="bar"><i style="width:${Math.round(100 * p.week.wins / p.week.games)}%"></i></span>${p.week.rank_points ? `<b class="${p.week.rank_points > 0 ? "up" : "down"}">${p.week.rank_points > 0 ? "▲" : "▼"}${Math.abs(p.week.rank_points)}</b>` : ""}</div>` : `<div class="op-week quiet">${esc(t(d.week_ready === false ? "Counting this week…" : "No games this week"))}</div>`}
-      <div class="op-last">${p.last_game ? `${img(thumb(p.last_game.hero_image, 56, 56), p.last_game.hero)}<span><span class="res ${p.last_game.ns ? "ns" : p.last_game.won ? "win" : "loss"}" style="min-width:0;padding:3px 6px;font-size:12px" ${p.last_game.ns ? `title="${esc(t("Not scored"))}"` : ""}>${esc(t(p.last_game.ns ? "Void" : p.last_game.won ? "W" : "L"))}</span> ${esc(p.last_game.hero)} · ${esc(ago(p.last_game.start))}</span>` : `<span>${esc(t("No recent squad game"))}</span>`}</div>
+      <div class="op-last">${p.last_game ? `${img(thumb(p.last_game.hero_image, 56, 56), p.last_game.hero)}<span><span class="res ${p.last_game.ns ? "ns" : p.last_game.won ? "win" : "loss"}" style="min-width:0;padding:3px 6px;font-size:12px" ${p.last_game.ns ? `title="${esc(t("Not scored"))}"` : ""}>${esc(t(p.last_game.ns ? "Void" : p.last_game.won ? "W" : "L"))}</span> <span class="lg">${esc(p.last_game.hero)} · </span>${esc(ago(p.last_game.start))}</span>` : `<span>${esc(t("No recent squad game"))}</span>`}</div>
     </a>`).join("");
   const w = d.week, s = w?.summary, potw = w?.potw ? player(w.potw.nickname) : null;
   const wr = s && s.wins + s.losses ? Math.round(100 * s.wins / (s.wins + s.losses)) : null;
+  const stage = soft && $("#legend");   // a refresh in the background keeps the stage as it is
   view.innerHTML = intro + `<div id="live" hidden></div><div class="roster ${soft ? "" : "enter"}">${roster}</div>
     ${WINTER ? `<div class="sb-tally" id="sb-tally" hidden></div>` : ""}
     <section class="front" id="front" aria-label="${esc(t("The latest night"))}"><div class="skel" style="height:300px"></div><div class="skel" style="height:300px"></div></section>
-    ${WINTER ? `<section class="presents" id="presents" aria-label="${esc(t("Gifts"))}" hidden></section>` : ""}
+    <section class="ads" id="ads" aria-label="${esc(t("Advertisements"))}" hidden></section>
+    ${WINTER ? `<section class="santa" id="santa" aria-label="${esc(t("Secret Santa"))}" hidden></section>` : ""}
     <section class="chase" id="chase" hidden></section>
     <section class="pulse" id="pulse" aria-label="${esc(t("Squad pulse"))}"><div class="pl-grid">${Array.from({ length: 3 }, () => `<div class="skel" style="height:300px"></div>`).join("")}</div></section>
     ${almSeason() ? `<a class="alm-ribbon" href="/yearbook" id="alm-ribbon"><span class="alm-rbusts">${d.players.map((p, i) => `<span style="--i:${i}">${img(thumb(p.photo, 200), p.name)}</span>`).join("")}</span>
@@ -203,8 +204,9 @@ async function viewHome(soft) {
       <div class="head" style="margin-bottom:14px"><h2 id="h-latest" style="margin:0">${esc(t("Latest squad games"))}</h2><a class="btn" href="/games">${esc(t("All {n} games", { n: d.games.length }))}</a></div>
       <div class="slips">${d.games.length ? d.games.slice(0, 8).map(g => gameSlip(g)).join("") : `<div class="note">${esc(t("No squad games in the ledger yet. New games appear here within about ten minutes of ending."))}</div>`}</div>
     </section>`;
+  if (stage) $("#lg-here")?.replaceWith(stage);
   startLive();
-  if (WINTER) { $("#sb-go")?.addEventListener("click", sbToggle); sbTally(); sbButton(); if (!soft) sbLoad(); homePresents($("#presents")).catch(e => { console.warn("gifts", e); $("#presents")?.remove(); }); }
+  if (WINTER) { $("#sb-go")?.addEventListener("click", sbToggle); sbTally(); sbButton(); if (!soft) sbLoad(); dressHome().then(homeAds); homeSanta($("#santa")).catch(e => { console.warn("gifts", e); $("#santa")?.remove(); }); }
   // the week wasn't counted yet (the server had just woken up): ask again shortly, a few times at most
   if (d.week_ready === false && weekTries < 4) { weekTries++; setTimeout(async () => { try { await siteData(true); if (location.pathname === "/" && site.week_ready) viewHome(true); else if (location.pathname === "/") viewHome(true); } catch (e) {} }, 4000); }
   homeFront(d).catch(() => { $("#front")?.remove(); const h = $("#fp-head"); if (h?.classList.contains("wait")) { h.textContent = t("The Fairfax five"); h.classList.remove("wait"); } });
@@ -777,7 +779,7 @@ async function viewPlayer(soft, name, tab = "file", arg) {
     const row = view.dataset.file === p.id && $(".ident .row");
     if (on && row && !row.querySelector(".live-chip")) row.insertAdjacentHTML("beforeend", `<span class="chip live-chip"><span class="live-dot"></span>${esc(t("Playing right now"))}</span>`);
   }).catch(() => {});
-  if (!fake) pfForm(p);
+  if (!fake) { pfForm(p); if (WINTER) dressProfile(p).then(() => view.dataset.file === p.id && giftShelf(p)); }
   return fillTab($("#ptab"), p, tab, arg);
 }
 // the last 12 games as a strip of hero tiles under the player's name
@@ -1252,7 +1254,7 @@ const itemLib = () => ITEM_LIB_P ||= api(`type=items_lib&b=${encodeURIComponent(
   ITEM_LIB = r; ITEM_BY_NAME = Object.fromEntries((r.items || []).map(x => [x.name, x])); ITEM_BY_ID = Object.fromEntries((r.items || []).map(x => [String(x.id), x])); return r;
 }).catch(e => { ITEM_LIB_P = null; throw e; });
 const medalItem = id => ITEM_BY_NAME[MEDAL_ITEM[id]] || null;
-function medalArt(tier, state, label = "", cat = "", id = "") {
+function medalArt(tier, state, label = "", cat = "", id = "", pic = "") {   // pic: a picture of its own (the medals people make as gifts)
   if (state === "missing") return `<svg class="medal-art stamp-art blind" viewBox="-2 -2 64 76" aria-hidden="true">
     <path d="${STAMP_PERF}" class="b-d"/><text x="30" y="43" text-anchor="middle" class="b-q">?</text></svg>`;
   const ink = STAMP_INK[tier] || STAMP_INK.common, icon = STAMP_ICON[cat] || STAMP_ICON[tier] || STAMP_ICON.common;
@@ -1265,7 +1267,7 @@ function medalArt(tier, state, label = "", cat = "", id = "") {
     <rect x="5" y="5" width="50" height="62" rx="1" class="s-frame"/>
     <rect x="8.5" y="8.5" width="43" height="41" class="s-pic"/>
     <path d="${STAMP_LINES}" class="s-eng"/>
-    ${medalItem(id)?.image ? `<image href="${esc(medalItem(id).image)}" x="11" y="10.5" width="38" height="37" preserveAspectRatio="xMidYMid meet" class="s-item"/>` : `<g class="s-icon" transform="translate(18 17)">${icon}</g>`}
+    ${pic || medalItem(id)?.image ? `<image href="${esc(pic || medalItem(id).image)}" x="11" y="10.5" width="38" height="37" preserveAspectRatio="xMidYMid meet" class="s-item"/>` : `<g class="s-icon" transform="translate(18 17)">${icon}</g>`}
     <text x="10" y="61.8" class="s-word">FAIRFAX</text><text x="50.5" y="62.6" text-anchor="end" class="s-val">${STAMP_VALUE[tier] ?? ""}</text>
     ${tier === "legendary" ? `<path d="M5 5h50L30 36z" class="s-foil"/>` : ""}
     ${post}</svg>`;
@@ -1905,9 +1907,8 @@ async function viewBoards(soft, key) {
 }
 
 // ---------- memories: the squad's clips and pictures ----------
-// Kept in R2 by the worker. Anyone with the squad's upload password can post; only the admin
-// password can delete. Passwords stay in this browser (localStorage) once they've worked.
-const MEM_KEY = "ffx-mem-key", MEM_ADMIN = "ffx-mem-admin", MEM_BY = "ffx-mem-by";
+// Kept in R2 by the worker. The five post, signed in with Discord; only teacup can delete.
+["ffx-mem-key", "ffx-mem-admin", "ffx-mem-by"].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });   // the old shared passwords: Discord sign-in replaced them
 const store = { get: k => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} } };
 // when this device last had the site open (the home page's "since you were last here", see homeSince)
 const SEEN_KEY = "ffx-seen", SINCE_KEY = "ffx-since";
@@ -1946,18 +1947,10 @@ function memBar(d, m, shown) {
 const mb = b => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`;
 const clock = s => s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "";
 let memState = { list: null, open: false, admin: false };
-// ---------- who's using the site: asked once, remembered on this device ----------
-// Used to fill in "posted by" on memories and to seat you in Wavelength without asking again.
-const ME_KEY = "ffx-me", ME_GUEST = "ffx-me-guest";
-// Discord sign-in: { configured, user: { id, name, admin } | null }. When signed in, the server's answer is who you are.
-let AUTH = { configured: false, user: null };
-const authReady = fetch("/auth/me", { cache: "no-store" }).then(r => r.json()).then(a => { AUTH = a || AUTH; if (AUTH.user) { store.set(ME_KEY, AUTH.user.name); store.set(ME_GUEST, ""); } meChip(); return AUTH; }).catch(() => AUTH);
-const signInHref = () => `/auth/discord?return=${encodeURIComponent(location.pathname + location.search.replace(/[?&]signin=\w+/, ""))}`;
-async function signOut() { try { await fetch("/auth/logout", { method: "POST" }); } catch (e) {} AUTH.user = null; store.set(ME_KEY, ""); meChip(); lastSection = null; route(); }
 // after coming back from Discord: say how it went once, then tidy the address
 (() => {
   const q = new URLSearchParams(location.search), r = q.get("signin"); if (!r) return;
-  const msg = { ok: "Signed in with Discord.", failed: "Discord sign-in didn't finish. Try again.", notsquad: "That Discord account isn't one of the squad's five.", off: "Discord sign-in isn't set up yet." }[r];
+  const msg = { ok: "Signed in with Discord.", failed: "Discord sign-in didn't finish. Try again.", notsquad: "That Discord account isn't one of the squad's five. You can still come in as a guest.", off: "Discord sign-in isn't set up yet." }[r];
   q.delete("signin"); history.replaceState(history.state, "", location.pathname + (q.toString() ? `?${q}` : ""));
   if (msg) setTimeout(() => toast(t(msg)), 300);
 })();
@@ -1969,7 +1962,7 @@ const dcBtn = (card, params = {}, label = "Post to Discord", cls = "") => `<butt
 async function dcShare(btn) {
   if (btn.disabled) return;
   await authReady;
-  if (!AUTH.user) { toast(t("Sign in with Discord first, then the bot can post it for you.")); setTimeout(() => { location.href = signInHref(); }, 1500); return; }
+  if (!AUTH.user && !await needSquad(t("The bot posts in our channel, so it only listens to the five of us."))) return;
   const label = btn.querySelector("span"), old = label.textContent;
   btn.disabled = true; btn.classList.add("busy"); label.textContent = t("Posting…");
   try {
@@ -1981,93 +1974,6 @@ async function dcShare(btn) {
   setTimeout(() => { btn.classList.remove("busy", "done"); label.textContent = old; btn.disabled = false; }, 15000);
 }
 document.addEventListener("click", e => { const b = e.target.closest("[data-share]"); if (b) { e.preventDefault(); dcShare(b); } });
-const me = () => store.get(ME_KEY);
-function meChip() {
-  const el = $("#me-chip"); if (!el) return;
-  const nm = me(), ph = nm ? photoOf(nm) : null;
-  el.innerHTML = nm ? `${ph ? `<img src="${esc(thumb(ph, 48, 48))}" alt="">` : ""}<span><i class="lg">${esc(t("You're"))} </i>${esc(nm)}</span><small>${esc(t(AUTH.user ? "account" : AUTH.configured ? "sign in" : "change"))}</small>` : `<span>${esc(t(AUTH.configured ? "Sign in" : "Who are you?"))}</span>`;
-  el.hidden = false;
-}
-// ---------- your account (top right): your picture, your profile ----------
-// Pick any hero and its normal, gloat or critical art as your picture. It's saved for everyone:
-// the site, the boards and the bot's pictures all switch to it.
-const ACCT = { hero: null, art: "card", q: "" };
-async function openAccount() {
-  await authReady;
-  if (AUTH.configured && !AUTH.user) return askWho();
-  if (!me()) { const r = await askWho(); if (!r) return; }
-  const [d, ref] = await Promise.all([siteData(), api("type=wave_ref", 3600000).catch(() => ({ heroes: [] }))]);
-  const p = d.players.find(x => x.name === me()); if (!p) return askWho();
-  document.querySelector("dialog.acct-dlg")?.remove();
-  const dlg = document.createElement("dialog"); dlg.className = "acct-dlg"; document.body.appendChild(dlg);
-  const ARTS = [["card", "Normal"], ["gloat", "Gloat"], ["critical", "Critical"]];
-  const draw = () => {
-    const q = ACCT.q.trim().toLowerCase(), list = ref.heroes.filter(h => !q || h.name.toLowerCase().includes(q));
-    const hero = ref.heroes.find(h => h.id === ACCT.hero);
-    dlg.innerHTML = `<div class="acct">
-      <header class="acct-top">${img(thumb(p.photo, 200, 250), p.name, "acct-me")}<div><small>${esc(t(AUTH.user ? "Signed in with Discord as" : "You're using this device as"))}</small><h2>${esc(p.name)}</h2>
-        <div class="row"><a class="btn wv-go" href="/p/${slug(p.name)}" data-close>${esc(t("Open my profile"))}</a>${WSET.can_edit ? `<a class="btn" href="/winter" data-close>${esc(t("Hats and gifts"))}</a>` : ""}${AUTH.user ? `<button class="btn" type="button" data-signout>${esc(t("Sign out"))}</button>` : `<button class="btn" type="button" data-switch>${esc(t("I'm someone else"))}</button>`}</div></div>
-        <button class="acct-x" type="button" data-close aria-label="${esc(t("Close"))}">×</button></header>
-      <h3>${esc(t("Change your picture"))}</h3>
-      <p class="muted">${esc(t("Pick a hero, then its normal, gloat or critical art. Everyone sees it: on the site and in the bot's pictures."))}</p>
-      ${hero ? `<div class="acct-arts">${ARTS.map(([a, l]) => `<button type="button" data-art="${a}" aria-pressed="${ACCT.art === a}" ${hero[a] ? "" : "disabled"}>${hero[a] ? `<img src="${esc(thumb(hero[a], 240, 300))}" alt="">` : `<span class="na">${esc(t("not available"))}</span>`}<b>${esc(t(l))}</b></button>`).join("")}</div>
-        <div class="row acct-save"><button class="btn wv-go" type="button" data-save ${hero[ACCT.art] ? "" : "disabled"}>${esc(t("Use {hero} as my picture", { hero: hero.name }))}</button><button class="btn link" type="button" data-unpick>${esc(t("Pick another hero"))}</button><span class="acct-msg" role="status"></span></div>`
-      : `<input class="tg-q acct-q" type="search" placeholder="${esc(t("Search heroes"))}" value="${esc(ACCT.q)}">
-        <div class="acct-heroes">${list.map(h => `<button type="button" data-hero="${h.id}">${img(thumb(h.card || h.image, 120, 150), h.name)}<span>${esc(h.name)}</span></button>`).join("")}</div>
-        <div class="row acct-save"><button class="btn link" type="button" data-reset>${esc(t("Go back to my original picture"))}</button><span class="acct-msg" role="status"></span></div>`}
-    </div>`;
-  };
-  const save = async body => {
-    const msg = dlg.querySelector(".acct-msg"); if (msg) msg.textContent = t("Saving…");
-    try {
-      const r = await fetch("/?type=set_icon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: p.name, ...body }) });
-      const j = await r.json(); if (!r.ok) throw new Error(j.error || "failed");
-      memo.clear?.(); site = null; await siteData(true); meChip(); dlg.close(); lastSection = null; route();
-    } catch (e) { if (msg) msg.textContent = e.message; }
-  };
-  dlg.addEventListener("click", e => {
-    if (e.target === dlg || e.target.closest("[data-close]")) return dlg.close();
-    if (e.target.closest("[data-switch]")) { dlg.close(); return askWho(); }
-    if (e.target.closest("[data-signout]")) { dlg.close(); return signOut(); }
-    const h = e.target.closest("[data-hero]"); if (h) { ACCT.hero = Number(h.dataset.hero); const hh = ref.heroes.find(x => x.id === ACCT.hero); ACCT.art = hh?.gloat ? "gloat" : "card"; return draw(); }
-    const a = e.target.closest("[data-art]"); if (a) { ACCT.art = a.dataset.art; return draw(); }
-    if (e.target.closest("[data-unpick]")) { ACCT.hero = null; return draw(); }
-    if (e.target.closest("[data-save]")) return save({ hero_id: ACCT.hero, art: ACCT.art });
-    if (e.target.closest("[data-reset]")) return save({ art: "reset" });
-  });
-  let qt; dlg.addEventListener("input", e => { if (!e.target.matches(".acct-q")) return; clearTimeout(qt); qt = setTimeout(() => { ACCT.q = e.target.value; draw(); const q = dlg.querySelector(".acct-q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 150); });
-  dlg.addEventListener("close", () => dlg.remove());
-  ACCT.hero = null; ACCT.q = ""; draw(); dlg.showModal();
-}
-
-// guest: lets people outside the squad type a name (Wavelength); otherwise "just looking" is allowed
-function askWho({ guest = false } = {}) {
-  return new Promise(async resolve => {
-    const d = await siteData().catch(() => ({ players: [] }));
-    document.querySelector("dialog.who-dlg")?.remove();
-    const dlg = document.createElement("dialog"); dlg.className = "who-dlg";
-    dlg.innerHTML = `<form method="dialog">
-      <h2 tabindex="-1" autofocus>${esc(t("Who are you?"))}</h2>
-      ${AUTH.configured && !AUTH.user ? `<a class="btn discord-btn" href="${esc(signInHref())}">${esc(t("Sign in with Discord"))}</a><p>${esc(t("Signing in lets you post memories and change your picture. Or just pick yourself for the games:"))}</p>`
-        : `<p>${esc(t("Pick yourself once. This device remembers it for uploads and games."))}</p>`}
-      <div class="who-faces">${d.players.map(p => `<button type="submit" value="${esc(p.name)}" class="${p.name === me() ? "on" : ""}">${img(thumb(p.photo, 160, 160), p.name)}<span>${esc(p.name)}</span></button>`).join("")}</div>
-      ${guest ? `<div class="who-guest"><input name="g" maxlength="24" placeholder="${esc(t("Not in the squad? Type a name"))}"><button class="btn" type="submit" value="__guest">${esc(t("Play as guest"))}</button></div>`
-        : `<button class="btn link" type="submit" value="">${esc(t("I'm just looking"))}</button>`}
-    </form>`;
-    document.body.appendChild(dlg);
-    dlg.addEventListener("close", () => {
-      const v = dlg.returnValue;
-      if (v === "__guest") { const g = dlg.querySelector("[name=g]").value.trim(); dlg.remove(); return resolve(g ? { name: g, guest: true } : null); }
-      dlg.remove();
-      if (v) { store.set(ME_KEY, v); store.set(ME_GUEST, ""); meChip(); return resolve({ name: v }); }
-      if (!guest) store.set(ME_GUEST, "1");
-      resolve(null);
-    });
-    dlg.showModal();
-  });
-}
-
-
 async function memPost(q, body, headers) {
   const res = await fetch(`/?${q}`, { method: "POST", headers, body });
   let j = {}; try { j = await res.json(); } catch (e) {}
@@ -2096,12 +2002,11 @@ function memCover(file) {
     v.src = url;
   });
 }
-function memUpload(file, meta, key, onProgress) {
+function memUpload(file, meta, onProgress) {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open("POST", "/?type=memory_upload");
     x.setRequestHeader("Content-Type", file.type);
-    x.setRequestHeader("X-Upload-Key", key);
     x.setRequestHeader("X-Memory-Meta", encodeURIComponent(JSON.stringify(meta)));
     x.upload.onprogress = e => e.lengthComputable && onProgress(e.loaded / e.total);
     x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} x.status < 300 && !j.error ? resolve(j) : reject(new Error(t(j.error || `HTTP ${x.status}`))); };
@@ -2136,7 +2041,6 @@ function memGameOptions(d, cur) {
     + (cur && !games.some(g => g.match_id === cur) ? `<option value="${esc(cur)}" selected>${esc(t("Game {id}", { id: cur }))}</option>` : "");
 }
 function memForm(d, m) {
-  const by = me() || store.get(MEM_BY), key = store.get(MEM_KEY) || store.get(MEM_ADMIN);
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
   return `<form class="mem-form" id="mem-form" novalidate>
     <label class="mem-drop" id="mem-drop"><input type="file" id="mem-file" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp,image/gif">
@@ -2146,10 +2050,8 @@ function memForm(d, m) {
       <label class="fld"><span>${esc(t("Date"))}</span><input id="mem-when" type="date" value="${today}" max="${today}"></label>
       ${m.event?.open ? `<label class="mem-evbox wide"><input type="checkbox" id="mem-event"><i>${FLAKE}</i><span><b>${esc(t("Winter event memory"))}</b><small>${esc(t("Gets the snowflake stamp. This box closes when the event ends on {d}.", { d: eventEnds() }))}</small></span></label>` : ""}
       <label class="fld wide"><span>${esc(t("From which game? (optional)"))}</span><select id="mem-match">${memGameOptions(d, "")}</select></label>
-      <label class="fld"><span>${esc(t("Posted by"))}</span><select id="mem-by">${d.players.map(p => `<option ${p.name === by ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
+      <div class="fld"><span>${esc(t("Posting as"))}</span><span class="mem-saved">${face(me(), 56)}<b>${esc(me())}</b></span></div>
       <div class="fld wide"><span>${esc(t("Who's in it"))}</span><div class="who-pick" id="mem-with">${d.players.map(p => `<button type="button" aria-pressed="false" data-who="${esc(p.name)}">${img(thumb(p.photo, 56, 56), p.name)}${esc(p.name)}</button>`).join("")}</div></div>
-      ${m.can?.demo ? `<input id="mem-key" type="hidden" value="">` : AUTH.user ? `<div class="fld"><span>${esc(t("Posting as"))}</span><span class="mem-saved">${esc(AUTH.user.name)} · ${esc(t("signed in with Discord"))}</span><input id="mem-key" type="hidden" value=""></div>` : key ? `<div class="fld"><span>${esc(t("Upload password"))}</span><span class="mem-saved">${esc(t("Saved on this device"))} <button type="button" class="btn link" id="mem-key-change">${esc(t("change"))}</button></span><input id="mem-key" type="hidden" value="${esc(key)}"></div>`
-        : `<label class="fld"><span>${esc(t("Upload password"))}</span><input id="mem-key" type="password" autocomplete="current-password" value=""></label>`}
     </div>
     <div class="mem-go"><button class="btn solid" type="submit" id="mem-send">${esc(t("Post it"))}</button><span class="mem-progress" id="mem-progress" hidden><i></i></span><span class="mem-msg" id="mem-msg" role="status"></span></div>
   </form>`;
@@ -2159,7 +2061,7 @@ async function viewMemories(soft) {
   if (!soft) view.innerHTML = intro + `</div>` + skeleton(3, 160);
   const [d, m] = await Promise.all([siteData(), api("type=memories", 15000)]);
   await authReady;
-  memState.admin = (!!store.get(MEM_ADMIN) || !!AUTH.user?.admin) && m.can?.delete;
+  memState.admin = !!AUTH.user?.admin && m.can?.delete;
   const used = m.bytes || 0, cap = m.limit_bytes || 10737418240;
   const grid = () => { const l = memList(m.posts); return l.length ? `<div class="mem-grid">${l.map(memCard).join("")}</div>` : `<div class="mem-empty"><b>${esc(t("Nothing here yet"))}</b><span>${esc(t(MEMV.kind === "event" ? "Tick “Winter event memory” when you add one and it lands here." : "Nobody caught that on film yet. Take someone off the list, or show everything."))}</span></div>`; };
   const redraw = () => { const el = $("#mem-list"); if (!el) return draw(); el.innerHTML = memBar(d, m) + grid(); wireCards(); };
@@ -2167,16 +2069,15 @@ async function viewMemories(soft) {
     view.innerHTML = intro + `${m.ready && m.can?.upload ? `<button class="btn solid" type="button" id="mem-add" aria-expanded="${memState.open}">${esc(t(memState.open ? "Close the form" : "Add a memory"))}</button>` : ""}</div>
       ${!m.ready ? `<div class="note">${esc(t("The gallery's storage isn't connected yet. Once the R2 bucket is linked, uploads open here."))}</div>`
         : m.can?.demo ? `<div class="note">${esc(t("Test site: try the form and the event box. What you add shows only on this page and is never saved."))}</div>`
-        : !m.can?.upload ? `<div class="note">${esc(t("Uploads aren't switched on yet: the upload password hasn't been set."))}</div>` : ""}
-      ${memState.open ? (m.can?.signin && !AUTH.user ? `<div class="note">${esc(t("Sign in with Discord to post a memory."))} <a class="btn discord-btn" href="${esc(signInHref())}">${esc(t("Sign in with Discord"))}</a></div>` : memForm(d, m)) : ""}
+        : !m.can?.upload ? `<div class="note">${esc(t("Uploads aren't switched on yet."))}</div>` : ""}
+      ${memState.open ? (!AUTH.user ? `<div class="note">${esc(t("Memories are posted by the five of us."))} ${memberBtn()}</div>` : memForm(d, m)) : ""}
       ${m.posts?.length ? `<div id="mem-list">${memBar(d, m)}${grid()}</div>`
         : m.ready ? `<div class="mem-empty"><b>${esc(t("Nothing here yet"))}</b><span>${esc(t("Post the first clip: a clutch, a team wipe, a disaster. It all counts."))}</span></div>` : ""}
       <div class="mem-foot"><span>${esc(t("{a} of {b} used", { a: mb(used), b: "10 GB" }))}</span><span class="mem-bar"><i style="width:${Math.min(100, 100 * used / cap).toFixed(1)}%"></i></span>
-        ${m.can?.delete ? (memState.admin ? `<button class="linkish" type="button" id="mem-admin-off">${esc(t("Stop managing"))}</button>` : `<button class="linkish" type="button" id="mem-admin">${esc(t("Manage posts"))}</button>`) : ""}
-        <span id="mem-admin-box"></span></div>`;
+      </div>`;
     wire();
   };
-  const refresh = async () => { memo.delete("type=memories"); const fresh = await api("type=memories", 0); Object.assign(m, fresh); memState.admin = (!!store.get(MEM_ADMIN) || !!AUTH.user?.admin) && m.can?.delete; draw(); };
+  const refresh = async () => { memo.delete("type=memories"); const fresh = await api("type=memories", 0); Object.assign(m, fresh); memState.admin = !!AUTH.user?.admin && m.can?.delete; draw(); };
   const wire = () => {
     $("#mem-add")?.addEventListener("click", () => { memState.open = !memState.open; draw(); if (memState.open) $("#mem-form")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); });
     wireCards();
@@ -2192,23 +2093,11 @@ async function viewMemories(soft) {
     view.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", async () => {
       if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = t("Sure? Delete for good"); b.classList.add("sure"); setTimeout(() => { if (b.isConnected) { b.dataset.sure = ""; b.textContent = t("Delete"); b.classList.remove("sure"); } }, 4000); return; }
       b.disabled = true; b.textContent = t("Deleting…");
-      try { await memPost(`type=memory_delete&id=${encodeURIComponent(b.dataset.del)}`, null, { "X-Admin-Key": store.get(MEM_ADMIN) }); await refresh(); }
+      try { await memPost(`type=memory_delete&id=${encodeURIComponent(b.dataset.del)}`, null, {}); await refresh(); }
       catch (e) { b.disabled = false; b.textContent = e.message; }
     }));
   };
   const wireRest = () => {
-    $("#mem-admin-off")?.addEventListener("click", () => { store.set(MEM_ADMIN, ""); memState.admin = false; draw(); });
-    $("#mem-admin")?.addEventListener("click", () => {
-      const box = $("#mem-admin-box");
-      box.innerHTML = `<form class="mem-adm" id="mem-adm"><input type="password" id="mem-adm-key" placeholder="${esc(t("Admin password"))}" autocomplete="current-password"><button class="btn" type="submit">${esc(t("Unlock"))}</button><span class="mem-msg" id="mem-adm-msg"></span></form>`;
-      $("#mem-adm-key").focus();
-      $("#mem-adm").addEventListener("submit", async e => {
-        e.preventDefault();
-        const k2 = $("#mem-adm-key").value.trim();
-        try { const r = await memPost("type=memory_check", null, { "X-Admin-Key": k2 }); if (!r.admin) throw new Error(t("That admin password isn't right.")); store.set(MEM_ADMIN, k2); memState.admin = true; draw(); }
-        catch (err) { $("#mem-adm-msg").textContent = err.message; }
-      });
-    });
     const form = $("#mem-form");
     if (!form) return;
     const fileIn = $("#mem-file"), drop = $("#mem-drop"), msg = $("#mem-msg");
@@ -2225,32 +2114,29 @@ async function viewMemories(soft) {
     ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
     drop.addEventListener("drop", e => pick(e.dataTransfer.files[0]));
     form.querySelectorAll("[data-who]").forEach(b => b.addEventListener("click", () => b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"))));
-    $("#mem-key-change")?.addEventListener("click", () => { const f = $("#mem-key"); f.type = "password"; f.value = ""; f.closest(".fld").querySelector(".mem-saved").remove(); f.focus(); });
-    $("#mem-by")?.addEventListener("change", e => { store.set(ME_KEY, e.target.value); meChip(); });
     // only something from the event itself can be an event memory
     const evBox = $("#mem-event"), evDate = () => { if (!evBox) return; const v = $("#mem-when").value, ok = !v || new Date(v + "T12:00:00").getTime() / 1000 >= EVENT.from; evBox.disabled = !ok; if (!ok) evBox.checked = false; evBox.closest("label").classList.toggle("off", !ok); };
     $("#mem-when")?.addEventListener("change", evDate); evDate();
     form.addEventListener("submit", async e => {
       e.preventDefault();
-      const key = $("#mem-key").value.trim(), send = $("#mem-send"), bar = $("#mem-progress");
+      const send = $("#mem-send"), bar = $("#mem-progress");
       if (!chosen) { msg.textContent = t("Pick a clip or picture first."); return; }
       if (!/^(video\/(mp4|webm|quicktime)|image\/(jpeg|png|webp|gif))$/.test(chosen.type)) { msg.textContent = t("Only videos (MP4, WebM, MOV) and pictures (JPG, PNG, WebP, GIF) can be added."); return; }
       if (chosen.size > (m.max_file || 99614720)) { msg.textContent = t("That's {s}: over the 95 MB limit. Trim or compress it first.", { s: mb(chosen.size) }); return; }
-      if (!key && !AUTH.user && !m.can?.demo) { msg.textContent = t("Enter the upload password."); $("#mem-key").focus(); return; }
+      if (!await needSquad(t("Memories are posted by the five of us."))) return;
       send.disabled = true; msg.textContent = t("Getting it ready…");
       try {
         const cover = await memCover(chosen);
         const when = $("#mem-when").value ? Math.floor(new Date($("#mem-when").value + "T12:00:00").getTime() / 1000) : 0;
-        const meta = { event: !!$("#mem-event")?.checked, title: $("#mem-title").value.trim(), by: $("#mem-by").value, match_id: $("#mem-match")?.value || undefined, with: [...form.querySelectorAll('[data-who][aria-pressed="true"]')].map(b => b.dataset.who), when, w: cover?.w, h: cover?.h, secs: cover?.secs };
+        const meta = { event: !!$("#mem-event")?.checked, title: $("#mem-title").value.trim(), by: me(), match_id: $("#mem-match")?.value || undefined, with: [...form.querySelectorAll('[data-who][aria-pressed="true"]')].map(b => b.dataset.who), when, w: cover?.w, h: cover?.h, secs: cover?.secs };
         bar.hidden = false; msg.textContent = t("Uploading…");
         if (m.can?.demo) { // the test site: the server answers as usual but keeps nothing, so the file itself stays here
-          const small = new File(["x"], chosen.name, { type: chosen.type }), r0 = await memUpload(small, { ...meta, size: chosen.size }, "", () => {});
+          const small = new File(["x"], chosen.name, { type: chosen.type }), r0 = await memUpload(small, { ...meta, size: chosen.size }, () => {});
           m.posts.unshift({ ...r0.post, poster: !!cover?.blob, local: URL.createObjectURL(chosen), local_cover: cover?.blob ? URL.createObjectURL(cover.blob) : "" });
           memState.open = false; draw(); toast(t("Added on this page only: the test site doesn't save.")); return;
         }
-        const r = await memUpload(chosen, meta, key, f => { bar.firstElementChild.style.width = `${(f * 100).toFixed(1)}%`; msg.textContent = t("Uploading… {p}%", { p: Math.round(f * 100) }); });
-        if (key) store.set(MEM_KEY, key); store.set(MEM_BY, meta.by); if (!me()) { store.set(ME_KEY, meta.by); meChip(); }
-        if (cover?.blob) { msg.textContent = t("Saving the cover…"); try { await memPost(`type=memory_poster&id=${encodeURIComponent(r.post.id)}`, cover.blob, { "Content-Type": "image/jpeg", "X-Upload-Key": key }); } catch (err) {} }
+        const r = await memUpload(chosen, meta, f => { bar.firstElementChild.style.width = `${(f * 100).toFixed(1)}%`; msg.textContent = t("Uploading… {p}%", { p: Math.round(f * 100) }); });
+        if (cover?.blob) { msg.textContent = t("Saving the cover…"); try { await memPost(`type=memory_poster&id=${encodeURIComponent(r.post.id)}`, cover.blob, { "Content-Type": "image/jpeg" }); } catch (err) {} }
         memState.open = false; await refresh();
       } catch (err) { msg.textContent = err.message; send.disabled = false; bar.hidden = true; }
     });
@@ -2274,24 +2160,33 @@ let benchSub = 3, benchWho = "";
 // OWN dial and locks it in; the psychic watches every needle move live. Each guess scores on its own,
 // and the psychic gets the average of what their hint earned. Rooms are live (one WebSocket per page).
 const WV = { game: "wavelength", ws: null, room: null, st: null, retry: 0, timer: null, ping: null, sendAt: 0, pending: null, drag: false, mine: 50, who: null };
-const WV_ID = "ffx-wave-id";
 const WV_COLORS = ["#2E6F8E", "#3F7F4E", "#8C5FC8", "#C27C1C", "#1F8A8A", "#B04A7A", "#5E6E2A", "#7A4E2C"];
-const wvGuestId = () => { let id = store.get(WV_ID); if (!id) { id = "g:" + (crypto.randomUUID?.() || String(Math.random()).slice(2)); store.set(WV_ID, id); } return id; };
 const wvCode = () => Array.from({ length: 4 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
 function wvClose() { clearTimeout(WV.timer); clearInterval(WV.ping); if (WV.ws) { WV.ws.onclose = null; try { WV.ws.close(); } catch (e) {} } WV.ws = null; WV.room = null; WV.st = null; }
 function wvSend(m) { if (WV.ws?.readyState === 1) WV.ws.send(JSON.stringify(m)); }
+// what just happened at the table, as sounds
+function wvSounds(prev, m) {
+  if (!prev) return;
+  const locked = s => Object.values(s.guesses || {}).filter(g => g.locked).length;
+  if (m.phase === "clue" && (prev.phase !== "clue" || prev.round !== m.round)) play("deal");
+  if (prev.phase === "clue" && m.phase === "guess") play("type");
+  if (m.phase === "guess" && prev.phase === "guess" && locked(m) > locked(prev)) play("place");
+  if (prev.phase === "guess" && m.phase === "reveal") { const p = m.psychic === m.you ? m.last?.psyPts : m.last?.results?.find(r => r.id === m.you)?.pts; play("drum", { rate: 1.35, dur: .6 }); if (p != null) play(p >= 3 ? "right" : p >= 1 ? "coin" : "wrong", { at: .62 }); }
+}
 function wvConnect(room) {
   WV.room = room;
-  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/wavelength/ws?room=${encodeURIComponent(room)}${WV.game === "imposter" ? "&game=imposter" : ""}`);
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/wavelength/ws?room=${encodeURIComponent(room)}${WV.game === "wavelength" ? "" : `&game=${WV.game}`}`);
   WV.ws = ws;
-  ws.onopen = () => { WV.retry = 0; wvSend({ t: "join", id: WV.who.id, name: WV.who.name }); clearInterval(WV.ping); WV.ping = setInterval(() => wvSend({ t: "ping" }), 25000); wvStatus(""); };
+  ws.onopen = () => { WV.retry = 0; wvSend({ t: "join" }); clearInterval(WV.ping); WV.ping = setInterval(() => wvSend({ t: "ping" }), 25000); wvStatus(""); };
   ws.onmessage = e => {
     let m; try { m = JSON.parse(e.data); } catch (x) { return; }
-    if (m.t === "state" && m.game === "imposter") impOnState(m);
+    if (m.t === "door") { ws.onclose = null; WV.room = null; AUTH.user = null; AUTH.guest = null; meChip(); wvWho().then(w => { if (w) { WV.who = w; wvConnect(room); } }); return; }
+    if (m.t === "state" && m.game === "words") cwOnState(m);
+    else if (m.t === "state" && m.game === "imposter") impOnState(m);
     else if (m.t === "eye") impOnEye(m.name);
-    else if (m.t === "err") { toast(t(m.text)); if (WV.game === "imposter") sfx.innocent(); }
+    else if (m.t === "err") { toast(t(m.text)); sfx.error(); }
     else if (m.t === "state") {
-      const prev = WV.st; WV.st = m;
+      const prev = WV.st; WV.st = m; wvSounds(prev, m);
       const g = m.guesses[m.you];
       if (!prev || prev.phase !== m.phase || prev.round !== m.round) WV.mine = g?.v ?? 50;
       wvDraw();
@@ -2319,7 +2214,8 @@ function wvBands(tg) {
 const wvColor = (st, id) => WV_COLORS[Math.max(0, st.players.findIndex(p => p.id === id)) % WV_COLORS.length];
 const wvInit = nm => esc(String(nm || "?").slice(0, 2));
 // a player's face: their squad photo, or their initials for guests
-const wvPhoto = nm => { const ph = photoOf(nm); return ph ? thumb(ph, 72, 72) : null; };
+const seatPic = nm => photoOf(nm) || WV.st?.players?.find(p => p.name === nm)?.pic || null;   // ours, or the face a guest picked
+const wvPhoto = nm => { const ph = seatPic(nm); return ph ? thumb(ph, 72, 72) : null; };
 const wvAv = (nm, extra = "") => { const ph = wvPhoto(nm); return ph ? `<img class="wv-av" src="${esc(ph)}" alt="" ${extra}>` : `<i ${extra}>${wvInit(nm)}</i>`; };
 // one needle per player that we may see: yours (while guessing), everyone's (psychic, or after the reveal)
 function wvNeedleList(st) {
@@ -2401,7 +2297,7 @@ function wvDraw() {
   const dial = $(".wv-dial", box);
   if (canTurn && dial) {
     const at = e => { const r = dial.getBoundingClientRect(), sx = 424 / r.width, x = (e.clientX - r.left) * sx - 12, y = (e.clientY - r.top) * sx - 12; let a = Math.atan2(WVC.cy - y, x - WVC.cx); if (a < 0) a = x < WVC.cx ? Math.PI : 0; return Math.max(0, Math.min(100, 100 * (1 - a / Math.PI))); };
-    const set = (v, end) => { WV.mine = v; wvNeedles(); const now = Date.now(); clearTimeout(WV.pending); if (end || now - WV.sendAt > 60) { WV.sendAt = now; wvSend({ t: "dial", v, end }); } else WV.pending = setTimeout(() => { WV.sendAt = Date.now(); wvSend({ t: "dial", v: WV.mine }); }, 70); };
+    const set = (v, end) => { if (Math.floor(v / 4) !== Math.floor(WV.mine / 4)) play("tap", { vol: .3, rate: 1.2 }); WV.mine = v; wvNeedles(); const now = Date.now(); clearTimeout(WV.pending); if (end || now - WV.sendAt > 60) { WV.sendAt = now; wvSend({ t: "dial", v, end }); } else WV.pending = setTimeout(() => { WV.sendAt = Date.now(); wvSend({ t: "dial", v: WV.mine }); }, 70); };
     dial.addEventListener("pointerdown", e => { WV.drag = true; dial.setPointerCapture(e.pointerId); set(at(e)); });
     dial.addEventListener("pointermove", e => { if (WV.drag) set(at(e)); });
     const end = () => { if (WV.drag) { WV.drag = false; set(WV.mine, true); } };
@@ -2442,12 +2338,7 @@ async function wvRef(box) {
   let qt; box.addEventListener("input", e => { if (e.target.id !== "wv-ref-q") return; clearTimeout(qt); qt = setTimeout(() => { WVR.q = e.target.value; draw(); const q = $("#wv-ref-q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 180); });
 }
 const TIERS_ITEM = [1, 2, 3, 4, 5];
-async function wvWho() {
-  if (me()) return { id: "squad:" + me().toLowerCase(), name: me() };
-  const r = await askWho({ guest: true });
-  if (!r) return null;
-  return r.guest ? { id: wvGuestId(), name: r.name } : { id: "squad:" + r.name.toLowerCase(), name: r.name };
-}
+const wvWho = () => needPlayer(t("Everyone at the table needs a name. Sign in, or come in as a guest."));
 // ---------- party games hub: Wavelength and Imposter, the live tables, and the question list ----------
 const GAMES = {
   wavelength: { name: "Wavelength", blurb: "One of you sees where the target sits between two ideas and gives a hint. Everyone turns their own needle to match.", min: 2 },
@@ -2498,16 +2389,16 @@ async function wvCards(box) {
   if (!box) return;
   await authReady;
   let data, shown = 12, q = "";
-  const canEdit = () => !AUTH.configured || AUTH.user;
+  const canEdit = () => !!AUTH.user;
   const post = async body => {
-    const r = await fetch("/wavelength/cards", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, by: me() || "" }) });
+    const r = await fetch("/wavelength/cards", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json(); if (!r.ok) throw new Error(j.error || "failed"); data = j; draw();
   };
   const draw = () => {
     const list = data.cards.filter(c => !q || `${c.l} ${c.r}`.toLowerCase().includes(q.toLowerCase())).slice().reverse();
     box.innerHTML = `<p class="muted">${esc(t("{n} cards in the deck ({c} added by the squad). New ones are used from the next new deck at any table.", { n: data.cards.length, c: data.custom }))}</p>
       ${canEdit() ? `<form class="card-add" id="card-add"><input name="l" maxlength="60" placeholder="${esc(t("Left side, e.g. Item you'd want in real life"))}" required><span>↔</span><input name="r" maxlength="60" placeholder="${esc(t("Right side, e.g. Item you'd never want"))}" required><button class="btn wv-go" type="submit">${esc(t("Add question"))}</button></form>`
-        : `<div class="note">${esc(t("Sign in with Discord to add or remove questions."))} <a class="btn discord-btn" href="${esc(signInHref())}">${esc(t("Sign in with Discord"))}</a></div>`}
+        : `<div class="note">${esc(t("Only the five of us can add or remove questions."))} ${memberBtn()}</div>`}
       <input class="tg-q card-q" type="search" placeholder="${esc(t("Search the questions"))}" value="${esc(q)}">
       <ul class="card-list">${list.slice(0, shown).map(c => `<li><span class="l">${esc(c.l)}</span><span class="r">${esc(c.r)}</span><small>${esc(c.builtin ? t("built in") : t("added by {name}", { name: c.by || "?" }))}</small>${canEdit() ? `<button type="button" data-rm="${esc(c.id)}" aria-label="${esc(t("Remove"))}">${esc(t("Remove"))}</button>` : ""}</li>`).join("")}</ul>
       ${list.length > shown ? `<button class="btn" type="button" data-more>${esc(t("Show more ({n} left)", { n: list.length - shown }))}</button>` : ""}
@@ -2525,6 +2416,8 @@ async function wvCards(box) {
   let qt; box.addEventListener("input", e => { if (!e.target.matches(".card-q")) return; clearTimeout(qt); qt = setTimeout(() => { q = e.target.value; draw(); const el = box.querySelector(".card-q"); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }, 180); });
 }
 
+// closed the door without coming in
+const noSeat = (game, room) => `<div class="head"><div><h1>${esc(t(GAMES[game].name))}</h1></div></div><div class="note">${esc(t("You need a name to sit down at this table."))} <button class="btn solid" type="button" data-door="">${esc(t("Come in"))}</button> <a class="btn" href="/play">${esc(t("All games"))}</a></div>`;
 // ---------- Imposter ----------
 // The room is drawn in parts (role card, clues, the action panel, players) and a part is only redrawn when it
 // actually changes, so typing, animations and focus survive everyone else's moves.
@@ -2532,35 +2425,7 @@ const IMP = { ref: null, q: "", pick: null, tab: "all", eye: null, queue: [], bu
 const impName = (st, id) => st.players.find(p => p.id === id)?.name || "?";
 const IMP_TURN_S = 45;
 const SLOT_INK = { weapon: "#C97A2B", vitality: "#5E9E4A", spirit: "#8A5BC4" };
-// ---- sound: small synthesised effects, nothing to download ----
-const SFX = { ctx: null, on: store.get("ffx-sound") !== "off" };
-function sfxCtx() { if (!SFX.on) return null; try { SFX.ctx ||= new (window.AudioContext || window.webkitAudioContext)(); if (SFX.ctx.state === "suspended") SFX.ctx.resume(); return SFX.ctx; } catch (e) { return null; } }
-document.addEventListener("pointerdown", () => { if (SFX.on && WV.game === "imposter") sfxCtx(); }, { passive: true });
-function tone(f, t0, dur, { type = "triangle", vol = .18, to = null, at = .005 } = {}) {
-  const c = sfxCtx(); if (!c) return; const t = c.currentTime + t0, o = c.createOscillator(), g = c.createGain();
-  o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
-  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + at); g.gain.exponentialRampToValueAtTime(.0008, t + dur);
-  o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur + .05);
-}
-function noise(t0, dur, { vol = .2, freq = 1800, q = .8, type = "bandpass", to = null } = {}) {
-  const c = sfxCtx(); if (!c) return; const t = c.currentTime + t0, n = Math.ceil(c.sampleRate * dur), buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
-  const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = buf; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t); if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0008, t + dur); s.connect(f).connect(g).connect(c.destination); s.start(t);
-}
-const sfx = {
-  turn: () => { tone(659, 0, .25); tone(880, .12, .45); },
-  clue: () => { noise(0, .09, { vol: .25, freq: 2600, q: 1.4 }); tone(520, 0, .12, { type: "sine", to: 780, vol: .12 }); },
-  vote: () => noise(0, .05, { vol: .35, freq: 3200, q: 3 }),
-  flip: () => noise(0, .35, { vol: .18, freq: 600, to: 4000, q: .7 }),
-  tick: () => tone(1500, 0, .05, { type: "square", vol: .04 }),
-  call: () => { tone(392, 0, .18); tone(523, .14, .3); },
-  caught: () => { tone(110, 0, .7, { type: "sine", to: 40, vol: .5, at: .002 }); noise(0, .25, { vol: .4, freq: 900, type: "lowpass", q: .5 }); [233, 277, 330].forEach(f => tone(f, .08, .9, { type: "sawtooth", vol: .06 })); },
-  innocent: () => { [440, 415, 392].forEach((f, i) => tone(f, i * .22, .3, { type: "square", vol: .05 })); },
-  win: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .1, .5, { vol: .14 })); tone(1319, .42, .7, { vol: .08, type: "sine" }); },
-  lose: () => { [392, 370, 349, 294].forEach((f, i) => tone(f, i * .26, i === 3 ? .9 : .32, { type: "sawtooth", vol: .06 })); },
-  drum: () => { for (let i = 0; i < 8; i++) noise(i * .09, .07, { vol: .12 + i * .02, freq: 300, type: "lowpass" }); }
-};
+const SFX = { on: store.get("ffx-sound") !== "off" };   // the sounds themselves are in sound.js
 // ---- art: hero cards and item tiles ----
 function impThing(name) {
   const h = IMP.ref?.heroes?.find(x => x.name === name); if (h) return { kind: "hero", name, img: h.card || h.image || h.small };
@@ -2573,7 +2438,7 @@ function impArtHtml(name, cls = "") {
   if (x.kind === "item") return `<figure class="art item ${cls}" style="--slot:${SLOT_INK[x.slot] || "#8C7A5B"}">${x.img ? `<img src="${esc(thumb(x.img, 160))}" alt="">` : `<b>${esc(name.split(/\s+/).map(w => w[0]).join("").slice(0, 3))}</b>`}<i class="pips">${"◆".repeat(x.tier || 0)}</i><figcaption>${esc(name)}</figcaption></figure>`;
   return `<figure class="art word ${cls}"><b>${esc(name || "?")}</b></figure>`;
 }
-const impBigAv = nm => { const ph = photoOf(nm); return ph ? `<img src="${esc(thumb(ph, 260, 260))}" alt="">` : `<b>${wvInit(nm)}</b>`; };
+const impBigAv = nm => { const ph = seatPic(nm); return ph ? `<img src="${esc(thumb(ph, 260, 260))}" alt="">` : `<b>${wvInit(nm)}</b>`; };
 // ---- big moments: one at a time, each fades out before the next ----
 function impMoment(html, kind, ms, sound) { IMP.queue.push({ html, kind, ms, sound }); if (!IMP.busy) impNextMoment(); }
 function impNextMoment() {
@@ -2621,7 +2486,7 @@ async function viewImposter(room) {
   view.innerHTML = `<div class="head"><div><h1>${esc(t("Imposter"))}</h1><p class="lede">${esc(t(GAMES.imposter.blurb))}</p></div></div><div id="wv-room" class="wv imp"><div class="note">${esc(t("Joining {r}…", { r: room }))}</div></div>`;
   api("type=wave_ref", 3600000).then(r => { IMP.ref = r; if (WV.st?.game === "imposter") { impReset(); impDraw(); } }).catch(() => {});
   const who = await wvWho();
-  if (!who) { view.innerHTML = `<div class="note">${esc(t("Pick who you are to join the game."))}</div>`; return; }
+  if (!who) { view.innerHTML = noSeat("imposter", room); return; }
   WV.who = who; await siteData().catch(() => {}); wvConnect(room);
   const box = $("#wv-room");
   // last five seconds of your clue turn tick quietly
@@ -2635,7 +2500,6 @@ async function viewImposter(room) {
     const b = e.target.closest("[data-imp]"); if (!b) return;
     const k = b.dataset.imp;
     if (k === "copy") { navigator.clipboard?.writeText(`${location.origin}/imposter/${WV.room}`).then(() => { b.textContent = t("Link copied"); setTimeout(() => b.textContent = t("Copy link"), 1500); }); return; }
-    if (k === "sound") { SFX.on = !SFX.on; store.set("ffx-sound", SFX.on ? "" : "off"); b.setAttribute("aria-pressed", String(SFX.on)); b.textContent = SFX.on ? t("Sound on") : t("Sound off"); if (SFX.on) sfx.clue(); return; }
     if (k === "vote") { IMP.myVote = b.dataset.id; box.querySelectorAll(".imp-vote button").forEach(x => x.classList.toggle("on", x === b)); return wvSend({ t: "vote", target: b.dataset.id }); }
     if (k === "cat") return wvSend({ t: "settings", category: b.dataset.v });
     if (k === "rounds") return wvSend({ t: "settings", rounds: Number(b.dataset.v) });
@@ -2663,7 +2527,7 @@ function impOnEye(name) { IMP.eye = name; const el = $("#imp-eye"); if (el) { el
 function impDraw(prev) {
   const box = $("#wv-room"), st = WV.st; if (!box || !st || st.game !== "imposter") return;
   if (!$("#imp-panel")) {
-    box.innerHTML = `<div class="wv-top"><div><span class="wv-code">${esc(t("Room"))} <b>${esc(WV.room)}</b></span><button class="btn" data-imp="copy" type="button">${esc(t("Copy link"))}</button><button class="btn imp-snd" data-imp="sound" type="button" aria-pressed="${SFX.on}">${esc(SFX.on ? t("Sound on") : t("Sound off"))}</button><a class="btn link" href="/play">${esc(t("All games"))}</a></div><div class="wv-score" id="imp-round"></div></div>
+    box.innerHTML = `<div class="wv-top"><div><span class="wv-code">${esc(t("Room"))} <b>${esc(WV.room)}</b></span><button class="btn" data-imp="copy" type="button">${esc(t("Copy link"))}</button><button class="btn imp-snd" data-snd type="button" aria-pressed="${SFX.on}"><span>${esc(SFX.on ? t("Sound on") : t("Sound off"))}</span></button><a class="btn link" href="/play">${esc(t("All games"))}</a></div><div class="wv-score" id="imp-round"></div></div>
       <p id="wv-status" class="wv-status" hidden></p>
       <div class="wv-main"><div class="wv-board imp-board"><div id="imp-role"></div><div id="imp-clues"></div><div id="imp-panel" class="wv-panel"></div></div><aside class="wv-side" id="imp-side"></aside></div>`;
   }
@@ -2759,7 +2623,7 @@ function snowInit() {
   const side = $("#me-chip")?.parentElement;
   if (side) {
     const row = document.createElement("div"); row.className = "mast-tools"; side.prepend(row);
-    row.innerHTML = `<button class="snow-btn" id="snow-btn" type="button">${FLAKE}<span></span></button>`; row.append($("#me-chip"));
+    row.innerHTML = `<button class="snow-btn snd-btn" type="button" data-snd>${SPEAKER}<span></span></button><button class="snow-btn" id="snow-btn" type="button">${FLAKE}<span></span></button>`; row.append($("#me-chip")); sfxPaint(row.querySelector("[data-snd]"));
     const btn = $("#snow-btn"), paint = () => { btn.setAttribute("aria-pressed", String(SNOW.on)); const l = t(SNOW.on ? "Snow on" : "Snow off"); btn.querySelector("span").textContent = l; btn.setAttribute("aria-label", l); btn.title = t(SNOW.on ? "Stop the snow" : "Let it snow"); };
     btn.addEventListener("click", () => { SNOW.on = !SNOW.on; store.set("ffx-snow", SNOW.on ? "" : "off"); paint(); snowRun(); });
     paint();
@@ -2797,7 +2661,7 @@ function snowRun() {
   SNOW.raf = requestAnimationFrame(step);
 }
 // ---- hats: where each picture's head is, as a share of the frame (x, y, width, tilt). An unlisted picture goes without.
-const HAT_AT = { "Mina_card": [50, 13, 66, -5], "Pocket_card": [60, 13, 58, 8], "Silver_Gloat": [54, 9, 60, 7], "synth_card": [60, 13, 58, 8], "Doorman_card": [44, 8, 60, -9], "Venator_Critical_Health": [55, 11, 58, 6] };
+const HAT_AT = { "Mina_card": [50, 20, 66, -5], "Pocket_card": [60, 20, 58, 8], "Silver_Gloat": [54, 14, 60, 7], "synth_card": [60, 20, 58, 8], "Doorman_card": [44, 12.5, 60, -9], "Venator_Critical_Health": [55, 17, 58, 6] };
 // ---------- Items: the library (every item, what it does, its medal) and the build builder ----------
 const ITEM_SLOTS = [["weapon", "Weapon"], ["vitality", "Vitality"], ["spirit", "Spirit"]];
 const TIER_MEDAL = { 1: "common", 2: "uncommon", 3: "rare", 4: "legendary" };
@@ -3046,7 +2910,7 @@ async function viewWavelength(soft, room) {
   view.innerHTML = intro + `<div id="wv-room" class="wv"><div class="note">${esc(t("Joining {r}…", { r: room }))}</div></div><section id="wv-ref" class="wv-ref"></section>`;
   wvRef($("#wv-ref"));
   const who = await wvWho();
-  if (!who) { view.innerHTML = intro + `<div class="note">${esc(t("Pick who you are to join the game."))} <button class="btn" type="button" id="wv-again">${esc(t("Pick"))}</button></div>`; $("#wv-again").addEventListener("click", () => { lastSection = null; route(); }); return; }
+  if (!who) { view.innerHTML = noSeat("wavelength", room); return; }
   WV.who = who; await siteData().catch(() => {}); wvConnect(room);
   $("#wv-room").addEventListener("click", async e => {
     const b = e.target.closest("[data-wv]"); if (!b) return;
@@ -3210,16 +3074,17 @@ async function viewWhose() {
     if (f && WG.cur && !WG.cur.answer) {
       const c = WG.cur, ok = f.dataset.who === c.who.name; c.answer = f.dataset.who; c.got = ok ? wgWorth(c) : 0; WG.log.push(c.got);
       if (ok) { WG.score += c.got; WG.right++; WG.streak++; if (WG.streak > (Number(store.get(WG_BEST)) || 0)) store.set(WG_BEST, String(WG.streak)); } else WG.streak = 0;
+      play(ok ? "right" : "wrong");
       if (WG.round >= WG.rounds && WG.score > (Number(store.get(wgBestKey())) || 0)) store.set(wgBestKey(), String(WG.score));
       wgDraw(d); return;
     }
     const b = e.target.closest("[data-wg]"); if (!b) return;
     const act = b.dataset.wg;
-    if (act === "clue" && WG.cur && !WG.cur.answer && WG.cur.step < wgSteps()) { WG.cur.step++; wgDraw(d); }
+    if (act === "clue" && WG.cur && !WG.cur.answer && WG.cur.step < wgSteps()) { WG.cur.step++; play("paper"); wgDraw(d); }
     else if (act === "next") {
-      if (WG.round >= WG.rounds) { WG.done = true; wgDraw(d); return; }
+      if (WG.round >= WG.rounds) { WG.done = true; play(WG.right >= WG.rounds / 2 ? "win" : "lose"); wgDraw(d); return; }
       b.disabled = true; b.textContent = t("Shuffling the ledger…");
-      WG.round++; await deal(); wgDraw(d); $("#wg")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      WG.round++; await deal(); play("deal"); wgDraw(d); $("#wg")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
     else if (act === "again") start();
   };
@@ -3262,7 +3127,7 @@ async function homePulse(box, d) {
   near.forEach(e => { e.tied = reach.filter(o => o.b.id === e.b.id && Math.abs(o.r - e.r) < 1e-9).map(o => o.nm); });
   const face = p => img(thumb(p.photo, 80, 80), p.name);
   box.innerHTML = `<div class="head pl-head"><h2>${esc(t("Squad pulse"))}</h2><span class="muted">${esc(t("Streaks, milestones and medals one good game away"))}</span><span class="dc-row pl-dc"><button class="btn" type="button" data-pic="/?type=pulse_image" data-cap="${esc(t("Squad pulse for Discord"))}">${esc(t("Discord picture"))}</button>${dcBtn("pulse")}</span></div>
-    ${hits.length ? `<div class="pl-hits">${hits.map(x => `<a class="pl-hit" href="${matchHref(x.r.id, x.p.name)}">${img(thumb(x.hero[2] || x.hero[1], 160), x.hero[0] || "")}
+    ${hits.length ? `<div class="pl-hits">${hits.map(x => `<a class="pl-hit" href="${matchHref(x.r.id, x.p.name)}">${img(thumb(x.hero[2] || x.hero[1], 176, 210), x.hero[0] || "")}
       <span><small>${esc(t("Milestone"))} · ${esc(ago(x.r.start))}</small><b>${esc(t("{name} hit {n} {unit}", { name: x.p.name, n: msFmt(x.key, x.at), unit: t(x.unit) }))}</b><i>${esc(t("in a {res} as {hero}", { res: t(x.r.won ? "win" : "loss"), hero: x.hero[0] || "" }))}</i></span></a>`).join("")}</div>` : ""}
     <div class="pl-grid">
       <section class="pl-card pl-streaks"><h3>${esc(t("Hot and cold"))}</h3>${streaks.map(x => `<a class="pl-st ${x.won ? "w" : "l"} ${x.streak >= 3 ? "big" : ""}" href="/p/${slug(x.p.name)}">${face(x.p)}<span class="pl-nm">${esc(x.p.name)}</span>
@@ -3582,14 +3447,15 @@ async function route(restoreY) {
   const section = sectionOf(parts);
   const soft = section === lastSection;          // same page, different tab/filter: keep the scroll position
   lastSection = section;
-  const tab = top === "match" ? "games" : top === "p" || top === "vs" ? "home" : ["wavelength", "imposter"].includes(top) ? "play" : top || "home";
+  const tab = top === "match" ? "games" : ["p", "vs", "santa", "winter"].includes(top) ? "home" : ["wavelength", "imposter", "words"].includes(top) ? "play" : top === "b" ? "items" : top || "home";
   document.querySelectorAll(".tabs a").forEach(a => { if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   const me = ++token;
   if (!soft) sbSet(false);
   if (!soft && restoreY == null) window.scrollTo({ top: 0 });
   if (!soft) { delete view.dataset.file; }
   view.classList.remove("news");
-  if (!((top === "wavelength" || top === "imposter") && parts[1]) && WV.ws) wvClose();
+  if (!(["wavelength", "imposter", "words"].includes(top) && parts[1]) && WV.ws) wvClose();
+  tuneStop?.();
   try {
     // medal stamps show their item, so have the item list ready (but never wait long for it)
     if (["medals", "p", "match"].includes(top)) await Promise.race([itemLib().catch(() => {}), new Promise(r => setTimeout(r, 2500))]);
@@ -3603,11 +3469,15 @@ async function route(restoreY) {
     else if (top === "vs") await viewVs(soft, parts[1], parts[2]);
     else if (top === "yearbook" && parts[1] === "book") await viewBook();
     else if (top === "winter") await viewWinter();
+    else if (top === "santa") await viewSanta();
+    else if (top === "b" && parts[1]) await viewBuild(parts[1]);
+    else if (top === "words" && parts[1]) await viewWords(parts[1]);
+    else if (top === "play" && parts[1] === "words") await viewWordList();
     else if (top === "yearbook" || top === "almanac") await viewAlmanac(soft, parts[1]);
     else if (top === "memories") await viewMemories(soft);
     else if (top === "play" && parts[1] === "questions") viewQuestions();
     else if (top === "play" && parts[1] === "whose") await viewWhose();
-    else if (top === "play" || (top === "wavelength" && !parts[1])) await viewPlay();
+    else if (top === "play" || (["wavelength", "words", "imposter"].includes(top) && !parts[1])) await viewPlay();
     else if (top === "wavelength") await viewWavelength(soft, parts[1]);
     else if (top === "imposter" && parts[1]) await viewImposter(parts[1]);
     else if (top === "items" && parts[1] === "build") await viewBuilder();
@@ -3618,7 +3488,7 @@ async function route(restoreY) {
     else if (top && top !== "site") view.innerHTML = `<div class="head"><div><h1>${esc(t("Page not found"))}</h1><p class="lede">${esc(t("There's nothing at this address. It may be an old link."))}</p></div></div><div class="row"><a class="btn" href="/">${esc(t("Go to the squad"))}</a><a class="btn" href="/games">${esc(t("Squad games"))}</a><a class="btn" href="/play">${esc(t("Party games"))}</a></div>`;
     else await viewHome(soft);
     if (!site) siteData().catch(() => {});   // the header's "newest squad game" and your name, on every page
-    const titles = { yearbook: "The Yearbook", vs: "Head to head", games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", play: "Party games", test: "Test bench", items: "Items" };
+    const titles = { yearbook: "The Yearbook", vs: "Head to head", games: "Squad games", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", words: "Code Words", santa: "Santa's workshop", winter: "Winter workshop", b: "Build", play: "Party games", test: "Test bench", items: "Items" };
     document.title = `${(top === "p" || top === "yearbook") && parts[1] ? parts[1] + " · " : ""}${top !== "p" && titles[top] ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
     if (restoreY != null && me === token) window.scrollTo({ top: restoreY });
   } catch (e) {
