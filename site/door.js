@@ -6,7 +6,7 @@
 // AUTH: { configured, user: {name, admin} | null, guest: {id, name, hero, art, pic} | null, test: [names] on the test site }
 const ME_KEY = "ffx-me";
 let AUTH = { configured: false, user: null, guest: null, test: null, ready: false };
-const authTake = a => { AUTH = { ...AUTH, ...a, ready: true }; store.set(ME_KEY, AUTH.user?.name || ""); store.set("ffx-me-guest", ""); meChip(); return AUTH; };
+const authTake = a => { AUTH = { ...AUTH, ...a, ready: true }; store.set(ME_KEY, AUTH.user?.name || ""); store.set("ffx-knows", "1"); meChip(); return AUTH; };
 const authReady = fetch("/auth/me", { cache: "no-store" }).then(r => r.json()).then(authTake).catch(() => { AUTH.ready = true; meChip(); return AUTH; });
 // your name on the site, if you're one of the five. Before the server has answered: whoever was signed in last time here
 const me = () => AUTH.ready ? AUTH.user?.name || "" : store.get(ME_KEY);
@@ -81,7 +81,7 @@ function openDoor({ only = "", why = "" } = {}) {
 function doorAfter() {
   // at a table (or turned away from one a moment ago): sit down again as who you are now
   if (WV.room || (/^\/(words|wavelength|imposter)\/./.test(location.pathname) && view.querySelector("[data-door]"))) { wvClose(); lastSection = null; return void route(); }
-  if (["", "memories", "santa", "winter", "medals"].includes(location.pathname.split("/")[1] || "") || /^\/(play\/(questions|words)|b\/|items\/build)/.test(location.pathname)) { memo.clear(); const y = scrollY; lastSection = null; route(y); } }
+  if (["", "memories", "santa", "winter", "medals"].includes(location.pathname.split("/")[1] || "") || /^\/(play\/(questions|words)|b\/|items\/build)/.test(location.pathname)) { forget(); const y = scrollY; lastSection = null; route(y); } }
 document.addEventListener("click", e => { const b = e.target.closest("[data-door]"); if (b) { e.preventDefault(); openDoor({ only: b.dataset.door === "squad" ? "squad" : "" }); } });
 
 // ---------- your account (top right): your picture, your page, sign out. Guests get their pass instead ----------
@@ -113,7 +113,7 @@ async function openAccount() {
     try {
       const r = await fetch("/?type=set_icon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json(); if (!r.ok) throw new Error(j.error || "failed");
-      memo.clear(); site = null; await siteData(true); meChip(); play("stamp"); dlg.close(); lastSection = null; route();
+      forget(); site = null; await siteData(true); meChip(); play("stamp"); dlg.close(); lastSection = null; route();
     } catch (e) { if (msg) msg.textContent = e.message; }
   };
   dlg.addEventListener("click", e => {

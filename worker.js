@@ -1,25 +1,5 @@
-import SITE_INDEX_TPL from "./site/index.html";
-import SITE_STYLE from "./site/style.css";
-import SITE_APP from "./site/app.js";
-import SITE_WINTER from "./site/winter.css";
-import SITE_MORE from "./site/more.js";
-import SITE_INK from "./site/ink.css";
-import SITE_BOOK from "./site/book.css";
-import LIB_ROUGH from "./site/lib/rough-4.6.6.js";
-import LIB_FLIP from "./site/lib/page-flip-2.0.7.js";
-// later parts of the site's script (all one scope with app.js) and their styles
-import SITE_FACES from "./site/faces.js";
-import SITE_SOUND from "./site/sound.js";
-import SITE_DOOR from "./site/door.js";
-import SITE_GIFTS from "./site/gifts.js";
-import SITE_SANTA from "./site/santa.js";
-import SITE_LEGEND from "./site/legend.js";
-import SITE_BUILDS from "./site/builds.js";
-import SITE_WORDS from "./site/words.js";
-import SITE_CLUB from "./site/club.css";
-import SND_SMALL from "./site/snd/sounds.mp3";
-import SND_GRAND from "./site/snd/grand.mp3";
-import SND_MAP from "./site/snd/sounds.js";
+// the website: tools/build.mjs makes dist/ out of site/ before every deploy
+import { PAGE, FILES, APP, PARTS, ART, FONT } from "./dist/site.mjs";
 // what the Durable Object does for the gifts, the builds and the word game
 import { Santa, SANTA_OPEN } from "./server/santa.mjs";
 import { Builds, fromGame, countItems } from "./server/builds.mjs";
@@ -9842,7 +9822,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "89";
+const SITE_BUILD = "90";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10260,8 +10240,7 @@ async function buildSiteBoard(board, env, ctx) {
 // Standard protective headers for the website's pages: no framing by other sites, no guessing of
 // file types, HTTPS only, and a content policy that only allows what the site actually loads.
 const SITE_CSP = [
-  "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data: blob: https:", "media-src 'self' blob:",
+  "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'", "font-src 'self'", "img-src 'self' data: blob: https:", "media-src 'self' blob:",
   "connect-src 'self' wss://fairfaxstats.com wss://api.fairfaxstats.com", "frame-ancestors 'none'", "base-uri 'self'", "object-src 'none'", "form-action 'self'"
 ].join("; ");
 const SITE_SECURITY_HEADERS = {
@@ -10276,7 +10255,7 @@ const ICON_BASE = "https://raw.githubusercontent.com/teacup4k/deadlock-proxy/ref
 const SITE_MANIFEST = {
   name: "Fairfax Squad Ledger", short_name: "Fairfax", description: "The squad's Deadlock games, ranks, medals and party games.",
   start_url: "/", scope: "/", display: "standalone", background_color: "#1A110B", theme_color: "#1A110B",
-  icons: [{ src: `${ICON_BASE}icon-192.png`, sizes: "192x192", type: "image/png", purpose: "any" }, { src: `${ICON_BASE}icon-512.png`, sizes: "512x512", type: "image/png", purpose: "any" }, { src: `${ICON_BASE}icon-512.png`, sizes: "512x512", type: "image/png", purpose: "maskable" }],
+  icons: [{ src: `${ART}icon-192.png`, sizes: "192x192", type: "image/png", purpose: "any" }, { src: `${ART}icon-512.png`, sizes: "512x512", type: "image/png", purpose: "any" }, { src: `${ART}icon-512.png`, sizes: "512x512", type: "image/png", purpose: "maskable" }],
   shortcuts: [{ name: "Squad games", url: "/games" }, { name: "Party games", url: "/play" }, { name: "Weekly", url: "/weekly" }]
 };
 const PREVIEW_BOTS = /discordbot|twitterbot|facebookexternalhit|slackbot|telegrambot|whatsapp|linkedinbot|embedly|redditbot|skypeuripreview|vkshare|mastodon/i;
@@ -10320,23 +10299,28 @@ async function sitePreview(url, env, ctx) {
   }
   return null;
 }
-async function handleSite(mode, url, env, ctx, headers, request) {
-  if (mode === "site") {
-    let html = SITE_HTML;
-    if (request && PREVIEW_BOTS.test(request.headers.get("User-Agent") || "")) {
-      const m = await sitePreview(url, env, ctx).catch(() => null);
-      if (m) {
-        html = html.replace(/<title>[^<]*<\/title>/, `<title>${attr(m.title)}</title>`)
-          .replace(/(<meta property="og:title" content=")[^"]*/, `$1${attr(m.title)}`)
-          .replace(/(<meta property="og:description" content=")[^"]*/, `$1${attr(m.desc)}`)
-          .replace(/(<meta name="description" content=")[^"]*/, `$1${attr(m.desc)}`)
-          .replace(/(<meta property="og:url" content=")[^"]*/, `$1${attr(m.url)}`);
-        if (m.image) html = html.replace(/(<meta property="og:image" content=")[^"]*/, `$1${attr(m.image)}`);
-      }
-    }
-    if (isTestSite(env)) html = html.replace("<title>", "<title>TEST · ").replace(/<body([^>]*)>/, `<body$1><a href="https://fairfaxstats.com/" style="position:fixed;left:10px;bottom:10px;z-index:99999;padding:7px 13px;border-radius:999px;background:#B02A20;color:#FFFDF7;font:700 14px/1.2 sans-serif;text-decoration:none;box-shadow:0 3px 12px rgba(0,0,0,.45)">TEST SITE · build ${SITE_BUILD} · open the live one</a>`);
-    return new Response(html.replaceAll("__VERSION__", `${CONFIG.CACHE_VERSION}.${SITE_BUILD}`), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": isTestSite(env) ? "no-store" : "public, max-age=300", ...SITE_SECURITY_HEADERS } });
+const OWN_PATH = /^\/(auth|assets|a|i|wavelength\/(rooms|cards|ws)|snowballs|winter\/settings|santa\/box|play\/words\/list|robots\.txt|manifest\.webmanifest)(\/|$)/;   // not pages
+// what a page is going to ask for: named in the page's head, so the browser fetches it while the script is still on its way.
+// A browser that has been here before shows what it kept (ffx_k) and only asks whether there's news.
+const PAGE_DATA = { "": ["type=site_data", "type=medal_case", "type=memories", ...Object.values(SQUAD_MAP).map(n => `type=history_all&player=${encodeURIComponent(n)}`)], games: ["type=site_data"], medals: ["type=site_data", "type=medal_case"], weekly: ["type=site_data", "type=weekly_report"],
+  boards: ["type=site_data"], memories: ["type=site_data", "type=memories"], p: ["type=site_data"], match: ["type=site_data"], yearbook: ["type=site_data", "type=almanac"], play: ["type=site_data"], vs: ["type=site_data"], items: ["type=site_data"] };
+function sitePage(url, env, request, m = null) {
+  const [, top = "", ...rest] = url.pathname.split("/"), data = [...(PAGE_DATA[top] || [])], known = /(^|;\s*)ffx_k=1/.test(request.headers.get("Cookie") || "");
+  if (top === "p" || top === "vs") for (const x of rest.slice(0, top === "p" ? 1 : 2)) { const nm = Object.values(SQUAD_MAP).find(v => v.toLowerCase() === x.toLowerCase()); if (nm) data.push(`type=history_all&player=${encodeURIComponent(nm)}`); }
+  let html = PAGE.replace("<!--part-->", () => partLinks(url.pathname) + (known ? data.slice(0, 1) : data).map(q => `<link rel="preload" href="/?${q.replace(/&/g, "&amp;")}" as="fetch" crossorigin="anonymous">`).join(""));
+  if (m) {
+    html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${attr(m.title)}</title>`)
+      .replace(/(<meta property="og:title" content=")[^"]*/, (_, a) => a + attr(m.title))
+      .replace(/(<meta property="og:description" content=")[^"]*/, (_, a) => a + attr(m.desc))
+      .replace(/(<meta name="description" content=")[^"]*/, (_, a) => a + attr(m.desc))
+      .replace(/(<meta property="og:url" content=")[^"]*/, (_, a) => a + attr(m.url));
+    if (m.image) html = html.replace(/(<meta property="og:image" content=")[^"]*/, (_, a) => a + attr(m.image));
   }
+  if (isTestSite(env)) html = html.replace("<title>", "<title>TEST · ").replace(/<body([^>]*)>/, `<body$1><a href="https://fairfaxstats.com/" style="position:fixed;left:10px;bottom:10px;z-index:99999;padding:7px 13px;border-radius:999px;background:#B02A20;color:#FFFDF7;font:700 14px/1.2 sans-serif;text-decoration:none;box-shadow:0 3px 12px rgba(0,0,0,.45)">TEST SITE · build ${SITE_BUILD} · open the live one</a>`);
+  // the page is always asked for: it names the files, and those are kept for a year
+  return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": isTestSite(env) ? "no-store" : "no-cache", ...SITE_SECURITY_HEADERS } });
+}
+async function handleSite(mode, url, env, ctx, headers, request) {
   const json = (body, status = 200, maxAge = 30) => new Response(JSON.stringify(body), { status, headers: { ...headers, "Cache-Control": `public, max-age=${maxAge}` } });
   try {
     if (mode === "site_data") {
@@ -10408,46 +10392,24 @@ async function handleSite(mode, url, env, ctx, headers, request) {
   return json({ error: "Unknown site request." }, 404, 0);
 }
 
-// The website lives in site/ (index.html, style.css, app.js) and is bundled in as text at deploy
-// time (see "rules" in wrangler.jsonc). Edit those files - not this line.
-// THE WINTER LOOK. "winter" = snow, night-blue desk and frosted paper; "" = the usual brown leather and paper.
-// style.css stays as it is: its warm browns and creams are turned into cool blues and whites here, golds, reds
-// and greens are left alone, and site/winter.css adds the snow, the lights and the caps on top.
-const SITE_SEASON = "winter";
-function winterColor(r, g, b) {
-  const max = Math.max(r, g, b) / 255, min = Math.min(r, g, b) / 255, c = max - min, l = (max + min) / 2;
-  if (c < .012 || c > .245) return null;                       // plain grey, or a real colour (gold, red, green...)
-  let h = max === r / 255 ? ((g - b) / 255 / c) % 6 : max === g / 255 ? (b - r) / 255 / c + 2 : (r - g) / 255 / c + 4;
-  h = (h * 60 + 360) % 360;
-  if (h < 16 || h > 62) return null;                           // only the warm browns and creams
-  const L = l < .6 ? l * .96 + .04 : l + (1 - l) * .42, C = l < .35 ? c * 1.15 + .025 : l < .7 ? c * .8 : c * .42, H = 206;
-  const x = C * (1 - Math.abs((H / 60) % 2 - 1)), m = L - C / 2;   // sector 3: green to blue
-  return [0, x, C].map(v => Math.max(0, Math.min(255, Math.round((v + m) * 255))));
+// THE WEBSITE'S FILES. They live in site/; tools/build.mjs makes the small versions browsers get and puts them in dist/public,
+// which Cloudflare serves by itself (/a/... and /i/..., see "assets" in wrangler.jsonc). Only the page itself comes from here.
+// Addresses from before build 90 (/assets/<build>/app.js), for a page that was still open during the change:
+async function siteAsset(path, env) {
+  // also an app.js or app.css of an earlier build (the page was fetched just before a deploy); the other parts answer 404,
+  // and the page then takes the new version by itself
+  const f = /^\/assets\/[\w.]+\/([\w.-]+)$/.exec(path)?.[1], old = /^\/a\/app\.\w+\.(js|css)$/.exec(path)?.[1], names = { "app.js": APP.js, "style.css": APP.css, ...FILES }, to = old ? APP[old] : Object.hasOwn(names, f) && names[f];
+  if (!to || !env?.ASSETS) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+  const r = await env.ASSETS.fetch(new Request(`https://site${to}`)), h = new Headers(r.headers); h.set("Cache-Control", "no-store"); h.set("Access-Control-Allow-Origin", "*");
+  return new Response(r.body, { status: r.status, headers: h });
 }
-// colours in app.js that mean something (grades, ranks, gold stamps) keep their own
-const WINTER_KEEP = new Set(["5A3420", "FFF6D2", "7A746C", "A39684", "FFF3D2"]);
-const winterize = (css, keep = null) => css
-  .replace(/(#|%23)([0-9A-Fa-f]{6})\b/g, (all, p, x) => { if (keep?.has(x.toUpperCase())) return all; const v = winterColor(parseInt(x.slice(0, 2), 16), parseInt(x.slice(2, 4), 16), parseInt(x.slice(4), 16)); return v ? p + v.map(n => n.toString(16).padStart(2, "0")).join("") : all; })
-  .replace(/rgba?\((\d+),\s*(\d+),\s*(\d+)/g, (all, r, g, b) => { const v = winterColor(+r, +g, +b); return v ? `${all.startsWith("rgba") ? "rgba" : "rgb"}(${v.join(",")}` : all; });
-const WINTER_ON = SITE_SEASON === "winter";
-// The page itself is small; its styles, script and libraries are separate files with the build number in the
-// address, so a browser downloads them once per build. more.js is part of app.js (same scope), book.css keeps
-// its own paper and leather colours in every season.
-const WZ = WINTER_ON ? x => winterize(x, WINTER_KEEP) : x => x;   // the newer files (gifts, builds, words) pick their own colours
-const APP_ALL = WZ(SITE_APP).replace("/*@MORE@*/", () => [SITE_FACES, WZ(SITE_MORE), `const SND_MAP = ${SND_MAP.trim()};`, SITE_SOUND, SITE_DOOR, SITE_GIFTS, SITE_SANTA, SITE_LEGEND, SITE_BUILDS, SITE_WORDS].join("\n")).replaceAll("__VERSION__", `${CONFIG.CACHE_VERSION}.${SITE_BUILD}`);
-const SITE_ASSETS = {
-  "app.js": ["text/javascript", APP_ALL],
-  "style.css": ["text/css", (WINTER_ON ? winterize(SITE_STYLE + SITE_INK) + SITE_WINTER : SITE_STYLE + SITE_INK) + SITE_BOOK + SITE_CLUB],
-  "rough.js": ["text/javascript", LIB_ROUGH], "page-flip.js": ["text/javascript", LIB_FLIP], "sounds.mp3": ["audio/mpeg", SND_SMALL], "grand.mp3": ["audio/mpeg", SND_GRAND]
-};
-const SITE_HTML = SITE_INDEX_TPL.replace('<html lang="en"', () => `<html lang="en" class="${SITE_SEASON}"`).replace('content="#1A110B"', () => WINTER_ON ? 'content="#0E1B26"' : 'content="#1A110B"');
-function siteAsset(path) {
-  const m = /^\/assets\/([\w.]+)\/([\w.-]+)$/.exec(path), f = m && SITE_ASSETS[m[2]];
-  if (!f) return new Response("Not found", { status: 404 });
-  const v = `${CONFIG.CACHE_VERSION}.${SITE_BUILD}`;
-  // an address from another build (a page opened during a deploy) still works but isn't kept
-  return new Response(f[1], { headers: { "Content-Type": /^audio/.test(f[0]) ? f[0] : `${f[0]}; charset=utf-8`, "X-Content-Type-Options": "nosniff", "Access-Control-Allow-Origin": "*",
-    "Cache-Control": m[1] === v ? "public, max-age=31536000, immutable" : "no-store" } });
+// which part of the script a page needs (PAGES in tools/build.mjs): the browser is told at once, so it's there when it's wanted
+const PAGE_PART = { games: "games", match: "match", p: "player", boards: "boards", weekly: "weekly", medals: "medals", memories: "memories", items: "items", b: "builds", play: "party", wavelength: "party", imposter: "party", words: "words", yearbook: "book", almanac: "book", vs: "vs", santa: "santa", winter: "winter", test: "test" };
+function partLinks(pathname) {
+  const [a, b] = pathname.split("/").filter(Boolean), first = a === "items" && b === "build" ? "builds" : a === "play" && b === "words" ? "words" : PAGE_PART[a], all = new Set();
+  (function take(p) { if (!PARTS[p] || all.has(p)) return; all.add(p); (PARTS[p].on || []).forEach(take); })(first);
+  const title = ["book", "weekly"].includes(first) ? `<link rel="preload" href="${FONT.unifrakturmaguntia}" as="font" type="font/woff2" crossorigin>` : "";   // the newspaper's own title face
+  return title + [...all].map(p => `<link rel="preload" href="${PARTS[p].js}" as="script">${PARTS[p].css ? `<link rel="preload" href="${PARTS[p].css}" as="style">` : ""}`).join("");
 }
 
 // ============================================================
@@ -10584,13 +10546,15 @@ export default {
     env = countingEnv(env, { puts: 0, failed: 0 });
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
     useApiKey(env);
-    await ensureOfficialHeroArt(env, ctx);
-    await applyIconOverrides(env);
-    await applyMedalItems(env);
-
     const url = new URL(request.url);
+    // THE WEBSITE: https://fairfaxstats.com/ (and every page under it, e.g. /weekly, /p/teacup). The page itself needs no data, so
+    // it's answered before anything is looked up. On api.fairfaxstats.com the root stays the bot's JSON; only the site's own
+    // page paths show the site there.
+    const isPage = !url.searchParams.get("type") && !url.searchParams.get("account_id") && !url.searchParams.get("accountId") && (request.method === "GET" || request.method === "HEAD")
+      && !OWN_PATH.test(url.pathname) && (SITE_HOSTS.has(url.hostname) || isTestSite(env) || SITE_PATH.test(url.pathname));
+    if (isPage && !PREVIEW_BOTS.test(request.headers.get("User-Agent") || "")) return sitePage(url, env, request);
     if (url.pathname.startsWith("/auth/")) return handleAuth(request, url, env);
-    if (url.pathname.startsWith("/assets/")) return siteAsset(url.pathname);
+    if (/^\/(assets|a|i)\//.test(url.pathname)) return siteAsset(url.pathname, env);
     // add-to-home-screen: the site opens full screen like an app
     if (url.pathname === "/robots.txt") return new Response("User-agent: *\nAllow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
     if (url.pathname === "/manifest.webmanifest") return new Response(JSON.stringify(SITE_MANIFEST), { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "public, max-age=86400" } });
@@ -10644,6 +10608,8 @@ export default {
       }
       return env.WAVE.get(env.WAVE.idFromName(room)).fetch(req);
     }
+    // everything below shows heroes, players' pictures or medals: have the art, the picked pictures and the medal names ready
+    await Promise.all([ensureOfficialHeroArt(env, ctx), applyIconOverrides(env), applyMedalItems(env)]);
     const accountId = url.searchParams.get("account_id") || url.searchParams.get("accountId");
     const reqType = url.searchParams.get("type");
     // NEW: "rank" added to the default include list so player lookups get
@@ -10692,12 +10658,7 @@ export default {
     const fetchLbWeeklyMoments = lbParam.has("weekly_moments"); // NEW: opt-in
 
     // FIX: Changed default fallback from "full" to "player"
-    // THE WEBSITE: https://fairfaxstats.com/ (and every page under it, e.g. /weekly, /p/teacup).
-    // On api.fairfaxstats.com the root stays the bot's JSON; only the site's own page paths show the site there.
-    if (!reqType && !accountId && (request.method === "GET" || request.method === "HEAD")
-      && (SITE_HOSTS.has(url.hostname) || isTestSite(env) || SITE_PATH.test(url.pathname))) {
-      return await handleSite("site", url, env, ctx, {}, request);
-    }
+    if (isPage) return sitePage(url, env, request, await sitePreview(url, env, ctx).catch(() => null));   // a chat app making a link preview
     let mode = reqType ? reqType : (!accountId ? "leaderboard" : "player");
 
     // Allow Cloudflare Edge network to cache requests natively for 30s

@@ -5,7 +5,7 @@
 
 // ---- libraries, only on the pages that use them (self-hosted, see site/lib) ----
 const LIBS = {};
-const lib = (file, ready) => LIBS[file] ||= new Promise((ok, no) => { const s = document.createElement("script"); s.src = `/assets/${BUILD}/${file}`; s.onload = () => ok(ready()); s.onerror = () => { delete LIBS[file]; no(new Error(file)); }; document.head.append(s); });
+const lib = (file, ready) => LIBS[file] ||= new Promise((ok, no) => { const s = document.createElement("script"); s.src = FILES[file]; s.onload = () => ok(ready()); s.onerror = () => { delete LIBS[file]; no(new Error(file)); }; document.head.append(s); });
 const roughLib = () => lib("rough.js", () => window.rough);
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SVGNS = "http://www.w3.org/2000/svg";
@@ -148,15 +148,19 @@ function heatOf(x) {
   if (w <= 3 && g.length === 10) return { hot: false, txt: t("Won {w} of the last 10", { w }), sm: `${w}/10` };
   return null;
 }
-const FROST = `<svg class="frost" viewBox="0 0 300 400" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="#fff" stroke-linecap="round">${(() => { const out = []; let s = 7; const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const fern = (x, y, a, len, d) => { const x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len; out.push(`<path d="M${x.toFixed(0)} ${y.toFixed(0)}L${x2.toFixed(0)} ${y2.toFixed(0)}" stroke-width="${(d * .7 + .4).toFixed(1)}" opacity="${(.35 + d * .16).toFixed(2)}"/>`); if (d <= 0) return; for (let i = 1; i <= 4; i++) { const f = i / 4.6; for (const q of [-1, 1]) fern(x + (x2 - x) * f, y + (y2 - y) * f, a + q * (.75 + R() * .25), len * (.44 - i * .055) * (.8 + R() * .4), d - 1); } };
-  for (const [x, y, a] of [[0, 0, .75], [300, 0, 2.4], [0, 400, -.8], [300, 400, -2.35], [0, 210, .1], [300, 170, 3.1]]) for (const k of [-.42, .02, .45]) fern(x, y, a + k, 62 + R() * 58, 2); return out.join(""); })()}</g></svg>`;
+let FROST = "";
+function frost() {
+  if (FROST) return FROST; const d = ["", "", ""]; let s = 7; const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const fern = (x, y, a, len, k) => { const x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len; d[k] += `M${x.toFixed(0)} ${y.toFixed(0)}L${x2.toFixed(0)} ${y2.toFixed(0)}`; if (k <= 0) return; for (let i = 1; i <= 4; i++) { const f = i / 4.6; for (const q of [-1, 1]) fern(x + (x2 - x) * f, y + (y2 - y) * f, a + q * (.75 + R() * .25), len * (.44 - i * .055) * (.8 + R() * .4), k - 1); } };
+  for (const [x, y, a] of [[0, 0, .75], [300, 0, 2.4], [0, 400, -.8], [300, 400, -2.35], [0, 210, .1], [300, 170, 3.1]]) for (const k of [-.42, .02, .45]) fern(x, y, a + k, 62 + R() * 58, 2);
+  return FROST = `<svg class="frost" viewBox="0 0 300 400" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="#fff" stroke-linecap="round">${d.map((p, k) => `<path d="${p}" stroke-width="${(k * .7 + .4).toFixed(1)}" opacity="${(.35 + k * .16).toFixed(2)}"/>`).join("")}</g></svg>`;
+}
 function paintHeat(P) {
   for (const x of P) {
     const el = view.querySelector(`.op[data-who="${CSS.escape(x.p.name)}"] .frame-in`), q = heatOf(x); if (!el || el.querySelector(".heat")) continue;
     if (!q) continue;
     el.classList.add(q.hot ? "hot" : "cold");
-    el.insertAdjacentHTML("beforeend", `${q.hot ? `<span class="embers" aria-hidden="true">${Array.from({ length: 9 }, (_, i) => `<i style="--x:${8 + (i * 37) % 86}%;--d:-${(i * .71) % 4}s;--t:${3 + (i % 4) * .6}s"></i>`).join("")}</span>` : FROST}<span class="heat ${q.hot ? "h" : "c"}"><span class="lg">${esc(q.txt)}</span><span class="sm">${esc(q.sm)}</span></span>`);
+    el.insertAdjacentHTML("beforeend", `${q.hot ? `<span class="embers" aria-hidden="true">${Array.from({ length: 5 }, (_, i) => `<i style="--x:${8 + (i * 37) % 86}%;--d:-${(i * .93) % 4}s;--t:${3 + (i % 4) * .6}s"></i>`).join("")}</span>` : frost()}<span class="heat ${q.hot ? "h" : "c"}"><span class="lg">${esc(q.txt)}</span><span class="sm">${esc(q.sm)}</span></span>`);
   }
 }
 // everything the last night gave us, as stories with a weight: the heaviest one is the headline
@@ -196,7 +200,7 @@ function nightNews(P, mc, mem, onStage) {
 }
 const FP = { head: "", sub: "" };   // the last headline, so a refresh in the background doesn't blank it
 async function homeFront(d) {
-  const [P, mc, mem] = await Promise.all([squadRows(), api("type=medal_case", 60000).catch(() => null), api("type=memories", 60000).catch(() => null), itemLib().catch(() => null)]);
+  const [P, mc, mem] = await Promise.all([squadRows(), api("type=medal_case").catch(() => null), api("type=memories").catch(() => null), itemLib().catch(() => null)]);
   const box = $("#front"); if (!box?.isConnected || !P.length) return;
   paintHeat(P);
   const N = nightNews(P, mc, mem, legendStage(P, mc)); if (!N) { box.remove(); return; }
@@ -388,7 +392,7 @@ async function viewWinter() {
     const up = () => { op.removeEventListener("pointermove", move); op.classList.remove("drag"); }; op.addEventListener("pointermove", move); op.addEventListener("pointerup", up, { once: true }); op.addEventListener("pointercancel", up, { once: true }); });
   op.addEventListener("keydown", e => { const s = S[cur], q = e.shiftKey ? 3 : .5, mv = { ArrowLeft: ["x", -q], ArrowRight: ["x", q], ArrowUp: ["y", -q], ArrowDown: ["y", q], "+": ["w", 1], "=": ["w", 1], "-": ["w", -1] }[e.key]; if (!mv || !e.target.closest(".hat")) return; e.preventDefault(); s[mv[0]] += mv[1]; place(); });
   $("#hwk-save").addEventListener("click", async () => { const msg = $("#hwk-msg"); msg.textContent = t("Saving…"); try { const old = JSON.parse(saved), hats = {}; for (const [nm, s] of Object.entries(S)) if (JSON.stringify(s) !== JSON.stringify(old[nm])) hats[s.key] = { x: s.x, y: s.y, w: s.w, r: s.r, c: s.c, off: s.off }; await post({ hats }); saved = JSON.stringify(S); place(); msg.textContent = t("Saved. Everyone sees it now."); } catch (err) { msg.textContent = err.message; } });
-  const setOpen = async ts => { const msg = $("#hwk-omsg"); try { await post({ gifts_open_at: ts }); memo.clear(); $("#hwk-open").value = local(WSET.gifts_open_at); msg.textContent = WSET.gifts_open_at * 1000 <= Date.now() ? t("They're open.") : t("They open {d}.", { d: new Date(WSET.gifts_open_at * 1000).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) }); } catch (err) { msg.textContent = err.message; } };
+  const setOpen = async ts => { const msg = $("#hwk-omsg"); try { await post({ gifts_open_at: ts }); forget(); $("#hwk-open").value = local(WSET.gifts_open_at); msg.textContent = WSET.gifts_open_at * 1000 <= Date.now() ? t("They're open.") : t("They open {d}.", { d: new Date(WSET.gifts_open_at * 1000).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) }); } catch (err) { msg.textContent = err.message; } };
   $("#hwk-open-save").addEventListener("click", () => { const v = $("#hwk-open").value; if (v) setOpen(Math.floor(new Date(v).getTime() / 1000)); });
   view.querySelectorAll("[data-hopen]").forEach(b => b.addEventListener("click", () => setOpen(b.dataset.hopen === "now" ? Math.floor(Date.now() / 1000) - 5 : Number(b.dataset.hopen))));
   const bans = async () => { await sbLoad(); const el = $("#hwk-bans"); if (!el) return; el.innerHTML = `${SB.bans.length ? SB.bans.map(b => `<p class="hwk-ban">${face(b.name, 56)}<span><b>${esc(b.name)}</b> ${esc(t("is out until {d}. {why}", { d: banTime(b), why: banWhy(b, true) }))}</span><button class="btn" type="button" data-unban="${esc(b.name)}">${esc(t("Let them throw again"))}</button></p>`).join("") : `<p>${esc(t("Nobody is banned right now."))}</p>`}<button class="btn link" type="button" id="hwk-zero">${esc(t("Set every count back to zero"))}</button>`; };
@@ -408,16 +412,16 @@ function splatPath() {
   const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], f = v => v.map(x => x.toFixed(1)).join(" ");
   return `M${f(mid(pts[n0 - 1], pts[0]))}` + pts.map((p, i) => `Q${f(p)} ${f(mid(p, pts[(i + 1) % n0]))}`).join("") + "z";
 }
-const sbTake = j => { if (j?.hits) SB.hits = j.hits; if (j?.bans) SB.bans = j.bans; };
+const sbTake = j => { if (j?.hits) { SB.hits = j.hits; store.set("ffx-snow-hits", JSON.stringify(j.hits)); } if (j?.bans) SB.bans = j.bans; };
+try { SB.hits = JSON.parse(store.get("ffx-snow-hits") || "{}"); } catch (e) {}   // last visit's count, until the server answers
 async function sbLoad() { if (!WINTER) return; try { sbTake(await (await fetch("/snowballs", { cache: "no-store" })).json()); } catch (e) {} sbTally(); sbButton(); }
 function sbButton() { const b = $("#sb-go"), ban = banOf(me()); if (!b) return; b.classList.toggle("banned", !!ban); b.setAttribute("aria-pressed", String(SB.on)); b.textContent = ban ? t("Banned for {n} h", { n: Math.max(1, Math.ceil((ban.until - Date.now()) / 36e5)) }) : t(SB.on ? "Stop throwing" : "Throw snowballs"); }
 function sbTally() {
   const el = $("#sb-tally"); if (!el || !site) return;
-  const rows = site.players.map(p => { const by = Object.entries(SB.hits[p.name] || {}).sort((a, b) => b[1] - a[1]); return { p, n: by.reduce((a, x) => a + x[1], 0) }; }).filter(x => x.n).sort((a, b) => b.n - a.n), bans = SB.bans.filter(b => b.until > Date.now());
-  el.hidden = !rows.length && !bans.length; if (el.hidden) return;
-  const thrown = {}; for (const m of Object.values(SB.hits)) for (const [nm, c] of Object.entries(m)) thrown[nm] = (thrown[nm] || 0) + c;
+  const count = nm => Object.values(SB.hits[nm] || {}).reduce((a, x) => a + x, 0), bans = SB.bans.filter(b => b.until > Date.now()), thrown = {};
+  for (const m of Object.values(SB.hits)) for (const [nm, c] of Object.entries(m)) thrown[nm] = (thrown[nm] || 0) + c;
   const arm = Object.entries(thrown).sort((a, b) => b[1] - a[1])[0];
-  el.innerHTML = `${rows.length ? `<b>${esc(t("Snowballs taken"))}</b>${rows.map(({ p, n: c }) => `<span title="${esc(Object.entries(SB.hits[p.name]).sort((a, b) => b[1] - a[1]).map(([nm, x]) => `${nm} ${x}`).join(", "))}">${face(p.name, 56)}${esc(p.name)} <b>${n(c)}</b></span>`).join("")}` : ""}${arm ? `<em>${esc(t("{name} throws the most: {n}", { name: arm[0], n: n(arm[1]) }))}</em>` : ""}${bans.map(b => `<em class="sb-ban">${esc(t("{name} is banned until {d} for using an auto clicker", { name: b.name, d: banTime(b) }))}</em>`).join("")}`;
+  el.innerHTML = `<b>${esc(t("Snowballs taken"))}</b>${site.players.map(p => { const by = Object.entries(SB.hits[p.name] || {}).sort((a, b) => b[1] - a[1]); return `<span ${by.length ? tip(by.map(([nm, x]) => `${esc(nm)} <b>${n(x)}</b>`).join("<br>")) : ""}>${face(p.name, 56)}<i>${esc(p.name)}</i><b>${n(count(p.name))}</b></span>`; }).join("")}${arm ? `<em>${esc(t("{name} throws the most: {n}", { name: arm[0], n: n(arm[1]) }))}</em>` : ""}${bans.map(b => `<em class="sb-ban">${esc(t("{name} is banned until {d} for using an auto clicker", { name: b.name, d: banTime(b) }))}</em>`).join("")}`;
 }
 async function sbFlush() {
   const hits = SB.pend, times = SB.times; SB.pend = {}; SB.times = []; SB.timer = 0; if (!times.length) return;
@@ -500,12 +504,12 @@ function memOpen(p, after, posts = [p]) {
   };
   const go = d => { i = (i + d + posts.length) % posts.length; draw(); (dlg.querySelector(`[data-go="${d}"]`) || dlg).focus({ preventScroll: true }); };
   const wire = q => {
-    dlg.querySelector("[data-lblink]")?.addEventListener("change", async e => { const sel = e.target; sel.disabled = true; try { const r = await memPost(`type=memory_link&id=${encodeURIComponent(q.id)}`, JSON.stringify({ match_id: sel.value }), { "Content-Type": "application/json", ...keys }); q.match_id = r.post?.match_id; memo.delete("type=memories"); after?.(); } catch (err) { toast(err.message); } sel.disabled = false; });
-    dlg.querySelector("[data-lbev]")?.addEventListener("change", async e => { const b = e.target; b.disabled = true; try { const r = await memPost(`type=memory_link&id=${encodeURIComponent(q.id)}`, JSON.stringify({ event: b.checked }), { "Content-Type": "application/json", ...keys }); q.event = r.post?.event; memo.delete("type=memories"); after?.(); } catch (err) { b.checked = !b.checked; toast(err.message); } b.disabled = false; });
+    dlg.querySelector("[data-lblink]")?.addEventListener("change", async e => { const sel = e.target; sel.disabled = true; try { const r = await memPost(`type=memory_link&id=${encodeURIComponent(q.id)}`, JSON.stringify({ match_id: sel.value }), { "Content-Type": "application/json", ...keys }); q.match_id = r.post?.match_id; forget("type=memories"); after?.(); } catch (err) { toast(err.message); } sel.disabled = false; });
+    dlg.querySelector("[data-lbev]")?.addEventListener("change", async e => { const b = e.target; b.disabled = true; try { const r = await memPost(`type=memory_link&id=${encodeURIComponent(q.id)}`, JSON.stringify({ event: b.checked }), { "Content-Type": "application/json", ...keys }); q.event = r.post?.event; forget("type=memories"); after?.(); } catch (err) { b.checked = !b.checked; toast(err.message); } b.disabled = false; });
     dlg.querySelector("[data-lbcover]")?.addEventListener("click", async e => {
       const b = e.currentTarget, v = dlg.querySelector("video"); if (!v?.videoWidth) return; v.pause(); b.disabled = true;
       try { const k0 = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement("canvas"); c.width = Math.round(v.videoWidth * k0); c.height = Math.round(v.videoHeight * k0); c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
-        const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .84)), r = await memPost(`type=memory_poster&replace=1&id=${encodeURIComponent(q.id)}`, blob, { "Content-Type": "image/jpeg", ...keys }); q.poster = true; q.cover_v = r.cover_v; memo.delete("type=memories"); after?.(); b.textContent = t("Cover saved"); }
+        const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .84)), r = await memPost(`type=memory_poster&replace=1&id=${encodeURIComponent(q.id)}`, blob, { "Content-Type": "image/jpeg", ...keys }); q.poster = true; q.cover_v = r.cover_v; forget("type=memories"); after?.(); b.textContent = t("Cover saved"); }
       catch (err) { b.disabled = false; toast(err.message); }
     });
     dlg.querySelector("[data-lbdel]")?.addEventListener("click", async e => { const b = e.currentTarget; if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = t("Sure? Delete for good"); return; } b.disabled = true; try { await memPost(`type=memory_delete&id=${encodeURIComponent(q.id)}`, null, {}); dlg.close(); after?.(); } catch (err) { b.textContent = err.message; } });

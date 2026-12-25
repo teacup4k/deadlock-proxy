@@ -15,7 +15,7 @@ function sfxCtx() {
     return SND.ctx;
   } catch (e) { return null; }
 }
-const sndFile = f => SND.load[f] ||= fetch(`/assets/${BUILD}/${["sounds", "grand"][f]}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))).then(b => new Promise((ok, no) => SND.ctx.decodeAudioData(b, ok, no))).then(b => SND.buf[f] = b).catch(() => { SND.load[f] = null; return null; });
+const sndFile = f => SND.load[f] ||= fetch(FILES[["sounds.mp3", "grand.mp3"][f]]).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))).then(b => new Promise((ok, no) => SND.ctx.decodeAudioData(b, ok, no))).then(b => SND.buf[f] = b).catch(() => { SND.load[f] = null; return null; });
 // have a file ready before it's needed; browsers only allow sound after a click, so this waits for one
 const sndReady = (f = 0) => { if (SFX.on && sfxCtx()) sndFile(f); };
 document.addEventListener("pointerdown", () => { if (SFX.on && !SND.load[0]) sndReady(0); }, { passive: true, capture: true });

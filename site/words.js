@@ -220,6 +220,7 @@ function cwLogHtml(st) {
 }
 // ---------- what just happened: sounds, the clue being typed, the end ----------
 function cwTitle(on) { if (on && !CW.title) { CW.title = document.title; document.title = t("Your turn · Code Words"); } else if (!on && CW.title) { document.title = CW.title; CW.title = ""; } }
+// @part words
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") cwTitle(false); });
 function cwEvents(prev, st) {
   if (!prev || prev.game !== "words") return;

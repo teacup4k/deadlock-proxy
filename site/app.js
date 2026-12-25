@@ -51,10 +51,11 @@ const L = s => `<bdi dir="ltr">${s}</bdi>`;              // numbers like "9 / 4 
 const n = v => Number(v ?? 0).toLocaleString("en-US");
 const k = v => { v = Number(v || 0); return v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e4 ? `${(v / 1e3).toFixed(1)}k` : n(v); };
 const signed = v => `${v > 0 ? "+" : ""}${v}`;
-// a picture at the size it's shown. Square or round ones are cut around the hero's face (faces.js), tall ones from the top
-const thumb = (u, w, h) => { if (!u) return ""; const cut = h && w / h > .8 ? faceCut(u, w / h) : ""; return `https://wsrv.nl/?url=${encodeURIComponent(u)}${cut}&w=${w}${h ? `&h=${h}&fit=cover${cut ? "" : "&a=top"}` : ""}&output=webp&q=82`; };
-// a picture for a frame of w by h: always cut round the face, so a narrow frame still gets the whole of it
-const framed = (u, w, h) => { const cut = u ? faceCut(u, w / h) : ""; return cut ? `https://wsrv.nl/?url=${encodeURIComponent(u)}${cut}&w=${w}&h=${h}&fit=cover&output=webp&q=82` : thumb(u, w, h); };
+// the squad's own pictures (the PNG files next to worker.js) are part of the site, already small: whole, or a square from the
+// top for the round and square icons. tools/build.mjs makes them; anything else is shrunk by wsrv.nl
+const OURS = /^https:\/\/raw\.githubusercontent\.com\/teacup4k\/deadlock-proxy\/refs\/heads\/main\/([^?#]+)\.png/;
+const own = (u, cut = "") => { const m = OURS.exec(u || ""); return m ? `__ART__${decodeURIComponent(m[1]).replace(/[^\w-]+/g, "_")}${cut}.webp` : u; };
+const thumb = (u, w, h) => !u ? "" : OURS.test(u) ? own(u, h && w / h > .95 ? (w > 150 ? "-q" : "-s") : "") : `https://wsrv.nl/?url=${encodeURIComponent(u)}&w=${w}${h ? `&h=${h}&fit=cover&a=top` : ""}&output=webp&q=82`;
 const day = t0 => new Date(t0 * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const ago = t0 => {
   if (!t0) return "";
@@ -65,8 +66,7 @@ const ago = t0 => {
   return d < 31 ? `${d} day${d === 1 ? "" : "s"} ago` : day(t0);
 };
 const slug = name => encodeURIComponent(String(name).toLowerCase());
-// small square faces get a dark plate behind them: the game's pictures are cut out, and on paper they looked like loose hats
-const img = (src, alt, cls = "") => src ? `<img src="${esc(src)}" alt="${esc(alt)}" class="${/&w=(\d+)&h=\1&fit=cover&output/.test(src) ? "hf " : ""}${cls}" loading="lazy" decoding="async" onload="this.classList.add('ready')" onerror="this.style.visibility='hidden'">` : `<span class="blank" aria-hidden="true"></span>`;
+const img = (src, alt, cls = "") => src ? `<img src="${esc(src)}" alt="${esc(alt)}" ${cls ? `class="${cls}"` : ""} loading="lazy" decoding="async" onload="this.classList.add('ready')" onerror="this.style.visibility='hidden'">` : `<span class="blank" aria-hidden="true"></span>`;
 const pct = v => v == null ? "—" : L(`${Number(v).toFixed(1)}%`);
 const seal = (g, c) => g ? `<span class="grade" dir="ltr" style="background:${esc(c || "#3A2E21")};color:${LIGHT_SEALS.includes(c) ? "#1C140D" : "#FFFDF7"}">${esc(g)}</span>` : "";
 const resWord = r => t(r === "win" ? "Win" : r === "loss" ? "Loss" : r === "not_scored" ? "Not scored" : "Squad vs squad");
@@ -76,25 +76,110 @@ const scored = r => !r.ns;
 const resOf = r => r.ns ? "ns" : r.won ? "win" : "loss";
 const resTxt = r => t(r.ns ? "Not scored" : r.won ? "Win" : "Loss");
 
-// fetch with a short memory, so going back and forth is instant
-const memo = new Map();
-async function api(q, ttl = 60000) {
-  const hit = memo.get(q);
-  if (hit && Date.now() - hit.t < ttl) return hit.data;
-  let res, body;
-  try { res = await fetch(`/?${q}`, { headers: { Accept: "application/json" } }); }
-  catch (e) { throw new Error(t("The ledger couldn't be reached. Check your connection and try again.")); }
-  try { body = await res.json(); } catch (e) { throw new Error(`HTTP ${res.status}`); }
-  if (!res.ok || body?.error) throw new Error(t(body?.error || `HTTP ${res.status}`));
-  memo.set(q, { t: Date.now(), data: body });
-  return body;
+// ---------- the rest of this script comes in parts ----------
+// tools/build.mjs cuts the script up. What the front page needs is in app.js; every other page has a part of its own, with its
+// styles, fetched the first time the page is opened (or a moment before: see warm). A function that lives in a part is called like
+// any other, it just answers with a promise: $go fetches the part and calls it. $x is how a part reaches the things in app.js.
+const BUILD = "__VERSION__", FILES = "__FILES__", PARTS = "__PARTS__", $x = Object.create(null), $fn = {}, $got = {};
+const addFile = (tag, set) => new Promise((ok, no) => { const el = document.createElement(tag); el.onload = ok; el.onerror = () => { el.remove(); no(new Error("part")); }; Object.assign(el, set); document.head.append(el); });
+const part = nm => $got[nm] ||= (async () => {
+  const P = PARTS[nm];
+  try { await Promise.all([...(P.on || []).map(part), addFile("script", { src: P.js }), P.css && addFile("link", { rel: "stylesheet", href: P.css })]); }
+  catch (e) {
+    delete $got[nm];
+    // a new version went live while this page was open: its files have new names, so take the new page
+    const v = await fetch("/?type=version").then(r => r.json()).catch(() => null);
+    if (v && `${v.worker_version}.${v.site_build}` !== BUILD) { location.reload(); return new Promise(() => {}); }
+    throw new Error(t("This page couldn't be fetched. Check your connection and try again."));
+  }
+  const [open, shared] = self.$parts[nm]($x);
+  Object.assign($fn, open); Object.defineProperties($x, Object.getOwnPropertyDescriptors(shared));
+})();
+function $go(nm, fn, a) {
+  if ($fn[fn]) return $fn[fn](...a);
+  const me = token, page = fn.startsWith("view"), wait = page ? setTimeout(() => { if (me === token) view.innerHTML = skeleton(4, 120); }, 220) : 0;
+  return part(nm).finally(() => clearTimeout(wait)).then(() => page && me !== token ? undefined : $fn[fn](...a));   // somebody who has moved on isn't pulled back
 }
 
+// ---------- the data ----------
+// What the pages showed last time is kept on this device (the shelf), so a page opens at once with what we already knew. The fresh
+// answer is fetched behind it, and when something really changed the page is drawn again where it stands.
+//   api(q)          what we have, newer than ttl; an older copy is handed over right away and renewed behind it
+//   api(q, 0)       always asks the server
+//   forget(q)       after a change of our own: the old copy is gone, the next api(q) waits for the server
+const SHELF = "ffx-data-1";   // another number when the answers change shape
+const KEEP = /^type=(site_data|memories|history_all|medal_case|weekly_report|items_lib|site_board|almanac|player_stats|broker|wave_ref|match_data|hero_kit)(&|$)/;
+const memo = new Map(), flying = new Map(), shelf = "caches" in window && !/Lighthouse/.test(navigator.userAgent) ? caches.open(SHELF).catch(() => null) : Promise.resolve(null);
+const shelfKey = q => `/kept?${q.replace(/&b=[^&]*/, "")}`, same = x => x.replace(/"(generated_at|updated_at|checked_at|age_s)":\d+,?/g, "");
+async function grab(q) {
+  if (flying.has(q)) return flying.get(q);
+  const p = (async () => {
+    let res, text, body;
+    try { res = await fetch(`/?${q}`); }
+    catch (e) { throw new Error(t("The ledger couldn't be reached. Check your connection and try again.")); }
+    try { text = await res.text(); body = JSON.parse(text); } catch (e) { throw new Error(`HTTP ${res.status}`); }
+    if (!res.ok || body?.error) throw new Error(t(body?.error || `HTTP ${res.status}`));
+    const was = memo.get(q); memo.set(q, { t: Date.now(), data: body, text: KEEP.test(q) ? same(text) : null });
+    if (q === "type=site_data") document.cookie = "ffx_k=1;path=/;max-age=1814400;samesite=lax";   // tells the server this browser already has something to show
+    if (KEEP.test(q) && !(body.week_ready === false)) shelf.then(c => c?.put(shelfKey(q), new Response(text, { headers: { "X-T": String(Date.now()), "Content-Type": "application/json" } }))).catch(() => {});
+    if (q === "type=site_data") siteTake(body);
+    return { data: body, changed: !!was && was.text !== same(text) };
+  })().finally(() => flying.delete(q));
+  flying.set(q, p); return p;
+}
+async function kept(q) {
+  if (!KEEP.test(q)) return null;
+  try { const r = await (await shelf)?.match(shelfKey(q)); if (!r) return null; const at = Number(r.headers.get("X-T")) || 0, text = await r.text(); return Date.now() - at < 21 * 864e5 ? { t: at, data: JSON.parse(text), text: same(text) } : null; } catch (e) { return null; }
+}
+async function api(q, ttl = 60000, good) {
+  let hit = memo.get(q);
+  if (!hit && ttl) { hit = await kept(q); if (memo.has(q)) hit = memo.get(q); else if (hit) memo.set(q, hit); }
+  if (hit && Date.now() - hit.t < ttl) return hit.data;
+  if (hit && ttl) { if (!good?.(hit.data, Date.now() - hit.t)) grab(q).then(r => { if (r.changed) redraw(); }).catch(() => {}); return hit.data; }
+  return (await grab(q)).data;
+}
+// A finger is on a link, or the mouse rests on it: get the page's part and its data now, and it's there when the click comes
+const WARM = { games: ["games"], medals: ["medals", "type=medal_case"], weekly: ["weekly", "type=weekly_report"], boards: ["boards", "type=site_board&board=squad"], items: ["items"], memories: ["memories", "type=memories"], play: ["party"], yearbook: ["book", "type=almanac"], vs: ["vs"], match: ["match"], p: ["player"], santa: ["santa"], b: ["builds"] };
+function warm(a) {
+  if (!a || a.origin !== location.origin || a.pathname === location.pathname) return;
+  const [x, y] = a.pathname.split("/").filter(Boolean), w = x === "items" && y === "build" ? ["builds"] : WARM[x]; if (!w) return;
+  part(w[0]).catch(() => {}); const qs = w.slice(1);
+  if (x === "match" && /^\d+$/.test(y || "")) qs.push(`type=match_data&match_id=${y}`); if (x === "boards" && y) qs[0] = `type=site_board&board=${encodeURIComponent(y === "book" ? "kill_record" : y)}`;
+  if (x === "p" && y) { const p = player(decodeURIComponent(y)); if (p) hxAll(p.name).catch(() => {}); }
+  for (const q of qs) api(q).catch(() => {});
+}
+{ let over = 0; document.addEventListener("pointerover", e => { if (e.pointerType !== "mouse") return; clearTimeout(over); const a = e.target.closest?.("a[href]"); if (a) over = setTimeout(warm, 70, a); }, { passive: true });
+  document.addEventListener("touchstart", e => warm(e.target.closest?.("a[href]")), { passive: true, capture: true }); }
+// with nothing else to do, fetch the other pages' parts, so they open at once (not on a phone that saves data)
+function warmAll() {
+  if (navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType || "")) return;
+  const files = ["common", "player", "match", "games", "medals", "boards", "weekly", "memories", "items", "party-words", "party", "book", "vs", "builds", "words", "santa", "door"].flatMap(nm => PARTS[nm] ? [PARTS[nm].js, PARTS[nm].css] : []).filter(Boolean);
+  const idle = window.requestIdleCallback || (f => setTimeout(f, 300)), next = () => { const u = files.shift(); if (u) fetch(u, { priority: "low" }).then(r => r.arrayBuffer()).catch(() => { files.length = 0; }).finally(() => idle(next)); };
+  idle(next); document.fonts?.load('40px "UnifrakturMaguntia"').catch(() => {});
+}
+addEventListener("load", () => setTimeout(warmAll, 2500));
+function forget(q) { if (q) { memo.delete(q); shelf.then(c => c?.delete(shelfKey(q))).catch(() => {}); } else { memo.clear(); if ("caches" in window) caches.delete(SHELF).catch(() => {}); } }
+// Something changed behind the page: draw it again where it stands, once everything that was asked for is here. Not under
+// somebody's hands: a page that has been used, or has a window open over it, keeps what it shows until the next visit.
+let redrawT = 0, touched = false;
+const REDRAW = /^\/($|games|memories|medals(?!\/edit)|weekly|boards|p\/|vs|yearbook(?!\/book)|items(\/(broker|christmas))?\/?$)/;
+function redraw() { clearTimeout(redrawT); redrawT = setTimeout(() => { if (flying.size && !flying.has("type=live")) return redraw(); if (!touched && !SB.on && REDRAW.test(location.pathname) && !document.querySelector("dialog[open]") && !document.hidden) route(); }, 80); }
+for (const e of ["pointerdown", "keydown"]) view.addEventListener(e, () => { touched = true; }, { passive: true });
+// a loading picture only when there's nothing to show within a blink
+const waitWith = html => { const was = view.firstElementChild, me = token; if (!was) document.documentElement.classList.add("first"); setTimeout(() => { if (me === token && view.firstElementChild === was) view.innerHTML = html; }, was ? 140 : 70); };
+
+// WHAT NOBODY SEES STANDS STILL: animated parts further than a finger's width off the screen are paused
+const stillEye = "IntersectionObserver" in window ? new IntersectionObserver(es => { for (const e of es) e.target.classList.toggle("still", !e.isIntersecting); }, { rootMargin: "60px" }) : null;
+const STILL = ".roster>.op,.lgs,.santa,.pl-card,.case.velvet,.slot.legendary,.ident,.gx-wx.big,.skel";
+let stillT = 0;
+function watchStill() { stillT = 0; view.querySelectorAll(STILL).forEach(el => { if (el.eyed) return; el.eyed = true; stillEye.observe(el); }); }
+if (stillEye) new MutationObserver(() => { stillT ||= setTimeout(watchStill, 250); }).observe(view, { childList: true, subtree: true });
+
 let site = null;
+function siteTake(d) { site = d; syncMedalItems(site.medal_items); setStatus(site); meChip(); }
 async function siteData(force) {
-  if (!site || force) site = await api("type=site_data", force ? 0 : 30000);
-  syncMedalItems(site?.medal_items);
-  setStatus(site); meChip();
+  if (force) return (await grab("type=site_data")).data;
+  if (!site) { const d = await api("type=site_data", 30000); if (!site) siteTake(d); }
   return site;
 }
 function setStatus(d) {
@@ -141,7 +226,7 @@ function rankLine(p) {
   return !placed(r) ? two(t("not placed yet")) : r.points != null ? two(t("{n} pts", { n: n(r.points) })) : esc(r.name);
 }
 function rankBadge(p, cls = "rankb") {
-  const u = p.rank?.image_live || p.rank?.image, alt = p.rank?.image_live && p.rank?.image ? p.rank.image : "";
+  const u = own(p.rank?.image_live || p.rank?.image), alt = p.rank?.image_live && p.rank?.image ? p.rank.image : "";
   return u ? `<img class="${cls}" src="${esc(u)}" data-alt="${esc(alt)}" alt="${esc(p.rank?.name || "")}" loading="lazy" onerror="if(this.dataset.alt){this.src=this.dataset.alt;this.dataset.alt=''}else{this.remove()}">` : "";
 }
 const matchHref = (id, who) => `/match/${encodeURIComponent(id)}${who ? `/${slug(who)}` : ""}`;
@@ -180,10 +265,13 @@ const periodText = w => !w ? "" : w.start && w.end ? `${shortDay(w.start)} – $
 const TIERS_BY = tier => -TIERS.indexOf(tier);   // bigger = rarer
 let weekTries = 0;
 async function viewHome(soft) {
-  const intro = `<div class="fp-date"><span>${esc(new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</span><div class="home-acts">${WINTER ? `<button class="btn snowball" type="button" id="sb-go" aria-pressed="${SB.on}">${esc(t("Throw snowballs"))}</button>` : ""}<a class="btn vs-btn" href="/vs">${esc(t("Head to head"))}</a></div></div>${soft && $("#legend") ? `<i id="lg-here"></i>` : legendWait()}
+  const mine = token, intro = `<div class="fp-date"><span>${esc(new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</span><a class="btn vs-btn" href="/vs">${esc(t("Head to head"))}</a></div>${soft && $("#legend") ? `<i id="lg-here"></i>` : legendWait()}
     <div class="fp-top"><div><h1 id="fp-head" class="${FP.head ? "" : "wait"}">${esc(FP.head || t("Setting the type"))}</h1><p class="lede" id="fp-sub">${esc(FP.sub)}</p><a class="fp-link" id="fp-go" href="/games" hidden></a></div><a class="fp-art" id="fp-art" href="/games" tabindex="-1" aria-hidden="true"></a></div>`;
-  if (!soft) view.innerHTML = intro + `<div class="roster">${Array.from({ length: 5 }, () => `<div><div class="skel" style="aspect-ratio:3/4"></div><div class="skel" style="height:56px;margin-top:6px"></div></div>`).join("")}</div>`;
+  if (!soft) waitWith(intro + `<div class="roster">${Array.from({ length: 5 }, () => `<div><div class="skel" style="aspect-ratio:3/4"></div><div class="skel" style="height:56px;margin-top:6px"></div></div>`).join("")}</div>`);
   const d = await siteData();
+  // everything on this page is asked for at once, so it comes up in one piece; whatever takes longer fills its place later
+  await Promise.race([Promise.all([squadRows(), api("type=medal_case"), api("type=memories"), itemLib(), store.get("ffx-knows") ? 0 : authReady]).catch(() => {}), new Promise(r => setTimeout(r, 1300))]);
+  if (mine !== token) return;
   const roster = d.players.map((p, i) => `<a class="op ${i === 0 && p.rank?.name ? "first" : ""}" href="/p/${slug(p.name)}" data-who="${esc(p.name)}">${hatFor(p)}
       <div class="frame"><div class="frame-in">${img(thumb(p.photo, 480, 640), p.name)}${rankBadge(p)}</div></div>${p.rank?.name ? `<span class="place">${i + 1}</span>` : ""}
       <div class="plaque"><div class="op-name">${esc(p.name)}</div><div class="op-rank">${rankLine(p)}</div></div>
@@ -194,7 +282,7 @@ async function viewHome(soft) {
   const wr = s && s.wins + s.losses ? Math.round(100 * s.wins / (s.wins + s.losses)) : null;
   const stage = soft && $("#legend");   // a refresh in the background keeps the stage as it is
   view.innerHTML = intro + `<div id="live" hidden></div><div class="roster ${soft ? "" : "enter"}">${roster}</div>
-    ${WINTER ? `<div class="sb-tally" id="sb-tally" hidden></div>` : ""}
+    ${WINTER ? `<div class="sb-row"><button class="btn snowball" type="button" id="sb-go" aria-pressed="${SB.on}">${esc(t("Throw snowballs"))}</button><div class="sb-tally" id="sb-tally"></div></div>` : ""}
     <section class="front" id="front" aria-label="${esc(t("The latest night"))}"><div class="skel" style="height:300px"></div><div class="skel" style="height:300px"></div></section>
     <section class="ads" id="ads" aria-label="${esc(t("Advertisements"))}" hidden></section>
     ${WINTER ? `<section class="santa" id="santa" aria-label="${esc(t("Secret Santa"))}" hidden></section>` : ""}
@@ -209,12 +297,12 @@ async function viewHome(soft) {
     </section>`;
   if (stage) $("#lg-here")?.replaceWith(stage);
   startLive();
-  if (WINTER) { $("#sb-go")?.addEventListener("click", sbToggle); sbTally(); sbButton(); if (!soft) sbLoad(); dressHome().then(homeAds); homeSanta($("#santa")).catch(e => { console.warn("gifts", e); $("#santa")?.remove(); }); }
+  if (WINTER) { $("#sb-go").addEventListener("click", sbToggle); sbTally(); sbButton(); if (!soft) sbLoad(); dressHome().then(homeAds); homeSanta($("#santa")).catch(e => { console.warn("gifts", e); $("#santa")?.remove(); }); }
   // the week wasn't counted yet (the server had just woken up): ask again shortly, a few times at most
   if (d.week_ready === false && weekTries < 4) { weekTries++; setTimeout(async () => { try { await siteData(true); if (location.pathname === "/" && site.week_ready) viewHome(true); else if (location.pathname === "/") viewHome(true); } catch (e) {} }, 4000); }
   homeFront(d).catch(() => { $("#front")?.remove(); const h = $("#fp-head"); if (h?.classList.contains("wait")) { h.textContent = t("The Fairfax five"); h.classList.remove("wait"); } });
   homePulse($("#pulse"), d).catch(() => $("#pulse")?.remove());
-  if (almSeason()) api("type=almanac", 300000).then(A => { const el = $("#alm-rnums"); if (el) el.textContent = t("{g} games, {h} hours and {w} wins between us. Who carried? Who tilted?", { g: n(A.squad.games), h: n(A.squad.hours), w: n(A.squad.wins) }); }).catch(() => {});
+  if (almSeason()) api("type=almanac", 1800000).then(A => { const el = $("#alm-rnums"); if (el) el.textContent = t("{g} games, {h} hours and {w} wins between us. Who carried? Who tilted?", { g: n(A.squad.games), h: n(A.squad.hours), w: n(A.squad.wins) }); }).catch(() => {});
 }
 
 let gamesWho = "", gamesRes = "all";
@@ -224,9 +312,11 @@ function dayLabel(t0) {
   return k0 === today ? t("Today") : k0 === yest ? t("Yesterday") : new Date(t0 * 1000).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 }
 async function viewGames(soft) {
+  const mine = token;
   const intro = `<div class="head"><div><h1>${esc(t("Squad games"))}</h1><p class="lede">${esc(t("Every recent game with at least one of the five in it, newest first. Open one for its full scoreboard."))}</p></div></div>`;
-  if (!soft) view.innerHTML = intro + skeleton(8, 120);
+  if (!soft) waitWith(intro + skeleton(8, 120));
   const d = await siteData();
+  if (mine !== token) return;
   const draw = () => {
     const list = d.games.filter(g => (!gamesWho || g.rows.some(r => r.name === gamesWho)) && (gamesRes === "all" || g.result === gamesRes));
     const days = [];
@@ -273,7 +363,7 @@ async function startLive() {
   const box = $("#live");
   if (!box) return;
   let data = null;
-  try { memo.delete("type=live"); data = await api("type=live", 0); } catch (e) { data = null; }
+  try { data = await api("type=live", 0); } catch (e) { data = null; }
   if (!box.isConnected) return;
   const ms = data?.matches || [], playing = data?.playing || [];
   box.hidden = !ms.length && !playing.length;
@@ -449,9 +539,9 @@ const SB_STATS = [
 const sbVal = (p, key) => key === "place" ? (p.place ?? 99) : key === "rating" ? Number(p.rating ?? -1) : key === "build" ? (p.items || []).reduce((s, it) => s + (Number(it.cost) || 0), 0) : mxVal(p, key);
 const rankTierOf = p => p.rank_name ? RANK_TIERS.indexOf(String(p.rank_name).split(/\s+/)[0]) : -1;
 // real in-game icons (the minimap markers), kept in our own repo so they always load
-const OBJ_IMG = { midboss: "https://raw.githubusercontent.com/teacup4k/deadlock-proxy/refs/heads/main/Mid_Boss.png", urn: "https://raw.githubusercontent.com/teacup4k/deadlock-proxy/refs/heads/main/Soul_Urn.png" };
+const OBJ_IMG = { midboss: "__ART__Mid_Boss.webp", urn: "__ART__Soul_Urn.webp" };
 const objImg = (kind, cls = "obj-ic") => `<img class="${cls}" src="${OBJ_IMG[kind === "midboss" ? "midboss" : "urn"]}" alt="" aria-hidden="true">`;
-const rankImgFor = nm => RANK_REPO.has(nm) ? `https://raw.githubusercontent.com/teacup4k/deadlock-proxy/refs/heads/main/${nm}.png` : null;
+const rankImgFor = nm => RANK_REPO.has(nm) ? `__ART__${nm}.webp` : null;
 function sbCell(m, p, c) {
   const v = mxVal(p, c.key), all = m.players.map(q => mxVal(q, c.key)), max = Math.max(...all, 1);
   const place = c.low ? 1 + all.filter(x => x < v).length : lobbyPlace(m, p, c.key);
@@ -666,8 +756,10 @@ function mxLanes(m) {
 }
 
 async function viewMatch(soft, id, who) {
-  if (!soft) view.innerHTML = `<a class="back" href="${who ? `/p/${slug(who)}` : "/games"}">${esc(t("Back"))}</a><div style="height:14px"></div>${skeleton(3, 150)}`;
+  const mine = token;
+  if (!soft) waitWith(`<a class="back" href="${who ? `/p/${slug(who)}` : "/games"}">${esc(t("Back"))}</a><div style="height:14px"></div>${skeleton(3, 150)}`);
   const [, m] = await Promise.all([siteData(), api(`type=match_data&match_id=${encodeURIComponent(id)}`, 600000)]);
+  if (mine !== token) return;
   const fp = who ? m.players.find(p => p.squad && p.name && p.name.toLowerCase() === String(who).toLowerCase()) : null;
   const squad = m.players.filter(p => p.squad).sort((a, b) => (b === fp) - (a === fp) || (a.place ?? 99) - (b.place ?? 99));
   const order = fp ? [fp.team, 1 - fp.team] : [0, 1];
@@ -736,7 +828,9 @@ async function viewMatch(soft, id, who) {
 // ---------- player file ----------
 const PTABS = [["file", "The file"], ["history", "Match history"], ["rank", "Rank"], ["heroes", "Heroes"], ["stats", "Every stat"], ["album", "Stamp album"], ["rivals", "Rivals"], ["week", "Their week"], ["pictures", "Pictures"]];
 async function viewPlayer(soft, name, tab = "file", arg) {
+  const mine = token;
   const d = await siteData();
+  if (mine !== token) return;
   // /p/elyas?rank=Phantom%203 previews a rank in the real profile (from the test bench)
   const testRank = new URLSearchParams(location.search).get("rank") || "";
   const fake = testRank ? fakeRank(testRank) : null, real = player(name);
@@ -1252,7 +1346,6 @@ function syncMedalItems(map) {
 }
 let ITEM_LIB = null, ITEM_LIB_P = null, ITEM_BY_NAME = {}, ITEM_BY_ID = {};
 // browsers keep the item list for 6 hours, so the build number is in the address: an update shows right away
-const BUILD = "__VERSION__";
 const itemLib = () => ITEM_LIB_P ||= api(`type=items_lib&b=${encodeURIComponent(BUILD)}`, 21600000).then(r => {
   ITEM_LIB = r; ITEM_BY_NAME = Object.fromEntries((r.items || []).map(x => [x.name, x])); ITEM_BY_ID = Object.fromEntries((r.items || []).map(x => [String(x.id), x])); return r;
 }).catch(e => { ITEM_LIB_P = null; throw e; });
@@ -1330,10 +1423,12 @@ function closest(b) {
 }
 let squadShow = "all";
 async function viewMedals(soft, tier) {
+  const mine = token;
   if (!TIERS.includes(tier)) tier = "legendary";
   const intro = `<div class="head"><div><h1>${esc(t("Medals"))}</h1><p class="lede">${esc(t("Who in the squad holds each medal and how many times, and who's closest to the ones nobody has yet."))}</p></div>${AUTH.user?.admin ? `<a class="btn ghost" href="/medals/edit">${esc(t("Edit medal items"))}</a>` : ""}</div>`;
-  if (!soft) view.innerHTML = intro + skeleton(6, 70);
+  if (!soft) waitWith(intro + skeleton(6, 70));
   const [, m] = await Promise.all([siteData(), api("type=medal_case", 120000)]);
+  if (mine !== token) return;
   const own = nm => m.badges.filter(b => b.players[nm]?.times);
   const standings = m.squad.map(nm => ({ nm, all: own(nm) })).sort((a, b) => b.all.length - a.all.length);
   const draw = () => {
@@ -1410,7 +1505,7 @@ async function viewMedalEdit() {
         const r = await res.json().catch(() => ({}));
         if (!res.ok || r.error) throw new Error(r.error || `HTTP ${res.status}`);
         syncMedalItems(r.items); Object.assign(saved, r.items); Object.assign(draft, r.items);
-        memo.delete("type=medal_case"); memo.delete("type=site_data"); st.msg = "Saved. Everyone sees the new names now.";
+        forget("type=medal_case"); forget("type=site_data"); st.msg = "Saved. Everyone sees the new names now.";
       } catch (e) { st.msg = String(e.message || e); toast?.(st.msg); }
       st.busy = false; draw();
     });
@@ -1508,9 +1603,11 @@ function weeklyHeadline(s, potw, which) {
   return t(which === "current" ? "Rough start to the week: {rec}" : "Rough week at Fairfax: {rec}", { rec });
 }
 async function viewWeekly(soft, which = "last") {
+  const mine = token;
   const title = t("The Fairfax Weekly");
-  if (!soft) view.innerHTML = `<div class="head"><div><h1>${esc(title)}</h1></div></div>${skeleton(5, 90)}`;
+  if (!soft) waitWith(`<div class="head"><div><h1>${esc(title)}</h1></div></div>${skeleton(5, 90)}`);
   const [, r] = await Promise.all([siteData(), api(`type=weekly_report${which === "current" ? "&week=current" : ""}`, 60000)]);
+  if (mine !== token) return;
   const s = r.summary || {}, prev = r.previous_summary;
   const wr = s.wins + s.losses ? Math.round(100 * s.wins / (s.wins + s.losses)) : null;
   const delta = key => prev && prev[key] != null && prev[key] !== s[key] ? `<span class="delta ${s[key] > prev[key] ? "up" : "down"}">${s[key] > prev[key] ? "▲" : "▼"} ${Math.abs(s[key] - prev[key])}</span>` : "";
@@ -1545,7 +1642,7 @@ async function viewWeekly(soft, which = "last") {
   const heroIn = detail => { const d0 = ` ${String(detail || "").toLowerCase().replace(/[^a-z0-9&' ]+/g, " ")} `;
     return (ref.heroes || []).filter(h => d0.includes(` ${h.name.toLowerCase()} `)).sort((x, y) => y.name.length - x.name.length)[0] || null; };
   const award = (a, i, side) => { const h = heroIn(a.detail), who = (a.who || []).slice(0, 2), bad = a.shame || side === "shame";
-    const pic = h ? img(thumb((bad ? h.critical : h.gloat) || h.card, 300), h.name) : who.map(nm => img(who.length > 1 ? framed(photoOf(nm), 150, 340) : thumb(photoOf(nm), 300, 360), nm)).join("");
+    const pic = h ? img(thumb((bad ? h.critical : h.gloat) || h.card, 300), h.name) : who.map(nm => img(thumb(photoOf(nm), 300, 360), nm)).join("");
     return `<article class="wk-aw2 ${bad ? "shame" : side === "fame" ? "fame" : ""} ${h ? "hero" : `n${who.length || 1}`}" style="--i:${i}">
       <span class="aw-pic">${pic}${h && who[0] ? `<span class="aw-who">${img(thumb(photoOf(who[0]), 80, 80), who[0])}</span>` : ""}</span>
       <div class="aw-txt"><small>${esc(tx(a.title))}</small><span class="aw-big">${L(esc(a.big ?? ""))}</span><b>${esc(tx(a.name || who.join(" & ")))}</b>${a.detail ? `<i>${esc(tx(a.detail))}</i>` : ""}</div>
@@ -1581,7 +1678,7 @@ const ROMAN = ["", "I", "II", "III", "IV", "V", "VI"];
 function rankShow(p) {
   const r = p.rank;
   if (!r?.name) return "";
-  const tier = rankTier(r.name), lvl = (tier / 11).toFixed(3), src = r.image_live || r.image;
+  const tier = rankTier(r.name), lvl = (tier / 11).toFixed(3), src = own(r.image_live || r.image);
   const pips = r.subrank ? `<span class="rs-pips" aria-hidden="true">${[1, 2, 3, 4, 5, 6].map(i => `<i class="${i <= r.subrank ? "on" : ""}"></i>`).join("")}</span>` : "";
   return `<div class="rank-show t${tier}${tier >= 9 ? " hi" : ""}" style="--rc:${RANK_COLOR[tier]};--lvl:${lvl}" data-tier="${tier}" tabindex="0" aria-label="${esc(t("Rank: {r}", { r: r.name }))}">
     <canvas class="rs-fx" aria-hidden="true"></canvas>${tier >= 9 ? `<svg class="rs-cracks" aria-hidden="true"></svg>` : ""}
@@ -1695,7 +1792,7 @@ function breakBox(el) {
   // chunks and glows as their own elements, so the GPU moves them without redrawing anything
   el.insertAdjacentHTML("beforeend", notches.map((nt, i) => {
     const xs = nt.pts.map(p => p.x), ys = nt.pts.map(p => p.y), x0 = Math.min(...xs) - 3, y0 = Math.min(...ys) - 3, w = Math.max(...xs) - x0 + 3, h = Math.max(...ys) - y0 + 3;
-    return `<svg class="rs-chunk" aria-hidden="true" viewBox="0 0 ${f(w)} ${f(h)}" style="left:${f(x0)}px;top:${f(y0)}px;width:${f(w)}px;height:${f(h)}px;--nx:${nt.nx};--ny:${nt.ny};--dx:${f(nt.nx * nt.drift + (rnd() - .5) * 6)}px;--dy:${f(nt.ny * nt.drift + (rnd() - .5) * 6 - 3)}px;--rot:${f(nt.rot)}deg;--d:${(3.2 + rnd() * 1.8).toFixed(2)}s;--i:${i}"><polygon points="${nt.pts.map(p => `${f(p.x - x0)},${f(p.y - y0)}`).join(" ")}"/><polyline class="rim" points="${f(nt.pts[0].x - x0)},${f(nt.pts[0].y - y0)} ${f(nt.pts[4].x - x0)},${f(nt.pts[4].y - y0)}"/></svg>`;
+    return `<span class="rs-chunk" aria-hidden="true" style="left:${f(x0)}px;top:${f(y0)}px;width:${f(w)}px;height:${f(h)}px;--nx:${nt.nx};--ny:${nt.ny};--dx:${f(nt.nx * nt.drift + (rnd() - .5) * 6)}px;--dy:${f(nt.ny * nt.drift + (rnd() - .5) * 6 - 3)}px;--rot:${f(nt.rot)}deg;--d:${(3.2 + rnd() * 1.8).toFixed(2)}s;--i:${i}"><svg viewBox="0 0 ${f(w)} ${f(h)}"><polygon points="${nt.pts.map(p => `${f(p.x - x0)},${f(p.y - y0)}`).join(" ")}"/><polyline class="rim" points="${f(nt.pts[0].x - x0)},${f(nt.pts[0].y - y0)} ${f(nt.pts[4].x - x0)},${f(nt.pts[4].y - y0)}"/></svg></span>`;
   }).join("") + [...notches.map(nt => [nt.x, nt.y]), ...rays.map(r => [r.e.x, r.e.y])].map(([x, y], i) => `<span class="rs-flare" aria-hidden="true" style="left:${f(x)}px;top:${f(y)}px;--i:${i}"></span>`).join(""));
   return { notches: [...notches, ...rays.map(r => { const side = r.e.y < .5 ? "t" : r.e.y > H - .5 ? "b" : r.e.x < .5 ? "l" : "r"; const [nx, ny] = normal(side); return { x: r.e.x, y: r.e.y, nx, ny }; })], cx, cy, W, H };
 }
@@ -1709,14 +1806,14 @@ function startRankFx(el) {
   // sparks and smoke as a few dozen small elements the GPU animates on its own (no per-frame script)
   const power = tier - 8, W = broken.W, H = broken.H, cx = broken.cx, cy = broken.cy, br = broken.notches;
   const rn = (a, b) => a + Math.random() * (b - a), f = v => v.toFixed(1);
-  const parts = [];
-  for (let i = 0; i < 6 + power * 3; i++) {             // smoke rolling up off the edges and out of the breaks
+  const parts = [], few = innerWidth < 720 ? .5 : .75;    // half as many on a phone
+  for (let i = 0; i < (6 + power * 3) * few; i++) {             // smoke rolling up off the edges and out of the breaks
     const nt = br.length && i % 3 === 0 ? br[i % br.length] : null;
     const x = nt ? nt.x : (i % 2 ? rn(10, W - 10) : (i % 4 < 2 ? 4 : W - 4)), y = nt ? nt.y : (i % 2 ? rn(0, 20) : rn(20, H * .7));
     const dx = nt ? nt.nx * rn(20, 40) : rn(-16, 16), dy = nt ? nt.ny * rn(20, 40) - rn(30, 50) : -rn(60, 100);
     parts.push(`<b class="sm" style="left:${f(x)}px;top:${f(y)}px;--dx:${f(dx)}px;--dy:${f(dy)}px;--d:${rn(2.8, 4.4).toFixed(2)}s;--del:-${rn(0, 4).toFixed(2)}s;--a:${(rn(.35, .55) + power * .06).toFixed(2)};--s:${rn(.8, 1.3).toFixed(2)}"></b>`);
   }
-  for (let i = 0; i < 12 + power * 7; i++) {            // sparks round the emblem and spitting out of the breaks
+  for (let i = 0; i < (12 + power * 7) * few; i++) {            // sparks round the emblem and spitting out of the breaks
     const nt = br.length && i % 4 === 0 ? br[i % br.length] : null;
     let x, y, dx, dy;
     if (nt) { x = nt.x; y = nt.y; const sp = rn(50, 110); dx = nt.nx * sp + rn(-20, 20); dy = nt.ny * sp + rn(-20, 10) - 30; }
@@ -1884,12 +1981,14 @@ function wireTogether(box, d, startView) {
 }
 
 async function viewBoards(soft, key) {
+  const mine = token;
   const bookOn = key === "book";
   const intro = `<div class="head"><div><h1>${esc(t("Boards"))}</h1><p class="lede">${esc(t("The squad's leaderboards, with the numbers behind the bot's pictures."))}</p></div></div>`;
   const panel = $("#board-panel");
   if (soft && panel) panel.style.opacity = ".55";
-  else view.innerHTML = intro + `<div class="boards"><div></div><div id="board-panel">${skeleton(5, 80)}</div></div>`;
+  else waitWith(intro + `<div class="boards"><div></div><div id="board-panel">${skeleton(5, 80)}</div></div>`);
   const [, b] = await Promise.all([siteData(), api(`type=site_board&board=${encodeURIComponent(bookOn ? "kill_record" : key || "squad")}`, 60000)]);
+  if (mine !== token) return;
   const bs = b.boards.some(x => x.key === "book") ? b.boards : (() => { const i = b.boards.findIndex(x => x.group === "records"); return [...b.boards.slice(0, i), { key: "book", group: "records" }, ...b.boards.slice(i)]; })(), at = bookOn ? "book" : b.key;
   const [title, sub] = boardText(at);
   const cg = (bs.find(x => x.key === at) || {}).group || "standings", link = (x, on, cls = "") => `<a href="/boards/${x.key}" ${cls} ${on ? 'aria-current="page"' : ""}>${esc(boardText(x.key)[0])}</a>`;
@@ -2060,10 +2159,12 @@ function memForm(d, m) {
   </form>`;
 }
 async function viewMemories(soft) {
+  const mine = token;
   const intro = `<div class="head"><div><h1>${esc(t("Memories"))}</h1><p class="lede">${esc(t("The squad's clips and screenshots: the plays, the throws and the nights worth keeping."))}</p></div>`;
-  if (!soft) view.innerHTML = intro + `</div>` + skeleton(3, 160);
+  if (!soft) waitWith(intro + `</div>` + skeleton(3, 160));
   const [d, m] = await Promise.all([siteData(), api("type=memories", 15000)]);
   await authReady;
+  if (mine !== token) return;
   memState.admin = !!AUTH.user?.admin && m.can?.delete;
   const used = m.bytes || 0, cap = m.limit_bytes || 10737418240;
   const grid = () => { const l = memList(m.posts); return l.length ? `<div class="mem-grid">${l.map(memCard).join("")}</div>` : `<div class="mem-empty"><b>${esc(t("Nothing here yet"))}</b><span>${esc(t(MEMV.kind === "event" ? "Tick “Winter event memory” when you add one and it lands here." : "Nobody caught that on film yet. Take someone off the list, or show everything."))}</span></div>`; };
@@ -2080,7 +2181,7 @@ async function viewMemories(soft) {
       </div>`;
     wire();
   };
-  const refresh = async () => { memo.delete("type=memories"); const fresh = await api("type=memories", 0); Object.assign(m, fresh); memState.admin = !!AUTH.user?.admin && m.can?.delete; draw(); };
+  const refresh = async () => { const fresh = await api("type=memories", 0); Object.assign(m, fresh); memState.admin = !!AUTH.user?.admin && m.can?.delete; draw(); };
   const wire = () => {
     $("#mem-add")?.addEventListener("click", () => { memState.open = !memState.open; draw(); if (memState.open) $("#mem-form")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); });
     wireCards();
@@ -2201,6 +2302,7 @@ function wvConnect(room) {
   ws.onclose = () => { clearInterval(WV.ping); if (WV.room !== room) return; wvStatus(t("Reconnecting…")); WV.timer = setTimeout(() => WV.room === room && wvConnect(room), Math.min(8000, 600 * 2 ** WV.retry++)); };
 }
 // phones drop the connection when the browser goes to the background: reconnect the moment it's back
+// @part party
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible" || !WV.room || !WV.who) return;
   if (!WV.ws || WV.ws.readyState > 1) { clearTimeout(WV.timer); WV.retry = 0; wvConnect(WV.room); }
@@ -2617,53 +2719,23 @@ function impPickerGrid() {
 // WINTER (html.winter, switched on by SITE_SEASON in worker.js): snow, lights, hats, snowballs, presents
 // ============================================================
 const WINTER = document.documentElement.classList.contains("winter");
-const calmMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const SNOW = { on: store.get("ffx-snow") !== "off", raf: 0, flakes: [], last: 0, wind: 0 };
+const SNOW = { on: store.get("ffx-snow") !== "off" };
 // each player's own winter colours: their hat, their present
 const WCOLOR = { teacup: ["#C9932B", "#FFF3D2"], zes: ["#2B6FA8", "#E8F3FB"], SamaBv: ["#B0302F", "#FBEDEA"], ali: ["#2F7A52", "#EAF6EE"], elyas: ["#7A4AA6", "#F3EAFB"] };
 function snowInit() {
   if (!WINTER) return;
-  document.body.insertAdjacentHTML("afterbegin", `<canvas class="snowfall" aria-hidden="true"></canvas><div class="lights" aria-hidden="true"></div>
-    <div class="nearsnow" aria-hidden="true">${Array.from({ length: innerWidth < 700 ? 6 : 12 }, (_, i) => `<i style="--x:${(i * 37 + 9) % 100}%;--s:${3 + (i % 3)}px;--t:${13 + (i * 5) % 11}s;--w:-${(i * 7) % 20}s"></i>`).join("")}</div>`);
+  // the snow is two pictures that slide (winter.css): nothing here runs while it falls
+  document.body.insertAdjacentHTML("afterbegin", `<div class="snowfall" aria-hidden="true"><i></i><i></i></div><div class="lights" aria-hidden="true"></div>`);
   const side = $("#me-chip")?.parentElement;
+  const run = () => document.documentElement.classList.toggle("snow-off", !SNOW.on);
   if (side) {
     const row = document.createElement("div"); row.className = "mast-tools"; side.prepend(row);
     row.innerHTML = `<button class="snow-btn snd-btn" type="button" data-snd>${SPEAKER}<span></span></button><button class="snow-btn" id="snow-btn" type="button">${FLAKE}<span></span></button>`; row.append($("#me-chip")); sfxPaint(row.querySelector("[data-snd]"));
     const btn = $("#snow-btn"), paint = () => { btn.setAttribute("aria-pressed", String(SNOW.on)); const l = t(SNOW.on ? "Snow on" : "Snow off"); btn.querySelector("span").textContent = l; btn.setAttribute("aria-label", l); btn.title = t(SNOW.on ? "Stop the snow" : "Let it snow"); };
-    btn.addEventListener("click", () => { SNOW.on = !SNOW.on; store.set("ffx-snow", SNOW.on ? "" : "off"); paint(); snowRun(); });
+    btn.addEventListener("click", () => { SNOW.on = !SNOW.on; store.set("ffx-snow", SNOW.on ? "" : "off"); paint(); run(); });
     paint();
   }
-  let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(snowSize, 200); });
-  document.addEventListener("visibilitychange", snowRun);
-  calmMotion.addEventListener?.("change", snowRun);
-  // moving the mouse stirs the air a little
-  let mx = null; addEventListener("pointermove", e => { if (e.pointerType !== "mouse") return; if (mx != null) SNOW.wind = Math.max(-2.2, Math.min(2.2, SNOW.wind + (e.clientX - mx) * .004)); mx = e.clientX; }, { passive: true });
-  snowSize(); snowRun();
-}
-function snowSize() {
-  const c = $(".snowfall"); if (!c) return;
-  c.width = innerWidth; c.height = innerHeight;
-  const want = Math.round(Math.min(150, Math.max(34, innerWidth * innerHeight / 11500)));
-  SNOW.flakes = Array.from({ length: want }, (_, i) => { const z = .35 + Math.random() * .65; return { x: Math.random() * c.width, y: Math.random() * c.height, z, r: .8 + z * 2.1, s: .35 + z * .95, p: Math.random() * 6.28 }; });
-}
-function snowRun() {
-  document.documentElement.classList.toggle("snow-off", !SNOW.on);
-  cancelAnimationFrame(SNOW.raf); SNOW.raf = 0;
-  if (!SNOW.on || document.hidden || calmMotion.matches) return;
-  const c = $(".snowfall"), g = c?.getContext("2d"); if (!g) return;
-  const step = now => {
-    SNOW.raf = requestAnimationFrame(step);
-    const dt = now - SNOW.last; if (dt < 30) return;          // about 30 frames a second is plenty for snow
-    SNOW.last = now; const f = Math.min(3, dt / 16.7);
-    SNOW.wind *= .985; g.clearRect(0, 0, c.width, c.height); g.fillStyle = "#fff";
-    for (const o of SNOW.flakes) {
-      o.p += .012 * f; o.y += o.s * f; o.x += (Math.sin(o.p) * .35 + SNOW.wind * o.z) * f;
-      if (o.y > c.height + 4) { o.y = -4; o.x = Math.random() * c.width; }
-      if (o.x > c.width + 4) o.x = -4; else if (o.x < -4) o.x = c.width + 4;
-      g.globalAlpha = .28 + o.z * .6; g.beginPath(); g.arc(o.x, o.y, o.r, 0, 6.283); g.fill();
-    }
-  };
-  SNOW.raf = requestAnimationFrame(step);
+  run();
 }
 // ---- hats: where each picture's head is, as a share of the frame (x, y, width, tilt). An unlisted picture goes without.
 const HAT_AT = { "Mina_card": [50, 20, 66, -5], "Pocket_card": [60, 20, 58, 8], "Silver_Gloat": [54, 14, 60, 7], "synth_card": [60, 20, 58, 8], "Doorman_card": [44, 12.5, 60, -9], "Venator_Critical_Health": [55, 17, 58, 6] };
@@ -3003,7 +3075,7 @@ function pulseOf(p, h) {
   return { p, streak, won: desc[0]?.won, form: desc.slice(0, 10), ahead, hits };
 }
 async function homePulse(box, d) {
-  const [hs, mc] = await Promise.all([Promise.all(d.players.map(p => hxAll(p.name).catch(() => null))), api("type=medal_case", 60000).catch(() => null), itemLib().catch(() => null)]);
+  const [hs, mc] = await Promise.all([Promise.all(d.players.map(p => hxAll(p.name).catch(() => null))), api("type=medal_case").catch(() => null), itemLib().catch(() => null)]);
   if (!box.isConnected) return;
   const P = d.players.map((p, i) => hs[i] && pulseOf(p, hs[i])).filter(Boolean);
   if (!P.length) { box.remove(); return; }
@@ -3080,8 +3152,10 @@ function almTogether(A) {
   </div>`;
 }
 async function viewAlmanac(soft, who) {
-  if (!soft) view.innerHTML = `<div class="head"><div><h1>${esc(t("The Fairfax Yearbook"))}</h1></div></div>${skeleton(5, 110)}`;
+  const mine = token;
+  if (!soft) waitWith(`<div class="head"><div><h1>${esc(t("The Fairfax Yearbook"))}</h1></div></div>${skeleton(5, 110)}`);
   const [d, A] = await Promise.all([siteData(), api("type=almanac", 300000)]);
+  if (mine !== token) return;
   A.players.forEach(p => { ALM.color[p.name] = p.color; });
   if (who) { const p = A.players.find(x => x.name.toLowerCase() === String(who).toLowerCase()); if (p) return almPlayer(A, p, d); }
   const sq = A.squad, P = A.players, decided = sq.wins + sq.losses;
@@ -3174,7 +3248,9 @@ function almPlayer(A, p, d) {
 // Same result in a shared game = same team; different results = they were on opposite sides.
 const VS_COLOR = ["#C9A227", "#2B6FA8"];
 const HXA = new WeakMap();   // the rows of a history that is still in memory are only unpacked once
-const hxAll = async name => { const h = await api(`type=history_all&player=${encodeURIComponent(name)}`, 60000); if (!HXA.has(h)) HXA.set(h, h.games.map(hxRow)); return { ...h, rows: HXA.get(h) }; };
+// a history only changes when its player has played again, or when the last game's rating was still being worked out
+const hxGood = name => (h, age) => { const last = player(name)?.last_game?.match_id, g = h.games || [], at = last ? g.findIndex(x => String(x[0]) === String(last)) : 0; return age < 6 * 36e5 && at >= 0 && (!g[at] || g[at][10] != null || g[at][9] === 3); };
+const hxAll = async name => { const h = await api(`type=history_all&player=${encodeURIComponent(name)}`, 60000, hxGood(name)); if (!HXA.has(h)) HXA.set(h, h.games.map(hxRow)); return { ...h, rows: HXA.get(h) }; };
 // head to head compares regular matchmade games: no Street Brawl, no custom lobbies; forgiven games are neither won nor lost
 const vsReal = r => r.mode === 0 || r.mode === 1;
 function vsSummary(rows) {
@@ -3341,8 +3417,8 @@ async function route(restoreY) {
   const tab = top === "match" ? "games" : ["p", "vs", "santa", "winter"].includes(top) ? "home" : ["wavelength", "imposter", "words"].includes(top) ? "play" : top === "b" ? "items" : top || "home";
   document.querySelectorAll(".tabs a").forEach(a => { if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   const me = ++token;
-  if (!soft) sbSet(false);
-  if (!soft && restoreY == null) window.scrollTo({ top: 0 });
+  if (!soft) { sbSet(false); touched = false; clearTimeout(redrawT); }
+  if (!soft && restoreY == null && me > 1) window.scrollTo({ top: 0 });
   if (!soft) { delete view.dataset.file; }
   view.classList.remove("news"); view.onclick = null; document.body.classList.remove("wide");
   if (!(["wavelength", "imposter", "words"].includes(top) && parts[1]) && WV.ws) wvClose();
@@ -3366,7 +3442,7 @@ async function route(restoreY) {
     else if (top === "play" && parts[1] === "words") await viewWordList();
     else if (top === "yearbook" || top === "almanac") await viewAlmanac(soft, parts[1]);
     else if (top === "memories") await viewMemories(soft);
-    else if (top === "play" && parts[1] === "questions") viewQuestions();
+    else if (top === "play" && parts[1] === "questions") await viewQuestions();
     else if (top === "play" && parts[1] === "whose") await viewWhose();
     else if (top === "play" || (["wavelength", "words", "imposter"].includes(top) && !parts[1])) await viewPlay();
     else if (top === "wavelength") await viewWavelength(soft, parts[1]);
@@ -3400,7 +3476,7 @@ document.addEventListener("click", e => {
   e.preventDefault();
   if (href !== location.pathname + location.search) navigate(href, false, e.target);
 });
-view.addEventListener("click", e => { if (e.target.closest("[data-retry]")) { memo.clear(); site = null; lastSection = null; route(); } });
+view.addEventListener("click", e => { if (e.target.closest("[data-retry]")) { forget(); site = null; lastSection = null; route(); } });
 view.addEventListener("keydown", e => {
   const tt = e.target.closest("[data-pic][tabindex]");
   if (tt && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openPicture(tt.dataset.pic, tt.dataset.cap, tt.dataset.full); }
@@ -3414,8 +3490,10 @@ if (location.hash.startsWith("#/")) history.replaceState({ y: 0 }, "", location.
 applyLang();
 snowInit();
 // keep the status line honest while the page stays open
-setInterval(() => { siteData(true).catch(() => {}); }, 120000);
-route();
+setInterval(() => { if (!document.hidden) grab("type=site_data").then(r => { if (r.changed) redraw(); }).catch(() => {}); }, 120000);
+// the masthead goes on the screen first, then the page; what it will need is already on its way
+siteData().catch(() => {});
+if (document.hidden) route(); else requestAnimationFrame(() => setTimeout(route));
 })();
 
 // Pointer-follow for the game slips and board cards: sets --mx/--my (-1..1) on the card under the mouse.

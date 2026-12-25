@@ -2,6 +2,10 @@
   "name": "deadlock-api-proxy",
   "private": true,
   "devDependencies": {
+    "acorn": "8.19.2",
+    "esbuild": "0.28.2",
+    "eslint-scope": "9.1.3",
+    "sharp": "0.35.5",
     "wrangler": "^4"
   }
 }

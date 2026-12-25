@@ -1,6 +1,5 @@
-// Where the face is in every hero's picture, so a round or square picture always shows the whole face and never a
-// slice of hair. Set by hand for each hero: [middle across, middle down, half the head's width] in % of the picture,
-// for the normal, the gloat and the critical art. A hero that isn't listed is cut from the top, as before.
+// Where the face is in every hero's picture: the clown nose and the monocle need to know. Set by hand for each hero:
+// [middle across, middle down, half the head's width] in % of the picture, for the normal, the gloat and the critical art.
 const FACES = {
   Abrams: [[57, 42, 42], [50, 39, 44], [57, 42, 42]],
   Apollo: [[62, 41, 38], [57, 40, 42], [58, 46, 40]],
@@ -53,12 +52,4 @@ function faceOf(url) {
   const m = /^(.+?)_(card_gloat|card_critical|card|Gloat|Critical)/i.exec(f); if (!m) return null;
   const h = HERO_FILE[m[1]] || (m[1] === "Bily" ? "Billy" : m[1]), F = FACES[h], k = /gloat/i.test(m[2]) ? 1 : /critical/i.test(m[2]) ? 2 : 0;
   return F && { at: F[k], W: FACE_SMALL.has(h) ? 240 : 280, H: FACE_SMALL.has(h) ? 320 : 380 };
-}
-// the part of the picture to cut out for a frame that is `ratio` times as wide as it's high (1 = square)
-function faceCut(url, ratio) {
-  const f = faceOf(url); if (!f) return "";
-  const [cx, cy, r] = f.at; let s = 2 * r / 100 * f.W, w = ratio >= 1 ? s * ratio : s, h = w / ratio;
-  if (w > f.W) { w = f.W; h = w / ratio; } if (h > f.H) { h = f.H; w = h * ratio; }
-  const x = Math.max(0, Math.min(f.W - w, cx / 100 * f.W - w / 2)), y = Math.max(0, Math.min(f.H - h, cy / 100 * f.H - h / 2));
-  return `&cx=${Math.round(x)}&cy=${Math.round(y)}&cw=${Math.floor(w)}&ch=${Math.floor(h)}&precrop`;
 }

@@ -3,11 +3,10 @@
   "name": "deadlock-api-proxy",
   "main": "worker.js",
 
-  // The website's files are bundled in as plain text (worker.js imports them).
-  "rules": [
-    { "type": "Text", "globs": ["**/site/*.html", "**/site/*.css", "**/site/*.js", "**/site/lib/*.js", "**/site/snd/*.js"], "fallthrough": true },
-    { "type": "Data", "globs": ["**/site/snd/*.mp3"], "fallthrough": true }
-  ],
+  // The website: tools/build.mjs turns site/ into small files in dist/ before every deploy, and Cloudflare serves
+  // those by itself (no Worker call, no CPU time). Everything else goes to the Worker.
+  "build": { "command": "node tools/build.mjs" },
+  "assets": { "directory": "./dist/public", "binding": "ASSETS", "html_handling": "none", "not_found_handling": "none" },
   "compatibility_date": "2026-06-08",
 
   // Keep any plain-text variables set in the dashboard. Secrets
