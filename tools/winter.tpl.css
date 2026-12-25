@@ -9,7 +9,7 @@ html{background:#10222F}
 body{background:none}
 /* the night outside: sky, far pines, near pines. It stays put while the page scrolls */
 body::before,body::after{content:"";position:fixed;inset:0;z-index:-3;pointer-events:none}
-body::before{background:radial-gradient(900px 520px at 78% -8%,rgba(190,222,242,.20),transparent 70%),linear-gradient(#0A1621,#122A3B 55%,#21465E)}
+body::before{background:radial-gradient(900px 520px at 78% -8%,rgba(190,222,242,.20),transparent 70%),linear-gradient(var(--sky-1,#0A1621),var(--sky-2,#122A3B) 55%,var(--sky-3,#21465E))}
 body::after{z-index:-2;background:@NEAR@ repeat-x 30% 100%/1240px 240px,@FAR@ repeat-x 0 calc(100% - 14px)/900px 210px}
 /* the falling snow is painted by draw.js in a thread of its own. It stays behind the page: over the text it looked like dirt */
 .snowfall{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}

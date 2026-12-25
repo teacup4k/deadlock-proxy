@@ -405,7 +405,7 @@ async function viewWinter() {
 const SB = { on: false, hits: {}, bans: [], pend: {}, times: [], timer: 0 };
 const banOf = nm => SB.bans.find(b => b.name === nm && b.until > Date.now());
 const banTime = b => new Date(b.until).toLocaleString("en-GB", { weekday: "long", hour: "2-digit", minute: "2-digit" });
-const banWhy = (b, third) => b.why === "fast" ? t("One click every {n} ms, which no finger can do.", { n: b.gap }) : t(third ? "Every click came {n} ms after the last." : "Your clicks came exactly {n} ms apart, over and over.", { n: n(b.gap) });
+const banWhy = (b, third) => b.why === "office" ? t("teacup said so.") : b.why === "fast" ? t("One click every {n} ms, which no finger can do.", { n: b.gap }) : t(third ? "Every click came {n} ms after the last." : "Your clicks came exactly {n} ms apart, over and over.", { n: n(b.gap) });
 function splatPath() {
   const n0 = 13, pts = Array.from({ length: n0 }, (_, i) => { const a = (i + Math.random() * .5) / n0 * 6.283, r = i % 2 ? 24 + Math.random() * 6 : 34 + Math.random() * 13; return [50 + Math.cos(a) * r, 50 + Math.sin(a) * r]; });
   const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], f = v => v.map(x => x.toFixed(1)).join(" ");
@@ -420,7 +420,7 @@ function sbTally() {
   const count = nm => Object.values(SB.hits[nm] || {}).reduce((a, x) => a + x, 0), bans = SB.bans.filter(b => b.until > Date.now()), thrown = {};
   for (const m of Object.values(SB.hits)) for (const [nm, c] of Object.entries(m)) thrown[nm] = (thrown[nm] || 0) + c;
   const arm = Object.entries(thrown).sort((a, b) => b[1] - a[1])[0];
-  el.innerHTML = `<b>${esc(t("Snowballs taken"))}</b>${site.players.map(p => { const by = Object.entries(SB.hits[p.name] || {}).sort((a, b) => b[1] - a[1]); return `<span ${by.length ? tip(by.map(([nm, x]) => `${esc(nm)} <b>${n(x)}</b>`).join("<br>")) : ""}>${face(p.name, 56)}<i>${esc(p.name)}</i><b>${n(count(p.name))}</b></span>`; }).join("")}${arm ? `<em>${esc(t("{name} throws the most: {n}", { name: arm[0], n: n(arm[1]) }))}</em>` : ""}${bans.map(b => `<em class="sb-ban">${esc(t("{name} is banned until {d} for using an auto clicker", { name: b.name, d: banTime(b) }))}</em>`).join("")}`;
+  el.innerHTML = `<b>${esc(t("Snowballs taken"))}</b>${site.players.map(p => { const by = Object.entries(SB.hits[p.name] || {}).sort((a, b) => b[1] - a[1]); return `<span ${by.length ? tip(by.map(([nm, x]) => `${esc(nm)} <b>${n(x)}</b>`).join("<br>")) : ""}>${face(p.name, 56)}<i>${esc(p.name)}</i><b>${n(count(p.name))}</b></span>`; }).join("")}${arm ? `<em>${esc(t("{name} throws the most: {n}", { name: arm[0], n: n(arm[1]) }))}</em>` : ""}${bans.map(b => `<em class="sb-ban">${esc(t(b.why === "office" ? "{name} sits out until {d}, by order of the office" : "{name} is banned until {d} for using an auto clicker", { name: b.name, d: banTime(b) }))}</em>`).join("")}`;
 }
 async function sbFlush() {
   const hits = SB.pend, times = SB.times; SB.pend = {}; SB.times = []; SB.timer = 0; if (!times.length) return;
@@ -434,7 +434,7 @@ async function sbFlush() {
 }
 function sbBanned(b) {
   document.querySelector("dialog.sb-dlg")?.remove(); const d = document.createElement("dialog"); d.className = "sb-dlg";
-  d.innerHTML = `<h2>${esc(t("Caught cheating in a snowball fight"))}</h2><p>${esc(banWhy(b))} ${esc(t("That's a machine, so you're out for 24 hours, and what it threw doesn't count."))}</p><p><b>${esc(t("You can throw again {d}.", { d: banTime(b) }))}</b></p><button class="btn solid" type="button">${esc(t("Fair enough"))}</button>`;
+  d.innerHTML = `<h2>${esc(t(b.why === "office" ? "You're on the bench" : "Caught cheating in a snowball fight"))}</h2><p>${esc(b.why === "office" ? t("teacup has you sitting this one out.") : `${banWhy(b)} ${t("That's a machine, so you're out for 24 hours, and what it threw doesn't count.")}`)}</p><p><b>${esc(t("You can throw again {d}.", { d: banTime(b) }))}</b></p><button class="btn solid" type="button">${esc(t("Fair enough"))}</button>`;
   document.body.append(d); d.addEventListener("click", e => { if (e.target === d || e.target.closest("button")) d.close(); }); d.addEventListener("close", () => d.remove()); d.showModal();
 }
 async function sbToggle() {

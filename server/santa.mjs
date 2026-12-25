@@ -99,5 +99,9 @@ export class Santa {
     if (b.action === "thanks") { await save({ ...g, thanks: clean(b.text, 120) }); return { ok: true }; }
     return bad("Unknown request.");
   }
+  // for the office: what's inside and who made it stays a secret there too, until it's been opened (and guessed)
+  forOffice(now = Date.now() / 1000) { return { opens_at: this.openAt, first: SANTA_OPEN, moved: !!this.s.open_at, list: [...this.g.values()].sort((a, b) => b.at - a.at).map(g => g.opened_at ? { ...this.pub(g, now), at: g.at } : { id: g.id, to: g.to, tag: g.tag, wrap: g.wrap, at: g.at }) }; }
+  async sweep(id) { const ids = id ? [id] : [...this.g.keys()]; if (id && !this.g.has(id)) return { error: "That gift isn't here any more.", status: 404 }; for (const k of ids) this.g.delete(k); for (let i = 0; i < ids.length; i += 100) await this.st.delete(ids.slice(i, i + 100).map(k => `gift:${k}`)); return { ok: true, did: ids.length }; }
+  async redraw() { this.s.draw = drawNames(this.names); await this.st.put("santa", this.s); return { ok: true }; }
   async setOpen(ts) { this.s.open_at = ts === null ? null : int(ts, 1.79e9, 1.82e9, SANTA_OPEN); await this.st.put("santa", this.s); }
 }

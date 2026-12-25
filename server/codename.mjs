@@ -76,7 +76,7 @@ export const cardPicGet = async (st, id) => /^[a-z0-9]{1,16}$/.test(id) ? (await
 
 // ---------- one table ----------
 // team 0 is the Hidden King (amber), team 1 the Archmother (sapphire); key: 0, 1, "n" (nobody), "x" (assassin)
-export const cnInit = s => { s.cw ||= { mode: "easy", timer: 0, seats: {}, board: [], phase: "lobby" }; return s.cw; };
+export const cnInit = s => { s.cw ||= { mode: "easy", timer: s.rules?.easy ?? 0, seats: {}, board: [], phase: "lobby" }; return s.cw; };
 const NAMES = ["Hidden King", "Archmother"];
 const seatOf = (s, id) => s.cw.seats[id] || null;
 const onTeam = (s, on, t, role) => s.players.filter(p => on.has(p.id) && seatOf(s, p.id)?.t === t && (!role || seatOf(s, p.id).r === role));
@@ -131,8 +131,8 @@ export function cnMessage(s, on, me, m, now = Date.now()) {
     cw.seats[me] = { t, r }; return true;
   }
   if (m.t === "settings" && idle) {
-    if (LISTS.includes(m.mode)) { cw.mode = m.mode; cw.timer = CN_MODES[m.mode].timer; }
-    if (TIMERS.includes(Number(m.timer))) cw.timer = Number(m.timer);
+    if (LISTS.includes(m.mode)) { cw.mode = m.mode; cw.timer = s.rules?.[m.mode] ?? CN_MODES[m.mode].timer; }
+    if (TIMERS.includes(Number(m.timer)) || s.rules && [s.rules.easy, s.rules.hard].includes(Number(m.timer))) cw.timer = Number(m.timer);
     return true;
   }
   if (m.t === "shuffle" && idle) { const ids = shuffle(s.players.filter(p => on.has(p.id)).map(p => p.id)); cw.seats = {}; ids.forEach((id, i) => { cw.seats[id] = { t: i % 2, r: i < 2 ? "spy" : "op" }; }); return true; }

@@ -15,15 +15,15 @@
 
   const KIND = {
     // ---------- snow: every flake sways on its own, near ones fall faster, and a quick mouse blows them aside ----------
-    snow() {
+    snow({ flakes = 1 } = {}) {
       let F = [], N = [], W = 0, H = 0, wind = 0, S = [];
       const near = i => ({ x: ((i * 37 + 9) % 100) / 100 * W, y: R() * H, p: R() * TAU, r: (3 + i % 3) / 2, s: 1.06 * H / ((13 + (i * 5) % 11) * 60) });
       return {
         size(w, h, q) {
-          const first = !W; W = w; H = h; const want = Math.round(Math.min(150, Math.max(34, w * h / 11500)));
+          const first = !W; W = w; H = h; const want = Math.round(Math.min(150, Math.max(34, w * h / 11500)) * flakes);
           if (first || Math.abs(want - F.length) > 3) F = Array.from({ length: want }, () => { const z = .35 + R() * .65; return { x: R() * W, y: R() * H, z, k: Math.round((z - .35) / .65 * 11), s: .35 + z * .95, p: R() * TAU }; });
           else for (const o of F) { o.x = Math.min(o.x, W); o.y = Math.min(o.y, H); }
-          N = Array.from({ length: w < 700 ? 6 : 12 }, (_, i) => near(i));
+          N = Array.from({ length: Math.round((w < 700 ? 6 : 12) * Math.min(1.5, flakes)) }, (_, i) => near(i));
           S = Array.from({ length: 12 }, (_, k) => { const z = .35 + k / 11 * .65; return dot(.8 + z * 2.1, q, g => { g.fillStyle = `rgba(255,255,255,${.28 + z * .6})`; disc(g, .8 + z * 2.1); }); });
           S.near = [1.5, 2, 2.5].map(r => dot(r + 5, q, g => { g.shadowColor = "rgba(120,160,190,.55)"; g.shadowBlur = 3 * q; g.fillStyle = "rgba(255,255,255,.85)"; disc(g, r); }));
         },

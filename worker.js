@@ -1,9 +1,10 @@
 // the website: tools/build.mjs makes dist/ out of site/ before every deploy
-import { PAGE, FILES, APP, PARTS, ART, FONT } from "./dist/site.mjs";
+import { PAGE, FILES, APP, PARTS, ART, FONT, DYED, OFFICE } from "./dist/site.mjs";
 // what the Durable Object does for the gifts, the builds and the word game
 import { Santa, SANTA_OPEN } from "./server/santa.mjs";
 import { Builds, fromGame, countItems } from "./server/builds.mjs";
-import { notesOf, noteWrite, closesAt } from "./server/yearbook.mjs";
+import { notesOf, noteWrite, noteDrop, closesAt, BOOK_CLOSES } from "./server/yearbook.mjs";
+import { Office, EMPTY as NO_BOOK, POSTS as POST_KINDS, dressPage, dressPost } from "./server/admin.mjs";
 import { cnInit, cnView, cnMessage, cnMissing, cnDeal, cnTimeUp, cardsOf, cardsEdit, cardsFirst, cardsPublic, cardPicPut, cardPicGet, CARD_EDITORS } from "./server/codename.mjs";
 // ============================================================
 // GLOBAL CONFIGURATION & TUNING
@@ -6211,7 +6212,22 @@ const MEDAL_ITEM_DEFAULT = {
   first_blood: "Close Quarters", pickpocket: "Restorative Shot"
 };
 const MEDAL_ITEMS_KEY = "site:medal_items:v1";
-for (const b of BADGES_V2) { b.orig_name = b.name; if (MEDAL_ITEM_DEFAULT[b.id]) b.name = MEDAL_ITEM_DEFAULT[b.id]; }
+for (const b of BADGES_V2) { b.orig_name = b.name; b.orig_desc = b.desc; if (MEDAL_ITEM_DEFAULT[b.id]) b.name = MEDAL_ITEM_DEFAULT[b.id]; }
+// ---- what teacup changed in the office (/admin, server/admin.mjs) ----
+// It's in the lobby object. Each copy of the worker remembers it for half a minute and leaves it in the data centre's own cache for the next
+// copy, so a page hardly ever waits for it: what's there is used, and a newer one is fetched behind the visitor's back.
+const BOOK_MEM = { v: null, at: 0, busy: 0 };
+const bookTake = v => { if (v?.words && (v.rev || 0) >= (BOOK_MEM.v?.rev || 0)) BOOK_MEM.v = v; BOOK_MEM.at = Date.now(); return BOOK_MEM.v || NO_BOOK; };
+async function siteBook(env, want = 0) {
+  if (!env?.WAVE) return NO_BOOK; const near = `office:${isTestSite(env) ? "test" : "site"}`;
+  if (!BOOK_MEM.v) { const v = await edgeGet(near); if (v?.words && !BOOK_MEM.v) BOOK_MEM.v = v; }
+  const v = BOOK_MEM.v, now = Date.now(), behind = want > (v?.rev || 0) && want < now / 1000 + 600 && now - BOOK_MEM.at > 1500;   // teacup just changed something (a cookie says so)
+  if (v && !behind && (now - BOOK_MEM.at < 30000 || now - BOOK_MEM.busy < 5000)) return v;
+  BOOK_MEM.busy = now;
+  const ask = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/book").then(r => r.json()).then(b => edgePut(near, bookTake(b))).catch(() => {});
+  if (v && !behind && env.CTX) env.CTX.waitUntil(ask); else await siteTimeout(ask, 1200, null);
+  return BOOK_MEM.v || NO_BOOK;
+}
 async function applyMedalItems(env, force) {
   let o = memoryCache.get(MEDAL_ITEMS_KEY);
   if (force || !o || Date.now() - o.t > 60000) {
@@ -6220,7 +6236,8 @@ async function applyMedalItems(env, force) {
     o = { t: Date.now(), map }; memoryCache.set(MEDAL_ITEMS_KEY, o);
   }
   const eff = { ...MEDAL_ITEM_DEFAULT, ...o.map };
-  for (const b of BADGES_V2) b.name = eff[b.id] || b.orig_name;
+  const mine = (await siteBook(env)).medals;   // and a name or description of teacup's own goes before all of that
+  for (const b of BADGES_V2) { b.name = mine[b.id]?.n || eff[b.id] || b.orig_name; b.desc = mine[b.id]?.d || b.orig_desc; }
   return eff;
 }
 async function saveMedalItems(request, env) {
@@ -7219,7 +7236,9 @@ function botGhostVariables(kind, payload) {
   };
   return Object.entries(v).map(([k, val]) => ({ name: k, variable: `{${k}}`, value: val }));
 }
-async function sendGamePost(env, kind, hook, payload) {
+async function sendGamePost(env, kind, hook, payload, as = kind) {
+  const mine = (await siteBook(env)).posts[as]; if (mine?.off) return true;   // switched off in the office: counts as sent, so it isn't sent later either
+  payload = dressPost(mine, payload);
   const warm = payload.embeds?.[0]?.image?.url;
   if (!viaBotGhost(env)) return postToWebhook(hook, payload, warm);
   if (warm) { try { await fetch(warm, { cf: { cacheTtl: 3600 } }); } catch (e) {} }
@@ -9823,7 +9842,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "99";
+const SITE_BUILD = "100";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10262,6 +10281,10 @@ const SITE_MANIFEST = {
 const PREVIEW_BOTS = /discordbot|twitterbot|facebookexternalhit|slackbot|telegrambot|whatsapp|linkedinbot|embedly|redditbot|skypeuripreview|vkshare|mastodon/i;
 const attr = v => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 async function sitePreview(url, env, ctx) {
+  const m = await previewOf(url, env, ctx), mine = (await siteBook(env)).meta, path = url.pathname.replace(/\/+$/, "") || "/", x = mine[path] || (m ? null : mine["/"]);
+  return x ? { url: `https://fairfaxstats.com${url.pathname}`, title: "Fairfax Squad Ledger", desc: "Match history, medals, ranks and the weekly report for the squad.", ...m, ...(x.t ? { title: x.t } : {}), ...(x.d ? { desc: x.d } : {}) } : m;
+}
+async function previewOf(url, env, ctx) {
   const parts = url.pathname.split("/").filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch (e) { return x; } });
   const top = parts[0] || "";
   const base = { url: `https://fairfaxstats.com${url.pathname}` };
@@ -10301,12 +10324,12 @@ async function sitePreview(url, env, ctx) {
   }
   return null;
 }
-const OWN_PATH = /^\/(auth|assets|a|i|wavelength\/(rooms|cards|ws)|snowballs|winter\/settings|santa\/box|play\/cards|yearnotes|robots\.txt|manifest\.webmanifest)(\/|$)/;   // not pages
+const OWN_PATH = /^\/(auth|assets|a|i|wavelength\/(rooms|cards|ws)|snowballs|winter\/settings|santa\/box|play\/cards|yearnotes|site\/(admin|file)|robots\.txt|manifest\.webmanifest)(\/|$)/;   // not pages
 // what a page is going to ask for: named in the page's head, so the browser fetches it while the script is still on its way.
 // A browser that has been here before shows what it kept (ffx_k) and only asks whether there's news.
 const PAGE_DATA = { "": ["type=site_data", "type=medal_case", "type=memories", ...Object.values(SQUAD_MAP).map(n => `type=history_all&player=${encodeURIComponent(n)}`)], games: ["type=site_data"], medals: ["type=site_data", "type=medal_case"], weekly: ["type=site_data", "type=weekly_report"],
   boards: ["type=site_data"], memories: ["type=site_data", "type=memories"], p: ["type=site_data"], match: ["type=site_data"], yearbook: ["type=site_data", "type=almanac"], play: ["type=site_data"], vs: ["type=site_data"], items: ["type=site_data"] };
-function sitePage(url, env, request, m = null) {
+async function sitePage(url, env, request, m = null) {
   const [, top = "", ...rest] = url.pathname.split("/"), data = [...(PAGE_DATA[top] || [])], known = /(^|;\s*)ffx_k=1/.test(request.headers.get("Cookie") || "");
   if (top === "yearbook" && /^20\d\d$/.test(rest[0] || "")) data[1] = `type=almanac&year=${rest[0]}`;
   if (top === "p" || top === "vs") for (const x of rest.slice(0, top === "p" ? 1 : 2)) { const nm = Object.values(SQUAD_MAP).find(v => v.toLowerCase() === x.toLowerCase()); if (nm) data.push(`type=history_all&player=${encodeURIComponent(nm)}`); }
@@ -10320,6 +10343,7 @@ function sitePage(url, env, request, m = null) {
     if (m.image) html = html.replace(/(<meta property="og:image" content=")[^"]*/, (_, a) => a + attr(m.image));
   }
   if (isTestSite(env)) html = html.replace("<title>", "<title>TEST · ").replace(/<body([^>]*)>/, `<body$1><style>.testbit{position:fixed;left:10px;bottom:10px;z-index:99999;padding:7px 13px;border-radius:999px;background:#B02A20;color:#FFFDF7;font:700 14px/1.2 sans-serif;text-decoration:none;box-shadow:0 3px 12px rgba(0,0,0,.45)}@media(max-width:900px){.testbit{position:absolute;left:auto;right:8px;bottom:auto;top:6px;padding:5px 11px;font-size:12px}}</style><a class="testbit" href="https://fairfaxstats.com/">TEST SITE · build ${SITE_BUILD} · open the live one</a>`);
+  html = dressPage(html, await siteBook(env, num(readCookie(request, "ffx_rev"))), { path: url.pathname, seen: readCookie(request, "ffx_n") || "", dyed: DYED });
   // the page is always asked for: it names the files, and those are kept for a year
   return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": isTestSite(env) ? "no-store" : "no-cache", ...SITE_SECURITY_HEADERS } });
 }
@@ -10407,7 +10431,7 @@ async function siteAsset(path, env) {
   return new Response(r.body, { status: r.status, headers: h });
 }
 // which part of the script a page needs (PAGES in tools/build.mjs): the browser is told at once, so it's there when it's wanted
-const PAGE_PART = { games: "games", match: "match", p: "player", boards: "boards", weekly: "weekly", medals: "medals", memories: "memories", items: "items", b: "builds", play: "party", wavelength: "party", imposter: "party", codename: "codename", words: "codename", edit: "cards", yearbook: "book", almanac: "book", vs: "vs", santa: "santa", winter: "winter", test: "test" };
+const PAGE_PART = { games: "games", match: "match", p: "player", boards: "boards", weekly: "weekly", medals: "medals", memories: "memories", items: "items", b: "builds", play: "party", wavelength: "party", imposter: "party", codename: "codename", words: "codename", edit: "cards", yearbook: "book", almanac: "book", vs: "vs", santa: "santa", winter: "winter", test: "test", admin: "admin" };
 function partLinks(pathname) {
   const [a, b] = pathname.split("/").filter(Boolean), first = a === "items" && b === "build" ? "builds" : a === "play" && b === "words" ? "cards" : PAGE_PART[a], all = new Set();
   (function take(p) { if (!PARTS[p] || all.has(p)) return; all.add(p); (PARTS[p].on || []).forEach(take); })(first);
@@ -10546,7 +10570,7 @@ export default {
 
   // --- DISCORD / BOTGHOST REQUEST HANDLER ---
   async fetch(request, env, ctx) {
-    env = countingEnv(env, { puts: 0, failed: 0 });
+    env = countingEnv(env, { puts: 0, failed: 0 }); env.CTX = ctx;
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
     useApiKey(env);
     const url = new URL(request.url);
@@ -10577,11 +10601,12 @@ export default {
       const lobby = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)), j401 = (error, status) => new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
       if (request.method !== "POST") return lobby.fetch("https://wave/snow");
       const b = await request.json().catch(() => ({})), names = Object.values(SQUAD_MAP), u = await sessionUser(request, env);
-      const from = u?.name;
+      const from = u?.name, rule = (await siteBook(env)).snow;
       if (!from) return j401("Sign in with Discord to throw snowballs.", 401);
+      if (rule.off) return j401("No snowballs right now.", 409);
       const hits = {}, times = (Array.isArray(b.times) ? b.times : []).map(Number).filter(v => Number.isFinite(v) && v > 0).slice(-120);
       for (const nm of names) { const c = Math.min(60, Math.max(0, Math.floor(Number(b.hits?.[nm]) || 0))); if (c) hits[nm] = c; }
-      return lobby.fetch("https://wave/snow", { method: "POST", body: JSON.stringify({ from, hits, times }) });
+      return lobby.fetch("https://wave/snow", { method: "POST", body: JSON.stringify({ from, hits, times, free: rule.free === true }) });
     }
     // Winter settings: where the hats sit and when the gifts open. Everyone reads them, only teacup changes them.
     if (url.pathname === "/winter/settings" && env.WAVE) {
@@ -10589,6 +10614,14 @@ export default {
       if (request.method === "POST" && !can) return new Response(JSON.stringify({ error: "Only teacup can change these." }), { status: 403, headers: { "Content-Type": "application/json" } });
       const r = await lobby.fetch("https://wave/winter", request.method === "POST" ? { method: "POST", body: JSON.stringify(await request.json().catch(() => ({}))) } : undefined), v = await r.json();
       return new Response(JSON.stringify({ ...v, can_edit: can, demo: demo || undefined }), { status: r.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+    }
+    // The office: teacup's own page to change the site with. Only teacup gets an answer; what may be changed is decided in server/admin.mjs
+    if (url.pathname === "/site/admin" && env.WAVE) return handleOffice(request, env, ctx);
+    if (url.pathname.startsWith("/site/file/") && env.WAVE) {   // a picture or sound teacup put up. It never changes under the same address
+      const id = url.pathname.slice(11), edge = globalThis.caches?.default, key = new Request(`${url.origin}/site/file/${id}`), kept = await edge?.match(key).catch(() => null); if (kept) return kept;
+      const r = await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch(`https://wave/sitefile?id=${encodeURIComponent(id)}`); if (!r.ok) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+      const res = new Response(await r.arrayBuffer(), { headers: { "Content-Type": r.headers.get("Content-Type"), "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" } });
+      if (edge) ctx.waitUntil(edge.put(key, res.clone()).catch(() => {})); return res;
     }
     // Secret Santa and the cards of Code Name: kept in the lobby object. Who's asking is decided here, from the cookie, never
     // from what the page says; what they may do is decided in server/*.mjs.
@@ -10625,6 +10658,9 @@ export default {
       const who = await whoIs(request, env);
       if (!who) { const [client, server] = Object.values(new WebSocketPair()); server.accept(); server.send('{"t":"door"}'); server.close(4401, "Sign in or join as a guest"); return new Response(null, { status: 101, webSocket: client }); }
       const req = new Request(request); req.headers.set("X-Who", encodeURIComponent(JSON.stringify(who)));
+      const G = (await siteBook(env)).games, gk = game === "codename" || game === "imposter" ? game : "wavelength";
+      if (G.off?.includes(gk) && !who.admin) { const [client, server] = Object.values(new WebSocketPair()); server.accept(); server.send(JSON.stringify({ t: "err", text: "This game is put away for now." })); server.close(4403, "Put away"); return new Response(null, { status: 101, webSocket: client }); }
+      req.headers.set("X-Rules", encodeURIComponent(JSON.stringify(G.rules?.[gk] || {})));
       if (game === "codename") return env.WAVE.get(env.WAVE.idFromName(`cw:${room}`)).fetch(req);
       if (game === "imposter") {
         const ref = await siteTimeout(buildWaveReference(env, ctx), 4000, { heroes: [], items: [] });
@@ -12215,7 +12251,7 @@ async function runAlmanacPost(env, ctx) {
   const c = await discordCard("almanac", new URLSearchParams(`year=${year}`), env, ctx, PUBLIC_ORIGIN);
   if (c.error) return { error: c.error };
   const ok = await sendGamePost(env, "share", hook, { content: "", allowed_mentions: { parse: [] }, embeds: [{ title: c.title, url: c.url, description: `The book of ${year} is closed and on the shelf. Take it down and read what everyone wrote in it.\n\n${c.description}`, color: c.color, image: { url: c.image },
-    footer: { text: `Happy new year from the ledger · ${c.footer}` }, timestamp: new Date().toISOString() }] });
+    footer: { text: `Happy new year from the ledger · ${c.footer}` }, timestamp: new Date().toISOString() }] }, "almanac");
   if (ok) await kv.put(key, "1", { expirationTtl: 60 * 86400 });
   return { posted: ok };
 }
@@ -12605,6 +12641,7 @@ async function handleDiscordPost(request, env, ctx, headers) {
   if (request.method !== "POST") return bad(405, "Use POST.");
   const u = await sessionUser(request, env);
   if (!u) return bad(401, "Sign in with Discord to post to the squad's channel.");
+  if ((await siteBook(env)).posts.share?.off) return bad(409, "Posting from the site is switched off for now.");
   const hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL || env.NEW_GAME_WEBHOOK_URL;
   if (!viaBotGhost(env) && !hook) return bad(400, "The bot's webhook isn't set up yet.");
   const last = memoryCache.get(`dcpost:${u.id}`);
@@ -12620,7 +12657,7 @@ async function handleDiscordPost(request, env, ctx, headers) {
   const payload = { content: "", allowed_mentions: { parse: [] },
     embeds: [{ title: c.title, url: c.url, description: c.description || undefined, color: c.color, image: { url: c.image }, footer: { text: `Posted by ${u.name} from fairfaxstats.com` }, timestamp: new Date().toISOString() },
       ...(c.image_2 ? [{ color: c.color, image: { url: c.image_2 } }] : [])] };
-  const ok = await sendGamePost(env, c.kind === "weekly" ? "weekly" : "share", hook, payload);
+  const ok = await sendGamePost(env, c.kind === "weekly" ? "weekly" : "share", hook, payload, "share");
   if (ok && kv) { try { await kv.put(dayKey, String(today + 1), { expirationTtl: 2 * 86400 }); } catch (e) {} }
   return ok ? new Response(JSON.stringify({ posted: true, title: c.title }), { headers: { ...headers, "Cache-Control": "no-store" } }) : bad(502, "The bot didn't take it. Try again in a minute.");
 }
@@ -12867,6 +12904,30 @@ function snowCheat(times) {
   }
   return null;
 }
+// /site/admin: GET is everything the office shows, a POST is one change ({ a: what, ... }) or, with ?file=<name>, an upload.
+async function handleOffice(request, env, ctx) {
+  const out = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }), url = new URL(request.url), u = await sessionUser(request, env);
+  if (!u?.admin) return out({ error: u ? "Only teacup has the key to this room." : "Sign in with Discord first." }, u ? 403 : 401);
+  const from = request.headers.get("Origin"), lobby = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)); if (request.method === "POST" && from && new URL(from).host !== url.host) return out({ error: "That came from another site." }, 403);
+  if (request.method === "POST" && url.searchParams.has("file")) {
+    if (num(request.headers.get("Content-Length")) > 1.9e6) return out({ error: "That file is too heavy: 1.8 MB at most." }, 413);
+    const r = await lobby.fetch(`https://wave/sitefile?name=${encodeURIComponent(url.searchParams.get("file").slice(0, 120))}`, { method: "POST", body: await request.arrayBuffer() }); return out(await r.json(), r.status);
+  }
+  const b = request.method === "POST" ? await request.json().catch(() => ({})) : { a: "all" }, hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL || env.NEW_GAME_WEBHOOK_URL, posting = viaBotGhost(env) || !!hook;
+  if (b.a === "icon") { await ensureOfficialHeroArt(env, ctx); const r = await setPlayerIcon(env, { name: b.name, hero_id: b.hero_id, art: b.art }); memoryCache.delete("site_data:memo"); return out(r.body, r.status); }
+  if (b.a === "say") {   // teacup's own words in the squad's channel, said by the bot
+    const cut = (v, n) => String(v || "").trim().slice(0, n), title = cut(b.title, 250), text = cut(b.text, 3900), pic = /^own:[a-z0-9]+$/.test(b.image || "") ? `${SITE_ORIGIN}/site/file/${b.image.slice(4)}` : /^https:\/\/\S+$/.test(b.image || "") ? b.image : "";
+    if (!title && !text) return out({ error: "Write something first." }, 400); if (!posting) return out({ error: isTestSite(env) ? "The test site has no way to reach Discord. On the real site this goes to your channel." : "The bot's webhook isn't set up yet." }, 409);
+    const last = memoryCache.get("office:say"); if (last && Date.now() - last < 15000) return out({ error: "One every 15 seconds." }, 429); memoryCache.set("office:say", Date.now());
+    const all = b.ping === "everyone", ok = await sendGamePost(env, "share", hook, { content: all ? "@everyone" : "", allowed_mentions: { parse: all ? ["everyone"] : [] }, embeds: [{ title: title || "Fairfax", url: /^https:\/\/\S+$/.test(b.link || "") ? b.link : SITE_ORIGIN, description: text || undefined, color: /^#[0-9a-f]{6}$/i.test(b.color || "") ? parseInt(b.color.slice(1), 16) : 0xD4A62A, ...(pic ? { image: { url: pic } } : {}), footer: { text: cut(b.footer, 120) || "Fairfax" }, timestamp: new Date().toISOString() }] }, "own");
+    return ok ? out({ ok: true }) : out({ error: "The bot didn't take it. Try again in a minute." }, 502);
+  }
+  const r = await lobby.fetch("https://wave/admin", { method: "POST", body: JSON.stringify({ ...b, who: u.name }) }), j = await r.json();
+  if (j.book) { await edgePut(`office:${isTestSite(env) ? "test" : "site"}`, bookTake(j.book)); await applyMedalItems(env); memoryCache.delete("site_data:memo"); }
+  if (b.a === "all") Object.assign(j, { build: SITE_BUILD, office: OFFICE, test: isTestSite(env), posting, squad: Object.values(SQUAD_MAP), medals: BADGES_V2.map(x => ({ id: x.id, tier: x.tier, name: { ...MEDAL_ITEM_DEFAULT, ...memoryCache.get(MEDAL_ITEMS_KEY)?.map }[x.id] || x.orig_name, was: x.orig_name, how: x.orig_desc })),
+    keys: Object.fromEntries(["BOTGHOST_WEBHOOK_URL", "BOTGHOST_API_KEY", "BOTGHOST_WEEKLY_WEBHOOK_URL", "DEADLOCK_API_KEY", "STEAM_API_KEY", "CF_API_TOKEN", "DISCORD_CLIENT_SECRET", "SESSION_SECRET"].map(k => [k, !!env[k]])) });
+  return out(j, r.status);
+}
 // Every room tells the lobby who's in it, so the Wavelength page can list live games to join.
 async function waveReport(env, info) { try { await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/report", { method: "POST", body: JSON.stringify(info) }); } catch (e) {} }
 export class WaveRoom {
@@ -12941,7 +13002,7 @@ export class WaveRoom {
     const s = this.s, on = this.online(), I = s.imp || {}, reveal = s.phase === "reveal";
     const amImp = I.imposter === forId;
     return { t: "state", game: "imposter", code: s.code, phase: s.phase, round: s.round, you: forId,
-      category: I.category || "heroes", rounds: I.rounds || 2, n: I.n || I.rounds || 2, turnAt: I.turnAt || 0, now: Date.now(), cat: s.phase === "lobby" ? null : I.cat || I.category || "heroes",
+      category: I.category || "heroes", min: s.rules?.min || 3, rounds: I.rounds || s.rules?.rounds || 2, n: I.n || I.rounds || 2, turnAt: I.turnAt || 0, now: Date.now(), cat: s.phase === "lobby" ? null : I.cat || I.category || "heroes",
       secret: reveal || (!amImp && s.phase !== "lobby") ? I.secret || null : null, imposter: reveal ? I.imposter : null, amImposter: s.phase !== "lobby" && amImp,
       order: I.order || [], turn: I.turn || 0, current: s.phase === "clues" ? this.impCurrent() : null, accused: s.phase === "guess" || reveal ? I.accused || null : null, why: reveal ? I.why || null : null, clues: I.clues || [], voted: Object.keys(I.votes || {}), votes: reveal ? I.votes || {} : {},
       guess: reveal ? I.guess || null : null, result: reveal ? I.result || null : null,
@@ -12983,12 +13044,12 @@ export class WaveRoom {
     }
     if (m.t === "start" && (s.phase === "lobby" || s.phase === "reveal")) {
       const active = s.players.filter(p => on.has(p.id)).map(p => p.id);
-      if (active.length < 3) return false;
+      if (active.length < (s.rules?.min || 3)) return false;
       const W = s.words || {}, cat = I.category || "heroes";
       const pool = cat === "items" ? W.items : cat === "mixed" ? [...(W.heroes || []), ...(W.items || [])] : W.heroes;
       const list = (pool && pool.length ? pool : ["Haze", "Abrams", "Seven", "Lash", "Infernus", "Wraith", "Paradox", "Vyper"]).filter(w => w !== I.secret);
       Object.assign(I, { secret: list[Math.floor(Math.random() * list.length)], imposter: active[Math.floor(Math.random() * active.length)],
-        order: active.slice().sort(() => Math.random() - .5), turn: 0, clues: [], votes: {}, guess: null, result: null, accused: null, why: null, rounds: I.rounds || 2, n: I.rounds || 2, category: cat, cat, turnAt: Date.now() });
+        order: active.slice().sort(() => Math.random() - .5), turn: 0, clues: [], votes: {}, guess: null, result: null, accused: null, why: null, rounds: I.rounds || s.rules?.rounds || 2, n: I.rounds || s.rules?.rounds || 2, category: cat, cat, turnAt: Date.now() });
       s.round = (s.round || 0) + 1; s.phase = "clues";
       return true;
     }
@@ -13020,6 +13081,39 @@ export class WaveRoom {
     if (m.t === "reset" && (s.phase === "lobby" || s.phase === "reveal")) { s.phase = "lobby"; s.round = 0; s.log = []; for (const p of s.players) p.pts = 0; return true; }
     return false;
   }
+  // The day this version goes live the snowballs and gifts start from nothing, once ("make sure they are reset while I launch it").
+  // Not on the test site, and never again after that: the office has buttons for it.
+  async sweep() {
+    if (this.swept) return; this.swept = true; if (isTestSite(this.env)) return; const st = this.ctx.storage; if (await st.get("swept")) return;
+    const old = [...(await st.list({ prefix: "gift:" })).keys()]; for (let i = 0; i < old.length; i += 100) await st.delete(old.slice(i, i + 100));
+    const S = await st.get("santa"); if (S) await st.put("santa", S.open_at ? { open_at: S.open_at } : {}); this.santa = null; await st.put({ snow: { hits: {}, since: Date.now() }, snowguard: {}, swept: Date.now() });
+  }
+  async officeFetch(request, url) {
+    const st = this.ctx.storage, out = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }), O = await (this.office ||= new Office(st)).load();
+    if (url.pathname === "/book") { await this.sweep(); return out(O.b); }
+    if (url.pathname === "/sitefile") {
+      if (request.method === "POST") { const r = await O.addFile(url.searchParams.get("name"), await request.arrayBuffer()); return out(r, r.status || 200); }
+      const f = await O.file(url.searchParams.get("id") || ""); return f ? new Response(f.b, { headers: { "Content-Type": f.type } }) : new Response("", { status: 404 });
+    }
+    const b = await request.json().catch(() => ({})), names = Object.values(SQUAD_MAP), now = Date.now(), nm = names.includes(b.name) ? b.name : null, S = await (this.santa ||= new Santa(st, names)).load(); let r = { ok: true };
+    const snow = async f => { const s = (await st.get("snow")) || { hits: {}, since: now }, g = (await st.get("snowguard")) || {}; f(s, g); await st.put({ snow: s, snowguard: g }); };
+    if (b.a === "all") {}
+    else if (b.a === "snow-reset") await st.put("snow", { hits: {}, since: now });
+    else if (b.a === "snow-set" && nm && names.includes(b.from) && nm !== b.from) await snow(s => { const n = Math.max(0, Math.min(1e6, Math.floor(num(b.n)))), x = s.hits[nm] ||= {}; if (n) x[b.from] = n; else delete x[b.from]; });
+    else if (b.a === "snow-free" && nm) await snow((s, g) => { g[nm] = { times: [], recent: [], until: 0 }; });
+    else if (b.a === "snow-ban" && nm) await snow((s, g) => { g[nm] = { times: [], recent: [], until: now + Math.max(1, Math.min(720, num(b.hours) || 24)) * 36e5, why: "office" }; });
+    else if (b.a === "gift-drop" || b.a === "gifts-clear") { r = await S.sweep(b.a === "gift-drop" ? String(b.id || "") : null); }
+    else if (b.a === "gifts-redraw") r = await S.redraw();
+    else if (b.a === "gifts-open") await S.setOpen(b.at == null ? null : num(b.at));
+    else if (b.a === "note-drop" && nm) r = await noteDrop(st, num(b.year), nm);
+    else if (b.a === "rooms-clear") await st.put("rooms", {});
+    else r = await O.act(b.who, b);
+    if (r.error) return out(r, r.status || 400);
+    BOOK_CLOSES.set(O.b.book.closes);
+    const state = async () => { const s = (await st.get("snow")) || { hits: {}, since: now }, g = (await st.get("snowguard")) || {}, y = new Date(now + 108e5).getUTCFullYear(), notes = {}; for (const k of [y - 1, y]) { const x = await notesOf(st, k); if (Object.keys(x.notes).length || k === y) notes[k] = x; }
+      return { snow: { ...s, bans: Object.entries(g).filter(([, x]) => x.until > now).map(([name, x]) => ({ name, until: x.until, why: x.why })) }, gifts: S.forOffice(), notes, rooms: Object.values((await st.get("rooms")) || {}), files: O.files, held: O.files.reduce((a, f) => a + f.size, 0) }; };
+    return out({ ...r, book: O.b, log: (await O.log()).map(({ before, ...e }) => ({ ...e, undo: before !== undefined })), ...(/^(set|put)$/.test(b.a) ? {} : { state: await state() }) });
+  }
   async fetch(request) {
     const url = new URL(request.url);
     // the password guard object: wrong-password counts per address
@@ -13029,6 +13123,9 @@ export class WaveRoom {
       if (request.method === "POST") { g.n++; if (g.n >= 5) g.until = now + 15 * 60e3; await this.ctx.storage.put(`g:${ip}`, g); }
       return new Response(JSON.stringify({ locked: now < g.until, tries: g.n }), { headers: { "Content-Type": "application/json" } });
     }
+    // the office: what teacup changed (/book), one change (/admin) and the files that were put up (/sitefile)
+    if (["/book", "/admin", "/sitefile"].includes(url.pathname)) return this.officeFetch(request, url);
+    if (["/snow", "/santa", "/winter"].includes(url.pathname)) await this.sweep();
     // the lobby object also keeps the Wavelength cards: the built-in ones (some may be hidden) plus the squad's own
     if (url.pathname === "/cards") {
       const c = (await this.ctx.storage.get("cards")) || { custom: [], hidden: [] };
@@ -13053,7 +13150,7 @@ export class WaveRoom {
         if (me.until <= now && (b.times || []).length) {
           me.times = [...me.times, ...b.times.filter(v => v > (me.times.at(-1) || 0))].slice(-60);
           me.recent = me.recent.filter(r => now - r.t < 45000);
-          const why = snowCheat(me.times);
+          const why = b.free ? null : snowCheat(me.times);
           if (why) {   // out for a day, and what the clicker threw doesn't count
             for (const r of me.recent) for (const [to, c] of Object.entries(r.hits)) if (S.hits[to]?.[b.from]) { S.hits[to][b.from] -= c; if (S.hits[to][b.from] <= 0) delete S.hits[to][b.from]; }
             Object.assign(me, { until: now + 86400e3, why: why.why, gap: why.gap, times: [], recent: [] });
@@ -13075,8 +13172,9 @@ export class WaveRoom {
     }
     if (["/santa", "/builds", "/codename-cards", "/yearnotes"].includes(url.pathname)) {
       const b = await request.json().catch(() => ({})), names = Object.values(SQUAD_MAP), out = v => new Response(JSON.stringify(v), { status: v?.status || 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
-      if (url.pathname === "/santa") { const S = await (this.santa ||= new Santa(this.ctx.storage, names)).load(); if (!b.write) return out(S.view(b.who)); const r = await S.act(b.who, b.admin, b); return out(r.error ? r : { ...r, box: S.view(b.who) }); }
+      if (url.pathname === "/santa") { const S = await (this.santa ||= new Santa(this.ctx.storage, names)).load(); if (!b.write) return out(S.view(b.who)); if (b.action === "make" && (await (this.office ||= new Office(this.ctx.storage)).load()).b.santa.off) return out({ error: "The workshop is closed for now.", status: 409 }); const r = await S.act(b.who, b.admin, b); return out(r.error ? r : { ...r, box: S.view(b.who) }); }
       if (url.pathname === "/builds") { const B = await (this.builds ||= new Builds(this.ctx.storage, names)).load(); return out(b.write ? await B.act(b.who, b.admin, b) : b.id ? { build: B.one(b.id) } : { builds: B.list(b) }); }
+      if (url.pathname === "/yearnotes") BOOK_CLOSES.set((await (this.office ||= new Office(this.ctx.storage)).load()).b.book.closes);
       if (url.pathname === "/yearnotes") return out(b.write ? await noteWrite(this.ctx.storage, b.who, b.year, b) : await notesOf(this.ctx.storage, b.year));
       return out(b.write ? await cardsEdit(this.ctx.storage, b.who, b) : await cardsOf(this.ctx.storage));
     }
@@ -13121,6 +13219,8 @@ export class WaveRoom {
     if (code && this.s.code !== code) { this.s.code = code; dirty = true; }
     if (this.s.game !== game) { this.s.game = game; dirty = true; }
     if (game === "codename") cnInit(this.s);
+    const rules = request.headers.get("X-Rules"); if (rules) { let R = {}; try { R = JSON.parse(decodeURIComponent(rules)); } catch (e) {} const s = this.s, changed = JSON.stringify(R) !== JSON.stringify(s.rules || {}); s.rules = R;   // the office's clocks and limits for this game
+      if (changed && s.cw && s.cw.phase !== "play" && R[s.cw.mode] != null) s.cw.timer = R[s.cw.mode]; if (changed && s.imp && R.rounds && (s.phase === "lobby" || s.phase === "reveal")) s.imp.rounds = R.rounds; if (changed) dirty = true; }
     const words = request.headers.get("X-Words");
     if (words) { try { this.s.words = JSON.parse(decodeURIComponent(words)); dirty = true; } catch (e) {} }
     if (dirty) await this.save();

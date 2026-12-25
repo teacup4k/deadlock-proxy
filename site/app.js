@@ -31,18 +31,22 @@ const LIGHT_SEALS = ["#A8A8A8", "#F2B705", "#18C8F0"];
 
 // ---------- language ----------
 const LANG = "en";
+// what teacup changed in the office (words, pictures, sounds, colours...); the server puts it in the page. See server/admin.mjs
+const SITE = self.$site || {};
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
-const t = (s, v = {}) => fill(s, v);                                               // interface text
+// interface text, or teacup's own words for it. While words are being changed on the page itself, every text says which one it came from
+const t = (s, v = {}) => { const r = fill(SITE.words?.[s] ?? s, v); SITE.rec?.set(r.trim(), s); return r; };
 const tx = s => s;                                                                 // words that come with the data
-const medalName = (id, en) => (typeof MEDAL_ITEM !== "undefined" && MEDAL_ITEM[id]) || en;
-const medalHow = (id, en) => en;
-const boardText = key => EN_BOARD[key] || [key, ""];
+const medalSays = (id, f, was) => { const r = SITE.medals?.[id]?.[f] || was; SITE.rec?.set(String(r).trim(), { part: "medals", id, f, was }); return r; };
+const medalName = (id, en) => medalSays(id, "n", (typeof MEDAL_ITEM !== "undefined" && MEDAL_ITEM[id]) || en);
+const medalHow = (id, en) => medalSays(id, "d", en);
+const boardText = key => (EN_BOARD[key] || [key, ""]).map(x => x && t(x));
 function applyLang() {
   document.documentElement.lang = LANG;
   document.documentElement.dir = "ltr";
   document.querySelectorAll("[data-t]").forEach(el => { el.textContent = t(el.dataset.t); });
   $(".tabs").setAttribute("aria-label", t("Sections"));
-  $("#foot-src").innerHTML = `Match data from <a href="https://deadlock-api.com" rel="noopener">deadlock-api.com</a>. Ratings and medals are worked out by this ledger. A fan site, not affiliated with Valve.`;
+  $("#foot-src").innerHTML = `${esc(t("Match data from"))} <a href="https://deadlock-api.com" rel="noopener">deadlock-api.com</a>. ${esc(t("Ratings and medals are worked out by this ledger. A fan site, not affiliated with Valve."))}`;
 }
 
 // ---------- helpers ----------
@@ -56,8 +60,12 @@ const signed = v => `${v > 0 ? "+" : ""}${v}`;
 const OURS = /^https:\/\/raw\.githubusercontent\.com\/teacup4k\/deadlock-proxy\/refs\/heads\/main\/([^?#]+)\.png/, GAME_ART = /^https:\/\/assets-bucket\.deadlock-api\.com\/assets-api-res\/images\/heroes\/(\w+)\.(?:png|webp)/;
 const SAME = new Set("__SAME_ART__".split(" "));   // the game's own hero pictures that look exactly like ours
 const oursName = u => { const m = OURS.exec(u || ""); if (m) return decodeURIComponent(m[1]).replace(/[^\w-]+/g, "_"); const g = GAME_ART.exec(u || ""); return g && SAME.has(g[1]) ? g[1] : null; };
-const own = (u, cut = "") => { const nm = oursName(u); return nm ? `__ART__${nm}${cut}.webp` : u; };
-const thumb = (u, w, h) => !u ? "" : oursName(u) ? own(u, h && w / h > .95 ? (w > 150 ? "-q" : "-s") : "") : `https://wsrv.nl/?url=${encodeURIComponent(u)}&w=${w}${h ? `&h=${h}&fit=cover&a=top` : ""}&output=webp&q=82`;
+// a picture teacup put another one in place of
+const swapped = k => { const f = SITE.pics?.[k]; return f ? `/site/file/${f.slice(4)}` : null; };
+const own = (u, cut = "") => { const nm = oursName(u), x = SITE.pics && swapped(nm || u); return x ? x : nm ? `__ART__${nm}${cut}.webp` : u; };
+// the name a picture on the page goes by: ours by the file, anything else by its address
+const picName = src => { let u = src || ""; const w = /^https:\/\/wsrv\.nl\/\?url=([^&]+)/.exec(u); if (w) u = decodeURIComponent(w[1]); return u.startsWith("__ART__") ? u.slice("__ART__".length).replace(/(-[sq])?\.\w+$/, "") : oursName(u) || u.replace(/[?#].*$/, ""); };
+const thumb = (u, w, h) => !u ? "" : SITE.pics && swapped(oursName(u) || u) ? swapped(oursName(u) || u) : oursName(u) ? own(u, h && w / h > .95 ? (w > 150 ? "-q" : "-s") : "") : `https://wsrv.nl/?url=${encodeURIComponent(u)}&w=${w}${h ? `&h=${h}&fit=cover&a=top` : ""}&output=webp&q=82`;
 const day = t0 => new Date(t0 * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const ago = t0 => {
   if (!t0) return "";
@@ -82,8 +90,6 @@ const resTxt = r => t(r.ns ? "Not scored" : r.won ? "Win" : "Loss");
 // tools/build.mjs cuts the script up. What the front page needs is in app.js; every other page has a part of its own, with its
 // styles, fetched the first time the page is opened (or a moment before: see warm). A function that lives in a part is called like
 // any other, it just answers with a promise: $go fetches the part and calls it. $x is how a part reaches the things in app.js.
-// what teacup changed in the admin panel (words, sounds, colours...); the server puts it in the page. See server/admin.mjs
-const SITE = self.$site || {};
 const BUILD = "__VERSION__", FILES = "__FILES__", PARTS = "__PARTS__", $x = Object.create(null), $fn = {}, $got = {};
 const addFile = (tag, set) => new Promise((ok, no) => { const el = document.createElement(tag); el.onload = ok; el.onerror = () => { el.remove(); no(new Error("part")); }; Object.assign(el, set); document.head.append(el); });
 // a file that isn't there: most likely a new version went live while this page was open. Its files have new names, so take the new page
@@ -96,7 +102,7 @@ const lostFile = async () => {
 };
 const part = nm => $got[nm] ||= (async () => {
   const P = PARTS[nm];
-  try { await Promise.all([...(P.on || []).map(part), addFile("script", { src: P.js }), P.css && addFile("link", { rel: "stylesheet", href: P.css })]); }
+  try { await Promise.all([...(P.on || []).map(part), addFile("script", { src: P.js }), P.css && addFile("link", { rel: "stylesheet", href: SITE.css?.[P.css] || P.css })]); }
   catch (e) { delete $got[nm]; await lostFile(); }
   const [open, shared] = self.$parts[nm]($x);
   Object.assign($fn, open); Object.defineProperties($x, Object.getOwnPropertyDescriptors(shared));
@@ -270,6 +276,13 @@ const periodText = w => !w ? "" : w.start && w.end ? `${shortDay(w.start)} – $
 // covers everything since then (two weeks at most). A first visit gets the last 24 hours.
 const TIERS_BY = tier => -TIERS.indexOf(tier);   // bigger = rarer
 let weekTries = 0;
+// the parts of the front page, in the order teacup wants them
+const HOME_PARTS = { date: ".fp-date", legend: "#legend,#lg-here", head: ".fp-top", roster: "#live,.roster", snow: ".sb-row", front: "#front", ads: "#ads", santa: "#santa", chase: "#chase", pulse: "#pulse", book: "#alm-ribbon", latest: ".orn,.home-latest" };
+function homeOrder() {
+  const H = SITE.home; if (!H) return; const at = k => [...view.querySelectorAll(`:scope>${HOME_PARTS[k].split(",").join(",:scope>")}`)];
+  if (H.order) for (const k of [...H.order, ...Object.keys(HOME_PARTS).filter(x => !H.order.includes(x))]) for (const el of at(k)) view.append(el);
+  for (const k of H.off || []) for (const el of at(k)) el.remove();
+}
 async function viewHome(soft) {
   const mine = token, intro = `<div class="fp-date"><span>${esc(new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</span><a class="btn vs-btn" href="/vs">${esc(t("Head to head"))}</a></div>${soft && $("#legend") ? `<i id="lg-here"></i>` : legendWait()}
     <div class="fp-top"><div><h1 id="fp-head" class="${FP.head ? "" : "wait"}">${esc(FP.head || t("Setting the type"))}</h1><p class="lede" id="fp-sub">${esc(FP.sub)}</p><a class="fp-link" id="fp-go" href="/games" hidden></a></div><a class="fp-art" id="fp-art" href="/games" tabindex="-1" aria-hidden="true"></a></div>`;
@@ -288,7 +301,7 @@ async function viewHome(soft) {
   const wr = s && s.wins + s.losses ? Math.round(100 * s.wins / (s.wins + s.losses)) : null;
   const stage = soft && $("#legend");   // a refresh in the background keeps the stage as it is
   view.innerHTML = intro + `<div id="live" hidden></div><div class="roster ${soft ? "" : "enter"}">${roster}</div>
-    ${WINTER ? `<div class="sb-row"><button class="btn snowball" type="button" id="sb-go" aria-pressed="${SB.on}">${esc(t("Throw snowballs"))}</button><div class="sb-tally" id="sb-tally"></div></div>` : ""}
+    ${WINTER && !SITE.snow?.off ? `<div class="sb-row"><button class="btn snowball" type="button" id="sb-go" aria-pressed="${SB.on}">${esc(t("Throw snowballs"))}</button><div class="sb-tally" id="sb-tally"></div></div>` : ""}
     <section class="front" id="front" aria-label="${esc(t("The latest night"))}"><div class="skel" style="height:300px"></div><div class="skel" style="height:300px"></div></section>
     <section class="ads" id="ads" aria-label="${esc(t("Advertisements"))}" hidden></section>
     ${WINTER ? `<section class="santa" id="santa" aria-label="${esc(t("Secret Santa"))}" hidden></section>` : ""}
@@ -302,8 +315,10 @@ async function viewHome(soft) {
       <div class="slips">${d.games.length ? d.games.slice(0, 8).map(g => gameSlip(g)).join("") : `<div class="note">${esc(t("No squad games in the ledger yet. New games appear here within about ten minutes of ending."))}</div>`}</div>
     </section>`;
   if (stage) $("#lg-here")?.replaceWith(stage);
+  homeOrder();
   startLive();
-  if (WINTER) { $("#sb-go").addEventListener("click", sbToggle); sbTally(); sbButton(); if (!soft) sbLoad(); dressHome().then(homeAds); homeSanta($("#santa")).catch(e => { console.warn("gifts", e); $("#santa")?.remove(); }); }
+  if (WINTER && $("#sb-go")) { $("#sb-go").addEventListener("click", sbToggle); sbTally(); sbButton(); if (!soft) sbLoad(); }
+  if (WINTER) { dressHome().then(homeAds); homeSanta($("#santa")).catch(e => { console.warn("gifts", e); $("#santa")?.remove(); }); }
   // the week wasn't counted yet (the server had just woken up): ask again shortly, a few times at most
   if (d.week_ready === false && weekTries < 4) { weekTries++; setTimeout(async () => { try { await siteData(true); if (location.pathname === "/" && site.week_ready) viewHome(true); else if (location.pathname === "/") viewHome(true); } catch (e) {} }, 4000); }
   homeFront(d).catch(() => { $("#front")?.remove(); const h = $("#fp-head"); if (h?.classList.contains("wait")) { h.textContent = t("The Fairfax five"); h.classList.remove("wait"); } });
@@ -2625,10 +2640,10 @@ function impDraw(prev) {
   const seg = (k, opts, cur) => `<div class="seg">${opts.map(([v, l]) => `<button type="button" data-imp="${k}" data-v="${v}" aria-pressed="${String(cur) === String(v)}">${esc(t(l))}</button>`).join("")}</div>`;
   const settings = `<div class="imp-set"><label><span>${esc(t("Secret word"))}</span>${seg("cat", [["heroes", "Heroes"], ["items", "Items"], ["mixed", "Both"]], st.category)}</label><label><span>${esc(t("Clues each"))}</span>${seg("rounds", [[1, "1"], [2, "2"], [3, "3"]], st.rounds)}</label></div>`;
   let panel = "";
-  if (st.phase === "lobby") panel = `<div class="imp-lobby"><h2>${esc(t(online.length < 3 ? "Waiting for the squad" : "Ready when you are"))}</h2>
+  if (st.phase === "lobby") panel = `<div class="imp-lobby"><h2>${esc(t(online.length < (st.min || 3) ? "Waiting for the squad" : "Ready when you are"))}</h2>
       <ul class="imp-seats">${online.map(p => `<li class="${p.id === meId ? "me" : ""}">${impBigAv(p.name)}<b>${esc(p.name)}</b></li>`).join("")}${Array.from({ length: Math.max(0, 3 - online.length) }, () => `<li class="empty"><b>?</b></li>`).join("")}</ul>
       <ol class="imp-how"><li>${esc(t("Everyone sees the same secret hero or item, except the imposter."))}</li><li>${esc(t("Take turns giving one-word clues. Too obvious and the imposter catches on."))}</li><li>${esc(t("Vote out who you think is faking. If you catch them, they get one guess at the word."))}</li></ol>
-      ${settings}<button class="btn wv-go big" data-imp="start" type="button" ${online.length < 3 ? "disabled" : ""}>${esc(online.length < 3 ? t("Needs {n} more", { n: 3 - online.length }) : t("Deal the cards"))}</button></div>`;
+      ${settings}<button class="btn wv-go big" data-imp="start" type="button" ${online.length < (st.min || 3) ? "disabled" : ""}>${esc(online.length < (st.min || 3) ? t("Needs {n} more", { n: (st.min || 3) - online.length }) : t("Deal the cards"))}</button></div>`;
   else if (st.phase === "clues") panel = st.current === meId
     ? `<div class="imp-turn"><h2>${esc(t("Your turn"))}</h2><form class="wv-clue" data-imp-clue><input id="imp-clue" name="w" maxlength="24" placeholder="${esc(t("One word"))}" autocomplete="off" required><button class="btn wv-go" type="submit">${esc(t("Give my clue"))}</button></form><p class="muted">${esc(st.amImposter ? t("Say something that fits what you've heard so far.") : t("Don't say the word itself."))}</p></div>`
     : `<p class="imp-wait">${wvAv(nm(st.current))} ${esc(t("{name} is thinking of a clue…", { name: nm(st.current) }))}</p><button class="btn link" data-imp="skipturn" type="button">${esc(t("Skip {name}", { name: nm(st.current) }))}</button>`;
@@ -2652,7 +2667,7 @@ function impDraw(prev) {
     panel = `<div class="imp-result ${impWins ? "imp" : "squad"}"><b>${esc(impWins ? t("The imposter wins") : t("The squad wins"))}</b><span>${esc(why)}</span></div>
       ${st.why === "guessed" ? `<div class="imp-vs"><div><small>${esc(t("Their guess"))}</small>${impArtHtml(st.guess)}</div><em>${impWins ? "=" : "≠"}</em><div><small>${esc(t("The word"))}</small>${impArtHtml(st.secret)}</div></div>` : ""}
       <ul class="imp-tally">${st.order.map(id => `<li class="${id === st.imposter ? "is-imp" : ""}">${wvAv(nm(id))}<b>${esc(nm(id))}</b><span class="bar"><i style="width:${Math.round(100 * (tally[id] || 0) / most)}%"></i></span><span>${esc(t(tally[id] === 1 ? "{n} vote" : "{n} votes", { n: tally[id] || 0 }))}</span>${id === st.imposter ? `<em>${esc(t("imposter"))}</em>` : "<i></i>"}</li>`).join("")}</ul>
-      ${settings}<button class="btn wv-go big" data-imp="start" type="button" ${online.length < 3 ? "disabled" : ""}>${esc(t("Next round"))}</button>`;
+      ${settings}<button class="btn wv-go big" data-imp="start" type="button" ${online.length < (st.min || 3) ? "disabled" : ""}>${esc(t("Next round"))}</button>`;
   }
   if (impSet("#imp-panel", panel) && st.phase === "guess" && st.amImposter) impPickerGrid();
   const needsMe = (st.phase === "clues" && st.current === meId && (!prev || prev.current !== meId || prev.phase !== "clues")) || (prev && prev.phase !== st.phase && ["vote", "guess", "reveal"].includes(st.phase));
@@ -2729,7 +2744,7 @@ function snowInit() {
   const side = $("#me-chip")?.parentElement;
   // it starts to fall as soon as the page itself is up
   const run = () => { document.documentElement.classList.toggle("snow-off", !SNOW.on); SNOW.fall?.run(SNOW.on); };
-  if (!calm()) { const start = () => setTimeout(() => { SNOW.fall = stage($(".snowfall"), "snow"); SNOW.fall.run(SNOW.on); }, 60); document.readyState === "complete" ? start() : addEventListener("load", start); }
+  if (!calm()) { const start = () => setTimeout(() => { SNOW.fall = stage($(".snowfall"), "snow", () => ({ flakes: SITE.flakes ?? 1 })); SNOW.fall.run(SNOW.on); }, 60); document.readyState === "complete" ? start() : addEventListener("load", start); }
   // moving the mouse stirs the air a little
   let mx = null, push = 0, due = 0; addEventListener("pointermove", e => { if (e.pointerType !== "mouse") return; if (mx != null) push += (e.clientX - mx) * .004; mx = e.clientX; due ||= setTimeout(() => { due = 0; if (push && SNOW.on) SNOW.fall?.say({ wind: push }); push = 0; }, 40); }, { passive: true });
   if (side) {
@@ -3119,7 +3134,7 @@ async function homePulse(box, d) {
 // (/yearbook/<name>), so the pages and the bot's pictures always say the same thing.
 // December and January: the home page carries the Almanac's ribbon (the year it covers)
 const almSeason = () => { const d = new Date(Date.now() + 10800000), m = d.getUTCMonth(); return m === 11 ? d.getUTCFullYear() : m === 0 ? d.getUTCFullYear() - 1 : 0; };
-const ybEnd = y => Date.UTC(y + 1, 0, 1) / 1000 - 10800;   // when the book of a year is closed
+const ybEnd = y => SITE.book?.closes?.[y] || Date.UTC(y + 1, 0, 1) / 1000 - 10800;   // when the book of a year is closed
 const almLeft = end => { const s = end - Date.now() / 1000, d = Math.floor(s / 86400), h = Math.max(1, Math.floor(s / 3600)); return d >= 1 ? t(d === 1 ? "1 day" : "{n} days", { n: d }) : t(h === 1 ? "1 hour" : "{n} hours", { n: h }); };
 const ribbonNote = () => !!AUTH.user && ybEnd(almSeason()) > Date.now() / 1000 && !store.get(`ffx-note-${almSeason()}`);
 const ALM_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -3435,7 +3450,7 @@ async function route(restoreY) {
   const section = sectionOf(parts);
   const soft = section === lastSection;          // same page, different tab/filter: keep the scroll position
   lastSection = section;
-  const tab = top === "match" ? "games" : ["p", "vs", "santa", "winter"].includes(top) ? "home" : ["wavelength", "imposter", "codename", "edit"].includes(top) ? "play" : top === "b" ? "items" : top || "home";
+  const tab = top === "match" ? "games" : ["p", "vs", "santa", "winter", "admin"].includes(top) ? "home" : ["wavelength", "imposter", "codename", "edit"].includes(top) ? "play" : top === "b" ? "items" : top || "home";
   document.querySelectorAll(".tabs a").forEach(a => { if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   const me = ++token;
   if (!soft) { sbSet(false); touched = false; clearTimeout(redrawT); }
@@ -3471,11 +3486,12 @@ async function route(restoreY) {
     else if (top === "items" && parts[1] === "broker") await viewBroker();
     else if (top === "items" && parts[1] === "christmas") await viewItems(true);
     else if (top === "items") await viewItems();
+    else if (top === "admin") await viewOffice(soft, parts[1]);
     else if (top === "test") await viewTest();
     else if (top && top !== "site") view.innerHTML = `<div class="head"><div><h1>${esc(t("Page not found"))}</h1><p class="lede">${esc(t("There's nothing at this address. It may be an old link."))}</p></div></div><div class="row"><a class="btn" href="/">${esc(t("Go to the squad"))}</a><a class="btn" href="/games">${esc(t("History"))}</a><a class="btn" href="/play">${esc(t("Party games"))}</a></div>`;
     else await viewHome(soft);
     if (!site) siteData().catch(() => {});   // the header's "newest squad game" and your name, on every page
-    const titles = { yearbook: "The Yearbook", vs: "Head to head", games: "History", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", codename: "Code Name", edit: "Code Name cards", santa: "Santa's workshop", winter: "Winter workshop", b: "Build", play: "Party games", test: "Test bench", items: "Items" };
+    const titles = { admin: "The office", yearbook: "The Yearbook", vs: "Head to head", games: "History", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", codename: "Code Name", edit: "Code Name cards", santa: "Santa's workshop", winter: "Winter workshop", b: "Build", play: "Party games", test: "Test bench", items: "Items" };
     document.title = `${(top === "p" || top === "yearbook") && parts[1] ? parts.slice(1, top === "p" ? 2 : 3).reverse().join(" ") + " · " : ""}${top !== "p" && titles[top] ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
     if (restoreY != null && me === token) window.scrollTo({ top: restoreY });
   } catch (e) {
@@ -3509,6 +3525,16 @@ if (location.hash.startsWith("#/")) history.replaceState({ y: 0 }, "", location.
 /*@MORE@*/
 applyLang();
 snowInit();
+// texts that don't come from the script's own words (names, headlines, what the server wrote) and pictures that aren't drawn by img():
+// changed as they arrive on the page, and only if teacup changed any
+const NOT_WORDS = "script,style,textarea,input,.office,.gx-bubble";
+function swapIn(root) {
+  if (SITE.texts) { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); for (let x = root.nodeType === 3 ? root : w.nextNode(); x; x = root.nodeType === 3 ? null : w.nextNode()) { const s = x.data.trim(), to = s && SITE.texts[s]; if (to != null && to !== s && !x.parentElement?.closest(NOT_WORDS)) { x.data = x.data.replace(s, () => to); x.was = s; } } }
+  if (SITE.pics && root.querySelectorAll) for (const im of root.matches?.("img") ? [root] : root.querySelectorAll("img")) { if (im.closest(".office")) continue; const to = swapped(picName(im.getAttribute("src"))); if (to && im.getAttribute("src") !== to) im.src = to; }
+}
+if (SITE.texts || SITE.pics) { swapIn(document.body); new MutationObserver(L => { for (const m of L) for (const x of m.addedNodes) swapIn(x); }).observe(document.body, { childList: true, subtree: true }); }
+$("#notice button")?.addEventListener("click", e => { const x = e.target.closest("#notice"); document.cookie = `ffx_n=${x.dataset.id};path=/;max-age=31536000;samesite=lax`; x.classList.add("gone"); setTimeout(() => x.remove(), 320); });
+if (sessionStorage.getItem("ffx-edit")) wordsOn();
 // keep the status line honest while the page stays open
 setInterval(() => { if (!document.hidden) grab("type=site_data").then(r => { if (r.changed) redraw(); }).catch(() => {}); }, 120000);
 // the masthead goes on the screen first, then the page; what it will need is already on its way

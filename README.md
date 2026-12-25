@@ -2,7 +2,7 @@
 
 Cloudflare Worker behind https://api.fairfaxstats.com and https://fairfaxstats.com.
 
-- Code: `worker.js` (API, bot, images, cron) and `server/*.mjs` (gifts, builds, Code Name, the yearbook's notes)
+- Code: `worker.js` (API, bot, images, cron) and `server/*.mjs` (gifts, builds, Code Name, the yearbook's notes, the office)
 - Website: `site/` - turned into small files by `tools/build.mjs`, which Cloudflare runs before every deploy (see
   "Website files"), served at https://fairfaxstats.com
 - Config: `wrangler.jsonc` (KV binding, 10-minute cron, custom domains)
@@ -42,6 +42,17 @@ saved builds. The test site has its own, so nothing made there reaches the live 
   the year is over on the squad's clock (UTC+3); then the server refuses, the book is closed and `/yearbook` is the shelf. From
   4 January its numbers are kept for good in KV (`yearbook:final:<year>`, one write a year). On the test site a button shows the
   shelf before it's time.
+
+- **The office** (`server/admin.mjs`, `site/office.js`, `site/office.css`): `/admin`, teacup only. `POST /site/admin` answers nobody else;
+  what a change may contain is decided in `server/admin.mjs`, never in the page. Records `site:<part>`, the last changes in `site:log`
+  (each can be taken back), uploads in `sitefile:<id>` (`/site/file/<id>`). Pages get the public half as `self.$site` (`SITE` in the
+  script): words go through `t()`, pictures through `thumb()`, medals through `medalName()`, sounds through `play()`. `siteBook(env)` in
+  `worker.js` keeps a copy in memory and in the edge cache, so a page doesn't wait for it. No KV writes.
+  - The list of all texts is made by `tools/build.mjs` from what `t("…")` is given, so a new text only has to go through `t()`.
+  - The other colours of the house are copies of the styles with every winter blue turned (`THEMES` in `tools/build.mjs`).
+  - The 936 sounds to choose from are the npm package uisfx (public domain), copied to `/a/lib/<style>/<cue>.mp3`.
+  - What's set up on the test site stays there: `/admin/changes` saves everything to one file, and puts such a file back.
+  - The first time this version runs on the real site it empties the snowballs and gifts, once (`sweep()` in `worker.js`).
 
 ## Winter look and the winter event
 

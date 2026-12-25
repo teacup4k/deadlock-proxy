@@ -5,7 +5,9 @@
 // opened and read, and nobody writes in it any more. One storage key per year ("yearnotes:2026"): { name: { text, hand, ink, at } }.
 const TZ = 10800, KEY = y => `yearnotes:${y}`;
 export const HANDS = 5, INKS = 5, NOTE_MAX = 320;
-export const closesAt = y => Date.UTC(y + 1, 0, 1) / 1000 - TZ;
+let moved = {};   // teacup can have a book closed at another time (the office)
+export const BOOK_CLOSES = { set: v => { moved = v || {}; } };
+export const closesAt = y => moved[y] || Date.UTC(y + 1, 0, 1) / 1000 - TZ;
 // control characters and the ones that turn the reading direction around are taken out; at most eight lines
 const tidy = v => String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000B-\u001F\u007F\u200B\u2028-\u202E\u2060-\u206F]/g, " ").split("\n").map(l => l.replace(/ +/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim().split("\n").slice(0, 8).join("\n");
 const pick = (v, n) => { const x = Math.floor(Number(v)); return x >= 0 && x < n ? x : 0; };
@@ -18,3 +20,4 @@ export async function noteWrite(st, who, y, b, now = Date.now() / 1000) {
   const all = (await st.get(KEY(y))) || {}; if (text) all[who] = { text, hand: pick(b.hand, HANDS), ink: pick(b.ink, INKS), at: Math.floor(now) }; else delete all[who];
   await st.put(KEY(y), all); return notesOf(st, y, now);
 }
+export async function noteDrop(st, y, name) { const all = (await st.get(KEY(y))) || {}; if (!all[name]) return { error: "There's no note of theirs.", status: 404 }; delete all[name]; await st.put(KEY(y), all); return { ok: true }; }
