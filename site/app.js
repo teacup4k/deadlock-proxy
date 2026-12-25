@@ -2766,7 +2766,7 @@ function lettersOf(el, c) {
 async function runColours(el, o) {
   if (!el || el.querySelector(".run")) return; await document.fonts?.ready; if (!el.isConnected) return;
   const c = document.createElement("canvas"); c.className = "run"; c.setAttribute("aria-hidden", "true"); el.append(c); let cut = await lettersOf(el, c), was = c.clientWidth;
-  stage(c, "run", () => { if (c.clientWidth !== was) { was = c.clientWidth; lettersOf(el, c).then(b => { cut = b; c.fit?.(); }); } return { ...o, cut }; });
+  return stage(c, "run", () => { if (c.clientWidth !== was) { was = c.clientWidth; lettersOf(el, c).then(b => { cut = b; c.fit?.(); }); } return { ...o, cut }; });
 }
 // each player's own winter colours: their hat, their present
 const WCOLOR = { teacup: ["#C9932B", "#FFF3D2"], zes: ["#2B6FA8", "#E8F3FB"], SamaBv: ["#B0302F", "#FBEDEA"], ali: ["#2F7A52", "#EAF6EE"], elyas: ["#7A4AA6", "#F3EAFB"] };
