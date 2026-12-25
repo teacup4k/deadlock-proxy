@@ -18,7 +18,7 @@ Cloudflare Worker behind https://api.fairfaxstats.com and https://fairfaxstats.c
 - Looking around needs nothing. Changing anything (picture, memories, gifts, builds, word lists, snowballs, posting to
   Discord) needs one of the five, signed in with Discord. The server checks the signed cookie every time (`sessionUser`).
 - Guests get a pass (name + hero + normal/gloat/critical) and can sit down at the party games, nothing else. A guest can't
-  take one of the five names. Passes are signed cookies too (`/auth/guest`).
+  take one of the five names. The pass is a cookie with a random key (`/auth/guest`); others only ever see a hash of it.
 - On the test site Discord can't sign anyone in, so you stand in for one of the five instead (`/auth/test`, test site only).
 
 ## Kept in Durable Objects (class `WaveRoom`), not in KV
