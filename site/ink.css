@@ -36,7 +36,7 @@
 .fp-hero img{width:100%;height:100%;object-fit:cover;object-position:50% 10%}
 .fp-faces{display:flex;justify-content:center;padding:4px 0;background:var(--c0,var(--void));min-height:28px}
 .win .fp-faces{background:var(--win)}.loss .fp-faces{background:var(--loss)}.split .fp-faces{background:var(--gold-dk)}
-.fp-faces img{width:20px;height:20px;border-radius:50%;object-fit:cover;object-position:top;background:var(--paper-hi);margin-inline:-2px;border:1px solid rgba(255,255,255,.75)}
+.fp-faces img{width:20px;height:20px;border-radius:50%;object-fit:cover;object-position:top;background:var(--paper-hi);margin-inline:-2px;border:1px solid rgba(255,255,255,.75)}.fp-faces:has(img:nth-child(4)) img{margin-inline:-4px}.fp-faces:has(img:nth-child(5)) img{margin-inline:-5.500px}
 .fp-games a:hover{transform:translateY(-3px)}
 .fp-more{margin:10px 0 0;font:500 15.5px/1.35 var(--cond);color:var(--ink-3)}
 .fp-you{display:flex;align-items:center;gap:10px;margin:16px 0 0;font:500 17px/1.35 var(--cond);color:var(--ink-2)}

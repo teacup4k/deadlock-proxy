@@ -123,3 +123,5 @@ html.sb-on{-webkit-user-select:none;user-select:none}
   .hat{transition:none}
   .op.hit .hat,.op.hit .frame,.op.hit .plaque,.rattle{animation:none}
 }
+/* the hats stick out over the top of the cards: leave them room */
+.live{margin-bottom:42px}.hwk-prev{margin-top:40px}
