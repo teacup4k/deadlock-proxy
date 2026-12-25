@@ -558,16 +558,10 @@ async function viewBook() {
 }
 
 // ============================================================
-// MOVING BETWEEN PAGES: the sheet slides, and the thing you clicked becomes the page you open
+// MOVING BETWEEN PAGES: the new page slides up and fades in the moment it's there (one layer that moves: nothing is drawn twice)
 // ============================================================
-function turnTo(draw, from) {
-  if (!document.startViewTransition || calm() || document.hidden) return draw();
-  const src = from?.closest?.(".slip,.op,.gc,.fp-brief,.ch-card,.fp-games a"), pic = src?.querySelector(".frame,.fan,.gc-art,.fp-pic,.ch-art,.fp-hero") || null;
-  if (pic) pic.style.viewTransitionName = "opened";
-  const vt = document.startViewTransition(async () => {
-    if (pic) pic.style.viewTransitionName = "";
-    await Promise.race([Promise.resolve(draw()).catch(() => {}), new Promise(r => setTimeout(r, 260))]);
-    const to = pic && (view.querySelector(".mx-banner") || view.querySelector(".file .frame")); if (to) { to.style.viewTransitionName = "opened"; setTimeout(() => to.style.viewTransitionName = "", 900); }
-  });
-  vt.finished.catch(() => {}); vt.ready.catch(() => {});
+function turnTo(draw) {
+  if (calm() || document.hidden || !view.animate) return draw();
+  const mo = new MutationObserver(() => { mo.disconnect(); view.getAnimations().forEach(a => a.id === "turn" && a.cancel()); view.animate([{ opacity: .15, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], { id: "turn", duration: 230, easing: "cubic-bezier(.2,.8,.2,1)" }); });
+  mo.observe(view, { childList: true }); setTimeout(() => mo.disconnect(), 4000); draw();
 }

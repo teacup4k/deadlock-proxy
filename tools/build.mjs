@@ -65,10 +65,17 @@ if (!fs.existsSync(`${KEPT}/done`)) {
   fs.writeFileSync(`${KEPT}/done`, "");
 }
 fs.mkdirSync(`${OUT}/public${ART}`, { recursive: true }); for (const f of fs.readdirSync(KEPT)) if (f !== "done") fs.copyFileSync(`${KEPT}/${f}`, `${OUT}/public${ART}${f}`);
+// The game's own files are the same pictures under other names (synth_card.png is Pocket_card.png), and that's what a picked
+// player picture or a new hero links to. Six of ours are a different drawing (compared one by one, December 2026).
+const OTHER = new Set(["bull_card_critical", "punkgoat_card_gloat", "sumo_card", "sumo_card_gloat", "doorman_card_critical", "synth_card_critical"]), SAME = [];
+for (const [c, h] of /fromEntries\("([^"]+)"/.exec(read("faces.js"))[1].split(" ").map(x => x.split(":"))) for (const [k, g] of [["card", "card"], ["Gloat", "card_gloat"], ["Critical", "card_critical"]]) {
+  const mine = [h, h === "Billy" ? "Bily" : h].flatMap(n => [`${n}_${k}`, `${n}_${k}_`]).find(n => PNG.includes(`${n}.png`)), to = `${c}_${g}`; if (!mine || OTHER.has(to)) continue;
+  SAME.push(to); for (const cut of ["", "-s", "-q"]) fs.copyFileSync(`${KEPT}/${mine.replace(/[^\w-]+/g, "_")}${cut}.webp`, `${OUT}/public${ART}${to}${cut}.webp`);
+}
 
 // ---------- the script ----------
 const src = wz(read("app.js")).replace("/*@MORE@*/", () => [read("faces.js"), wz(read("more.js")), `const SND_MAP = ${read("snd/sounds.js").trim()};`, ...["sound", "door", "gifts", "santa", "legend", "builds", "words"].map(f => read(`${f}.js`))].join("\n"))
-  .replaceAll("__VERSION__", VERSION).replaceAll("__ART__", ART).replace('"__FILES__"', JSON.stringify(FILES));
+  .replaceAll("__VERSION__", VERSION).replaceAll("__ART__", ART).replace("__SAME_ART__", SAME.join(" ")).replace('"__FILES__"', JSON.stringify(FILES));
 const ast = acorn.parse(src, { ecmaVersion: "latest", ranges: true, locations: true });
 const outer = ast.body[0].expression?.callee, after = src.slice(ast.body[0].range[1]);          // (() => { everything })();  and the pointer-follow after it
 const top = analyze(ast, { ecmaVersion: 2022, sourceType: "script" }).acquire(outer), body = outer.body.body.filter(n => !n.directive);

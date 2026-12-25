@@ -202,16 +202,6 @@
 .hwk-ban{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.hwk-ban img{width:34px;height:34px;border-radius:50%;object-fit:cover;object-position:top}.hwk-ban>span{flex:1 1 180px}
 .sb-dlg{max-width:460px;padding:26px 28px;border:0;border-radius:8px;background:var(--paper);color:var(--ink);font:500 17.5px/1.45 var(--body)}.sb-dlg p{margin:10px 0}.sb-dlg .btn{margin-top:8px}
 
-/* ---- moving between pages ---- */
-@media (prefers-reduced-motion:no-preference){
-  .sheet{view-transition-name:sheet}.tabs{view-transition-name:tabs}
-  ::view-transition-group(*){animation-duration:.34s;animation-timing-function:cubic-bezier(.3,.9,.3,1)}
-  ::view-transition-old(root),::view-transition-new(root){animation:none}::view-transition-old(root){opacity:0}
-  ::view-transition-old(sheet){animation:sheetout .2s ease-in both}::view-transition-new(sheet){animation:sheetin .36s cubic-bezier(.2,.8,.2,1) both}
-  ::view-transition-image-pair(tabs){isolation:auto}::view-transition-old(tabs){display:none}::view-transition-new(tabs){animation:none}
-}
-@keyframes sheetout{to{opacity:0;transform:translateX(-22px)}}@keyframes sheetin{from{opacity:0;transform:translateX(34px)}}
-
 /* ---- tablets and phones ---- */
 @media (max-width:1000px){
   .front{grid-template-columns:minmax(0,1fr)}

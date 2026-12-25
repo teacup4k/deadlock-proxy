@@ -53,9 +53,11 @@ const k = v => { v = Number(v || 0); return v >= 1e6 ? `${(v / 1e6).toFixed(1)}M
 const signed = v => `${v > 0 ? "+" : ""}${v}`;
 // the squad's own pictures (the PNG files next to worker.js) are part of the site, already small: whole, or a square from the
 // top for the round and square icons. tools/build.mjs makes them; anything else is shrunk by wsrv.nl
-const OURS = /^https:\/\/raw\.githubusercontent\.com\/teacup4k\/deadlock-proxy\/refs\/heads\/main\/([^?#]+)\.png/;
-const own = (u, cut = "") => { const m = OURS.exec(u || ""); return m ? `__ART__${decodeURIComponent(m[1]).replace(/[^\w-]+/g, "_")}${cut}.webp` : u; };
-const thumb = (u, w, h) => !u ? "" : OURS.test(u) ? own(u, h && w / h > .95 ? (w > 150 ? "-q" : "-s") : "") : `https://wsrv.nl/?url=${encodeURIComponent(u)}&w=${w}${h ? `&h=${h}&fit=cover&a=top` : ""}&output=webp&q=82`;
+const OURS = /^https:\/\/raw\.githubusercontent\.com\/teacup4k\/deadlock-proxy\/refs\/heads\/main\/([^?#]+)\.png/, GAME_ART = /^https:\/\/assets-bucket\.deadlock-api\.com\/assets-api-res\/images\/heroes\/(\w+)\.(?:png|webp)/;
+const SAME = new Set("__SAME_ART__".split(" "));   // the game's own hero pictures that look exactly like ours
+const oursName = u => { const m = OURS.exec(u || ""); if (m) return decodeURIComponent(m[1]).replace(/[^\w-]+/g, "_"); const g = GAME_ART.exec(u || ""); return g && SAME.has(g[1]) ? g[1] : null; };
+const own = (u, cut = "") => { const nm = oursName(u); return nm ? `__ART__${nm}${cut}.webp` : u; };
+const thumb = (u, w, h) => !u ? "" : oursName(u) ? own(u, h && w / h > .95 ? (w > 150 ? "-q" : "-s") : "") : `https://wsrv.nl/?url=${encodeURIComponent(u)}&w=${w}${h ? `&h=${h}&fit=cover&a=top` : ""}&output=webp&q=82`;
 const day = t0 => new Date(t0 * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const ago = t0 => {
   if (!t0) return "";
@@ -3399,11 +3401,11 @@ async function tabRivals(box, p) {
 
 let token = 0, lastSection = null;
 const sectionOf = parts => { const top = parts[0] || ""; return top === "p" ? `p:${(parts[1] || "").toLowerCase()}` : top === "match" ? `match:${parts[1]}` : top === "yearbook" ? `yearbook:${(parts[1] || "").toLowerCase()}` : top === "site" ? "" : top; };
-function navigate(href, replace, from) {
+function navigate(href, replace) {
   try { history.replaceState({ ...(history.state || {}), y: scrollY }, ""); } catch (e) {}
   if (replace) history.replaceState({ y: 0 }, "", href); else history.pushState({ y: 0 }, "", href);
   if (sectionOf(location.pathname.split("/").filter(Boolean).map(decodeURIComponent)) === lastSection) return route();
-  turnTo(() => route(), from);
+  turnTo(() => route());
 }
 async function route(restoreY) {
   // the Almanac is the Yearbook now: old /almanac links land on the same page
@@ -3474,7 +3476,7 @@ document.addEventListener("click", e => {
   if (!href || !href.startsWith("/") || href.startsWith("//") || href.startsWith("/?") || href.startsWith("/auth/") || (a && (a.target || a.hasAttribute("download")))) return;
   if (a && a.hasAttribute("disabled")) { e.preventDefault(); return; }
   e.preventDefault();
-  if (href !== location.pathname + location.search) navigate(href, false, e.target);
+  if (href !== location.pathname + location.search) navigate(href);
 });
 view.addEventListener("click", e => { if (e.target.closest("[data-retry]")) { forget(); site = null; lastSection = null; route(); } });
 view.addEventListener("keydown", e => {
