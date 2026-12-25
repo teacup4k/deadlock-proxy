@@ -91,6 +91,7 @@ saved builds. The test site has its own, so nothing made there reaches the live 
 - One stylesheet per corner: `party.css` + `party.js` (the party page), `club.css` (Code Name, builds, the hat window), `shop.css` (the item list), `book.css`
   (the yearbook, the shelf, the notes; never turned blue), `ink.css` (paper and print).
 - A new legendary medal gets the stage at the top of the home page for five days (`LEGEND_DAYS` in `site/legend.js`).
+  The others from the same days stand under it on cards of their own (at most `LEGEND_MORE`); pressing a card puts that one on the stage.
 - Sounds: `site/snd/*.mp3`, one file per family (the page itself, Code Name, the other games,
   the legendary medal), and `sounds.js` says where each sound is. `tools/sounds` makes them (see its README).
   `play("name")` in `site/sound.js`. A press or a window without a sound of its own gets the quiet knock (`sndFree`), and
