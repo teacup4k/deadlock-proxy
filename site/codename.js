@@ -59,15 +59,15 @@ async function viewCodeName(room) {
   box.addEventListener("click", e => {
     const b = e.target.closest("[data-cw]"); if (!b || b.disabled) return;
     const k = b.dataset.cw, v = b.dataset.v, st = WV.st;
-    if (k === "copy") { navigator.clipboard?.writeText(`${location.origin}/codename/${WV.room}`).then(() => { play("tap"); b.textContent = t("Link copied"); setTimeout(() => b.textContent = t("Copy the link"), 1500); }); return; }
-    if (k === "seat") { play("place"); return wvSend({ t: "seat", team: v === "" ? null : Number(v), role: b.dataset.role }); }
-    if (k === "mode") { play("card"); return wvSend({ t: "settings", mode: v }); }
-    if (k === "timer") { play("tap"); return wvSend({ t: "settings", timer: Number(v) }); }
-    if (k === "n") { CW.n = v === "∞" ? "∞" : Number(v); play("type"); box.querySelectorAll(".cw-key").forEach(x => x.setAttribute("aria-pressed", String(x === b))); return; }
+    if (k === "copy") { navigator.clipboard?.writeText(`${location.origin}/codename/${WV.room}`).then(() => { play("ok"); b.textContent = t("Link copied"); setTimeout(() => b.textContent = t("Copy the link"), 1500); }); return; }
+    if (k === "seat") { play("cn_sit"); return wvSend({ t: "seat", team: v === "" ? null : Number(v), role: b.dataset.role }); }
+    if (k === "mode") { play("cn_point"); return wvSend({ t: "settings", mode: v }); }
+    if (k === "timer") { play("cn_point"); return wvSend({ t: "settings", timer: Number(v) }); }
+    if (k === "n") { CW.n = v === "∞" ? "∞" : Number(v); play("cn_point"); box.querySelectorAll(".cw-key").forEach(x => x.setAttribute("aria-pressed", String(x === b))); return; }
     if (k === "point") return cwPoint(Number(b.dataset.i));
     if (k === "pick") { const i = b.dataset.i != null ? Number(b.dataset.i) : CW.mine; if (i >= 0) { b.disabled = true; wvSend({ t: "pick", i }); setTimeout(() => { b.disabled = false; }, 900); } return; }
     if (k === "stop" && b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = t("End it for everybody?"); setTimeout(() => { if (b.isConnected) { b.dataset.sure = ""; b.textContent = t("End this game"); } }, 3000); return; }
-    if (k === "pass" || k === "shuffle") play(k === "pass" ? "drop" : "shuffle");
+    if (k === "pass" || k === "shuffle") play(k === "pass" ? "cn_point" : "cn_sit");
     wvSend({ t: k });
   });
   box.addEventListener("submit", async e => {
@@ -89,7 +89,7 @@ function cwErr(text) {
 }
 function cwPoint(i) {
   const st = WV.st, c = st?.board[i]; if (!c || c.open || !cwMove(st) || st.step !== "guess") return;
-  const had = c.at.includes(st.you); CW.mine = had ? (CW.mine === i ? -1 : CW.mine) : i; play(had ? "lift" : "place", { vol: .8 }); wvSend({ t: "mark", i });
+  const had = c.at.includes(st.you); CW.mine = had ? (CW.mine === i ? -1 : CW.mine) : i; play("cn_point", { rate: had ? .84 : 1 }); wvSend({ t: "mark", i });
 }
 // how many cards there are, and whether you may change them
 const cwCards = () => fetch("/play/cards", { cache: "no-store" }).then(r => r.json()).then(j => { if (j.easy) CW.lists = j; return j; }).catch(() => null);
@@ -160,7 +160,7 @@ function cwClock() {
   const left = Math.max(0, st.ends - (Date.now() + CW.off)), s = Math.ceil(left / 1000), mine = cwMe(st).team === st.turn;
   const b = el.querySelector("b"), txt = cwSecs(s); if (b.textContent !== txt) b.textContent = txt;
   el.querySelector(".run").style.strokeDashoffset = 100 - 100 * left / (st.timer * 1000 || 1); el.classList.toggle("hurry", s <= 10);
-  if (s <= 10 && s > 0 && s !== CW.tick && mine) { CW.tick = s; play(s === 10 ? "hurry" : s <= 5 ? "tick" : "", { vol: s <= 5 ? 1 : .8 }); } else if (s > 10) CW.tick = -1;
+  if (s <= 10 && s > 0 && s !== CW.tick && mine) { CW.tick = s; if (s === 10 || s <= 5) play(s === 10 ? "cn_hurry" : "cn_tick"); } else if (s > 10) CW.tick = -1;
 }
 // the 25 cards stay in the page for the whole round, so they can be turned over where they lie
 function cwBoard(st, prev) {
@@ -222,33 +222,36 @@ function cwEvents(prev, st) {
   if (!prev || prev.game !== "codename") return;
   const mine = cwMe(st), still = cwStill();
   if (st.phase === "play" && (prev.phase !== "play" || prev.round !== st.round)) {
-    CW.word = ""; CW.n = 1; play("shuffle", { vol: .9 }); play("deal", { at: .35 }); if (st.phase === "play") { sndReady(1); setTimeout(() => { const A = cwAgents(st); if (A) st.board.forEach((_, i) => { new Image().src = cwArt(A.at(i)); }); if (A) new Image().src = cwArt(A.killer); }, 2500); }
+    CW.word = ""; CW.n = 1; play("cn_deal"); CW.run = 0; if (st.phase === "play") { setTimeout(() => { const A = cwAgents(st); if (A) st.board.forEach((_, i) => { new Image().src = cwArt(A.at(i)); }); if (A) new Image().src = cwArt(A.killer); }, 2500); }
     const tb = $("#cw-table"), r = tb?.getBoundingClientRect(); if (r && (r.top < 0 || r.top > 160)) scrollTo({ top: scrollY + r.top - 12, behavior: still ? "auto" : "smooth" });
-    if (cwMove(st)) play("turn", { at: 1.2 }); return;
+    play(cwMove(st) ? "cn_go" : "cn_wait", { at: 1.9 }); return;
   }
   const opened = st.board.filter((c, i) => c.open && prev.board[i]?.w === c.w && !prev.board[i].open);
   for (const c of opened) {
-    play("card"); const at = still ? .05 : .42;
-    if (c.k === "x") play("caught", { at, vol: .7 }); else if (c.k === "n") play("wrong", { at, vol: .55 }); else play(c.k === (mine.team ?? prev.turn) ? "right" : "wrong", { at });
+    // a run of right cards climbs the scale, whoever's side finds them: you hear how well it's going. The other side's colour falls
+    const at = still ? 0 : .3, good = c.k === prev.turn; if (c.k === "x") { CW.run = 0; continue; }
+    play(good ? `cn_yes${Math.min(8, CW.run || 0)}` : c.k === "n" ? "cn_no" : "cn_theirs", { at, vol: good && mine.team != null && mine.team !== prev.turn ? .6 : 1 }); CW.run = good ? (CW.run || 0) + 1 : 0;
   }
   const said = st.log.length > prev.log.length ? st.log.slice(prev.log.length) : [];
-  if (said.some(x => x.late)) { toast(t("Time's up.")); play("bell"); }
+  if (said.some(x => x.late)) { toast(t("Time's up.")); play("cn_time"); }
   if (st.clue && said.some(x => x.w)) { cwTypeOut($(".cw-slip b"), st.clue.w); if (st.clue.by === mine.name) { CW.word = ""; CW.n = 1; } }
-  const marks = s => s.board.reduce((a, c) => a + c.at.filter(id => id !== st.you).length, 0); if (!opened.length && marks(st) > marks(prev)) play("tap", { vol: .5 });
-  if (cwMove(st) && !cwMove(prev)) { play("turn", { at: opened.length ? 1.1 : .25 }); if (document.hidden) cwTitle(true); if (st.step === "clue") setTimeout(() => { if (matchMedia("(hover:hover)").matches) $("#cw-word")?.focus({ preventScroll: true }); }, 150); }
+  const marks = s => s.board.reduce((a, c) => a + c.at.filter(id => id !== st.you).length, 0); if (!opened.length && marks(st) > marks(prev)) play("cn_point", { vol: .6, rate: 1.12 });
+  if (st.turn !== prev.turn) CW.run = 0;
+  if (st.phase === "play" && st.turn !== prev.turn && !cwMove(st) && !said.some(x => x.late)) play("cn_pass", { at: opened.length ? 1 : .1 });
+  if (cwMove(st) && !cwMove(prev)) { play("cn_go", { at: opened.length ? 1.1 : st.clue && said.some(x => x.w) ? .25 + .075 * [...st.clue.w].length + .9 : .25 }); if (document.hidden) cwTitle(true); if (st.step === "clue") setTimeout(() => { if (matchMedia("(hover:hover)").matches) $("#cw-word")?.focus({ preventScroll: true }); }, 150); }
   if (st.phase === "over" && prev.phase === "play") {
     const k = st.winner, won = mine.team == null || mine.team === k, team = st.players.filter(p => p.team === k), A = cwAgents(st), last = [...st.log].reverse().find(x => x.picks)?.picks?.at(-1);
     const faces = team.length ? `<div class="cw-crew">${team.map(p => `<span>${impBigAv(p.name)}<b>${esc(p.name)}</b></span>`).join("")}</div>` : `<div class="cw-crew"><span class="cw-ico">${CW_ICO[k]}</span></div>`;
     setTimeout(() => {
       if (WV.st !== st && WV.st?.phase !== "over") return;
-      if (st.why === "assassin") impMoment(`<div class="cw-kill">${A?.killer ? `<img src="${esc(cwArt(A.killer, 420))}" alt="">` : ""}</div><h2 class="imp-m-big">${esc(t("The assassin"))}</h2><p class="imp-m-sub">${esc(t("{p} turned over {w}.", { p: last?.by || "?", w: last?.w || "?" }))}</p>`, "cw doom", 3600, () => play("doom"));
-      impMoment(`${won ? impConfetti(46) : ""}${faces}<h2 class="imp-m-big">${esc(t("The {n} wins", { n: CW_NAME[k] }))}</h2><p class="imp-m-sub">${esc(t(st.wins[k] === 1 ? "{a} game to {b}" : "{a} games to {b}", { a: st.wins[k], b: st.wins[1 - k] }))}</p>`, `cw end k${k}`, 3600, won ? sfx.win : sfx.lose);
+      if (st.why === "assassin") impMoment(`<div class="cw-kill">${A?.killer ? `<img src="${esc(cwArt(A.killer, 420))}" alt="">` : ""}</div><h2 class="imp-m-big">${esc(t("The assassin"))}</h2><p class="imp-m-sub">${esc(t("{p} turned over {w}.", { p: last?.by || "?", w: last?.w || "?" }))}</p>`, "cw doom", 3600, () => play("cn_doom"));
+      impMoment(`${won ? impConfetti(46) : ""}${faces}<h2 class="imp-m-big">${esc(t("The {n} wins", { n: CW_NAME[k] }))}</h2><p class="imp-m-sub">${esc(t(st.wins[k] === 1 ? "{a} game to {b}" : "{a} games to {b}", { a: st.wins[k], b: st.wins[1 - k] }))}</p>`, `cw end k${k}`, 3600, () => play(won ? "cn_win" : "cn_lose"));
     }, still ? 200 : 1150);
   }
 }
 // the clue comes in over the wire, letter by letter
 function cwTypeOut(el, w) {
-  if (!el || cwStill()) { play("type"); return; }
+  if (!el || cwStill()) { play("cn_clue"); return; }
   const cs = [...w]; el.textContent = ""; el.classList.add("typing"); el.setAttribute("aria-label", w);
-  cs.forEach((c, i) => setTimeout(() => { if (!el.isConnected) return; el.textContent += c; play("type", { vol: .8 }); if (i === cs.length - 1) { el.classList.remove("typing"); play("bell", { at: .12, vol: .5 }); } }, 90 + i * 75));
+  cs.forEach((c, i) => setTimeout(() => { if (!el.isConnected) return; el.textContent += c; play("cn_key"); if (i === cs.length - 1) { el.classList.remove("typing"); play("cn_clue", { at: .1 }); } }, 90 + i * 75));
 }

@@ -56,7 +56,7 @@ async function ybTake(a) {
   YB.air = { f, dim, r }; const gone = setTimeout(ybDrop, 6000); YB.air.gone = gone;
   api(`type=almanac&year=${y}`, 300000).catch(() => {}); lib("page-flip.js", () => window.St).catch(() => {});
   await f.animate([{ transform: "none" }, { transform: `translate(${(x * .12).toFixed(1)}px,${(z * .1 - 34).toFixed(1)}px) scale(${(1 + (k - 1) * .12).toFixed(3)})`, offset: .28 }, { transform: `translate(${x.toFixed(1)}px,${z.toFixed(1)}px) scale(${k.toFixed(3)})` }], how).finished.catch(() => {});
-  f.classList.add("free"); play("ribbon"); navigate(to, false, false);
+  f.classList.add("free"); play("ok"); navigate(to, false, false);
 }
 function ybDrop() { const F = YB.air; YB.air = null; if (!F) return; clearTimeout(F.gone); F.f.remove(); F.dim.remove(); }
 // ...and the book in the air is laid exactly on the real one
@@ -109,13 +109,13 @@ function ybNotesInto(box, A, P) {
     const b = e.target.closest("[data-yn]"), k = b?.dataset.yn; if (!b) return;
     if (k === "edit") { YB.draft = { ...YB.notes[A.year].notes[AUTH.user.name] }; draw(); $("#yn-text")?.focus(); return void play("pencil"); }
     if (k === "cancel") { YB.draft = null; return draw(); }
-    YB.draft[k] = Number(b.dataset.v); b.closest("form").className = `yn me ${ybCls(YB.draft)}`; b.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); play(k === "hand" ? "pencil" : "tap", { vol: .7 });
+    YB.draft[k] = Number(b.dataset.v); b.closest("form").className = `yn me ${ybCls(YB.draft)}`; b.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); play(k === "hand" ? "pencil" : "tap");
   });
   box.addEventListener("submit", async e => {
     e.preventDefault(); const go = box.querySelector(".yn-go"); go.disabled = true;
     try {
       const r = await fetch("/yearnotes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ year: A.year, ...YB.draft }) }), j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
-      const gone = !YB.draft.text.trim(); YB.notes[A.year] = j; YB.draft = null; store.set(`ffx-note-${A.year}`, gone ? "" : "1"); draw(); play(gone ? "rub" : "stamp"); toast(t(gone ? "Your page is empty again." : "It's in the book."));
+      const gone = !YB.draft.text.trim(); YB.notes[A.year] = j; YB.draft = null; store.set(`ffx-note-${A.year}`, gone ? "" : "1"); draw(); play(gone ? "remove" : "save"); toast(t(gone ? "Your page is empty again." : "It's in the book."));
       const o = document.querySelector(".yob"); if (o) o.outerHTML = ybOpen(A, P); const w = document.querySelector(".ysh-go"); if (w) w.hidden = !gone;
     } catch (err) { toast(t(err.message)); play("error"); go.disabled = false; }
   });

@@ -82,6 +82,8 @@ const resTxt = r => t(r.ns ? "Not scored" : r.won ? "Win" : "Loss");
 // tools/build.mjs cuts the script up. What the front page needs is in app.js; every other page has a part of its own, with its
 // styles, fetched the first time the page is opened (or a moment before: see warm). A function that lives in a part is called like
 // any other, it just answers with a promise: $go fetches the part and calls it. $x is how a part reaches the things in app.js.
+// what teacup changed in the admin panel (words, sounds, colours...); the server puts it in the page. See server/admin.mjs
+const SITE = self.$site || {};
 const BUILD = "__VERSION__", FILES = "__FILES__", PARTS = "__PARTS__", $x = Object.create(null), $fn = {}, $got = {};
 const addFile = (tag, set) => new Promise((ok, no) => { const el = document.createElement(tag); el.onload = ok; el.onerror = () => { el.remove(); no(new Error("part")); }; Object.assign(el, set); document.head.append(el); });
 // a file that isn't there: most likely a new version went live while this page was open. Its files have new names, so take the new page
@@ -158,7 +160,7 @@ function warm(a) {
 // with nothing else to do, fetch the other pages' parts, so they open at once (not on a phone that saves data)
 function warmAll() {
   if (navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType || "")) return;
-  const files = ["common", "player", "match", "games", "medals", "boards", "weekly", "memories", "items", "party", "codename", "book", "vs", "builds", "santa", "door", ...Object.keys(PARTS).filter(nm => nm.includes("-"))].flatMap(nm => PARTS[nm] ? [PARTS[nm].js, PARTS[nm].css] : []).filter(Boolean).concat(SFX.on ? FILES["sounds.mp3"] : []);
+  const files = ["common", "player", "match", "games", "medals", "boards", "weekly", "memories", "items", "party", "codename", "book", "vs", "builds", "santa", "door", ...Object.keys(PARTS).filter(nm => nm.includes("-"))].flatMap(nm => PARTS[nm] ? [PARTS[nm].js, PARTS[nm].css] : []).filter(Boolean).concat(SFX.on ? FILES["snd-ui"] : []);
   const idle = window.requestIdleCallback || (f => setTimeout(f, 300)), next = () => { const u = files.shift(); if (u) fetch(u, { priority: "low" }).then(r => r.arrayBuffer()).catch(() => { files.length = 0; }).finally(() => idle(next)); };
   idle(next); document.fonts?.load('40px "UnifrakturMaguntia"').catch(() => {});
 }
@@ -1402,7 +1404,7 @@ const holo = art => `<span class="holo"><i class="holo-sh"><i></i></i><span clas
   }, { passive: true });
   document.addEventListener("pointerleave", off); document.addEventListener("pointerdown", e => { if (!e.target.closest?.(".holo")) off(); });
   // it rings when you come near it: the mouse over the stamp or its velvet, or a finger on it
-  let rang = null; const near = e => { const c = e.target.closest?.(".holo,.case.velvet"), h = c?.matches(".holo") ? c : c?.querySelector(".holo") || null; if (h === rang) return; rang = h; if (h && (SND.ctx?.state === "running" || e.type === "pointerdown")) play("foil", { vol: .35 }); };
+  let rang = null; const near = e => { const c = e.target.closest?.(".holo,.case.velvet"), h = c?.matches(".holo") ? c : c?.querySelector(".holo") || null; if (h === rang) return; rang = h; if (h && (SND.ctx?.state === "running" || e.type === "pointerdown")) play("foil", { vol: .3 }); };
   document.addEventListener("pointerover", e => { if (e.pointerType === "mouse") near(e); }, { passive: true }); document.addEventListener("pointerdown", e => { if (e.pointerType !== "mouse") { rang = null; near(e); } }, { passive: true });
 })();
 const hang = (tier, state, label, cat, id) => `<span class="hang ${state}">${medalArt(tier, state, label, cat, id)}<span class="shine"></span></span>`;
@@ -2278,12 +2280,12 @@ function wvSounds(prev, m) {
   if (!prev) return;
   const locked = s => Object.values(s.guesses || {}).filter(g => g.locked).length;
   if (m.phase === "clue" && (prev.phase !== "clue" || prev.round !== m.round)) play("deal");
-  if (prev.phase === "clue" && m.phase === "guess") play("type");
-  if (m.phase === "guess" && prev.phase === "guess" && locked(m) > locked(prev)) play("place");
-  if (prev.phase === "guess" && m.phase === "reveal") { const p = m.psychic === m.you ? m.last?.psyPts : m.last?.results?.find(r => r.id === m.you)?.pts; play("drum", { rate: 1.35, dur: .6 }); if (p != null) play(p >= 3 ? "right" : p >= 1 ? "coin" : "wrong", { at: .62 }); }
+  if (prev.phase === "clue" && m.phase === "guess") play("turn");
+  if (m.phase === "guess" && prev.phase === "guess" && locked(m) > locked(prev)) play("clue");
+  if (prev.phase === "guess" && m.phase === "reveal") { const p = m.psychic === m.you ? m.last?.psyPts : m.last?.results?.find(r => r.id === m.you)?.pts; play("drum", { rate: 1.9, dur: .62 }); if (p != null) play(p >= 3 ? "right" : p >= 1 ? "near" : "wrong", { at: .64 }); }
 }
 function wvConnect(room) {
-  WV.room = room;
+  WV.room = room; sndReady("ui", WV.game === "codename" ? "codename" : "party");
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/wavelength/ws?room=${encodeURIComponent(room)}${WV.game === "wavelength" ? "" : `&game=${WV.game}`}`);
   WV.ws = ws;
   ws.onopen = () => { WV.retry = 0; wvSend({ t: "join" }); clearInterval(WV.ping); WV.ping = setInterval(() => wvSend({ t: "ping" }), 25000); wvStatus(""); };
@@ -2407,7 +2409,7 @@ function wvDraw() {
   const dial = $(".wv-dial", box);
   if (canTurn && dial) {
     const at = e => { const r = dial.getBoundingClientRect(), sx = 424 / r.width, x = (e.clientX - r.left) * sx - 12, y = (e.clientY - r.top) * sx - 12; let a = Math.atan2(WVC.cy - y, x - WVC.cx); if (a < 0) a = x < WVC.cx ? Math.PI : 0; return Math.max(0, Math.min(100, 100 * (1 - a / Math.PI))); };
-    const set = (v, end) => { if (Math.floor(v / 4) !== Math.floor(WV.mine / 4)) play("tap", { vol: .3, rate: 1.2 }); WV.mine = v; wvNeedles(); const now = Date.now(); clearTimeout(WV.pending); if (end || now - WV.sendAt > 60) { WV.sendAt = now; wvSend({ t: "dial", v, end }); } else WV.pending = setTimeout(() => { WV.sendAt = Date.now(); wvSend({ t: "dial", v: WV.mine }); }, 70); };
+    const set = (v, end) => { if (Math.floor(v / 4) !== Math.floor(WV.mine / 4)) play("dial", { rate: .8 + v / 160 }); WV.mine = v; wvNeedles(); const now = Date.now(); clearTimeout(WV.pending); if (end || now - WV.sendAt > 60) { WV.sendAt = now; wvSend({ t: "dial", v, end }); } else WV.pending = setTimeout(() => { WV.sendAt = Date.now(); wvSend({ t: "dial", v: WV.mine }); }, 70); };
     dial.addEventListener("pointerdown", e => { WV.drag = true; dial.setPointerCapture(e.pointerId); set(at(e)); });
     dial.addEventListener("pointermove", e => { if (WV.drag) set(at(e)); });
     const end = () => { if (WV.drag) { WV.drag = false; set(WV.mine, true); } };
@@ -2734,7 +2736,7 @@ function snowInit() {
     const row = document.createElement("div"); row.className = "mast-tools"; side.prepend(row);
     row.innerHTML = `<button class="snow-btn snd-btn" type="button" data-snd>${SPEAKER}<span></span></button><button class="snow-btn" id="snow-btn" type="button">${FLAKE}<span></span></button>`; row.append($("#me-chip")); sfxPaint(row.querySelector("[data-snd]"));
     const btn = $("#snow-btn"), paint = () => { btn.setAttribute("aria-pressed", String(SNOW.on)); const l = t(SNOW.on ? "Snow on" : "Snow off"); btn.querySelector("span").textContent = l; btn.setAttribute("aria-label", l); btn.title = t(SNOW.on ? "Stop the snow" : "Let it snow"); };
-    btn.addEventListener("click", () => { SNOW.on = !SNOW.on; store.set("ffx-snow", SNOW.on ? "" : "off"); paint(); run(); });
+    btn.addEventListener("click", () => { SNOW.on = !SNOW.on; store.set("ffx-snow", SNOW.on ? "" : "off"); play(SNOW.on ? "on" : "off", { late: 2 }); paint(); run(); });
     paint();
   }
   run();
@@ -3025,6 +3027,7 @@ function wgDraw(d) {
     ${ans ? `<div class="row wg-next"><button class="btn primary" type="button" data-wg="next">${esc(t(WG.round >= WG.rounds ? "See the score" : "Next game"))}</button><a class="btn" href="${matchHref(c.r.id, c.who.name)}">${esc(t("Open this game"))}</a></div>` : ""}`;
 }
 async function viewWhose() {
+  sndReady("ui", "party");
   wvClose();
   view.innerHTML = `<div id="wg-page"><a class="back" href="/play">${esc(t("Party games"))}</a><div class="head"><div><h1>${esc(t("Whose game?"))}</h1><p class="lede">${esc(t("A real game from the ledger, one clue at a time: three of their items first, the hero last. Guess early for more points. Ten rounds."))}</p></div>
       <div class="wg-acts">${dcBtn("whose", {}, "Quiz the squad in Discord")}</div></div>
@@ -3052,7 +3055,7 @@ async function viewWhose() {
     }
     const b = e.target.closest("[data-wg]"); if (!b) return;
     const act = b.dataset.wg;
-    if (act === "clue" && WG.cur && !WG.cur.answer && WG.cur.step < wgSteps()) { WG.cur.step++; play("paper"); wgDraw(d); }
+    if (act === "clue" && WG.cur && !WG.cur.answer && WG.cur.step < wgSteps()) { WG.cur.step++; play("card"); wgDraw(d); }
     else if (act === "next") {
       if (WG.round >= WG.rounds) { WG.done = true; play(WG.right >= WG.rounds / 2 ? "win" : "lose"); wgDraw(d); return; }
       b.disabled = true; b.textContent = t("Shuffling the ledger…");

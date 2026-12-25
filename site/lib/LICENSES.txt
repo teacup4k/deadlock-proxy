@@ -61,3 +61,17 @@ Under the SIL Open Font License 1.1 (https://openfontlicense.org):
 
 Under the Apache License 2.0 (http://www.apache.org/licenses/LICENSE-2.0):
   Homemade Apple, Rock Salt
+
+------------------------------------------------------------
+PETS (site/pets), printed again by tools/pets/make.py from the moving pictures in the npm packages @lobehub/fluent-emoji-anim-1 to -4
+
+  Fluent Emoji                Copyright (c) Microsoft Corporation (https://github.com/microsoft/fluentui-emoji), MIT License (the terms at the top of this file)
+
+------------------------------------------------------------
+SOUNDS (site/snd), made by tools/sounds
+
+  uisfx 0.4.0                 the audio is in the public domain, CC0 1.0 (https://uisfx.com); its code, not used here, is MIT, Copyright (c) 2026 Yuki Capital
+  sfx-brain-kit 1.0.1         SFX Kit by Wyzowl, public domain, CC0 1.0
+  game-sound-effects 0.2.5    Kenney (https://kenney.nl), public domain, CC0 1.0: in the legendary medal's sound
+  MuseScore General Lite      the instruments: a soundfont under the MIT License, Copyright (c) 2008-2020 Frank Wen, Michael Cowgill, S. Christian Collins and others,
+                              in the npm package @librescore/sf3 0.8.0

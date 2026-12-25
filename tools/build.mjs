@@ -21,7 +21,7 @@ const PAGES = process.argv.includes("--whole") ? {} : {   // --whole: everything
  
   match: ["viewMatch"], player: ["viewPlayer"], boards: ["viewBoards", "viewRecordBook"], weekly: ["viewWeekly"], medals: ["viewMedals", "viewMedalEdit"], memories: ["viewMemories"],
   items: ["viewItems", "viewBroker", "openItem"], builds: ["viewBuilds", "viewBuild", "viewBuilder"], party: ["viewPlay", "viewWavelength", "viewImposter", "viewWhose", "viewQuestions"], codename: ["viewCodeName"], cards: ["viewCards"],
-  book: ["viewAlmanac", "almPlayer", "viewBook"], vs: ["viewVs"], santa: ["viewSanta", "showGift"], winter: ["viewWinter"], test: ["viewTest"], door: ["openDoor", "openAccount"], games: ["viewGames"]
+  book: ["viewAlmanac", "almPlayer", "viewBook"], vs: ["viewVs"], pets: ["petFill"], santa: ["viewSanta", "showGift"], winter: ["viewWinter"], test: ["viewTest"], door: ["openDoor", "openAccount"], games: ["viewGames"]
 };
 
 // ---------- the season's colours ----------
@@ -48,7 +48,7 @@ const wz = SEASON === "winter" ? s => winterize(s, KEEP) : s => s;
 // ---------- files with a code in their name ----------
 fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(`${OUT}/public/a`, { recursive: true });
 const put = (name, body) => { const e = path.extname(name), u = `/a/${path.basename(name, e)}.${code(body)}${e}`; fs.writeFileSync(`${OUT}/public${u}`, body); return u; };
-const FILES = { "draw.js": put("draw.js", DEV ? read("draw.js") : (await esbuild.transform(read("draw.js"), { minify: true, target: "es2022", legalComments: "none", charset: "utf8" })).code), "rough.js": put("rough.js", read("lib/rough-4.6.6.js")), "page-flip.js": put("page-flip.js", read("lib/page-flip-2.0.7.js")), "sounds.mp3": put("sounds.mp3", fs.readFileSync(`${SITE}/snd/sounds.mp3`)), "grand.mp3": put("grand.mp3", fs.readFileSync(`${SITE}/snd/grand.mp3`)) };
+const FILES = { "draw.js": put("draw.js", DEV ? read("draw.js") : (await esbuild.transform(read("draw.js"), { minify: true, target: "es2022", legalComments: "none", charset: "utf8" })).code), "rough.js": put("rough.js", read("lib/rough-4.6.6.js")), "page-flip.js": put("page-flip.js", read("lib/page-flip-2.0.7.js")), ...Object.fromEntries(fs.readdirSync(`${SITE}/snd`).filter(f => f.endsWith(".mp3")).map(f => [`snd-${f.slice(0, -4)}`, put(`snd-${f}`, fs.readFileSync(`${SITE}/snd/${f}`))])), ...Object.fromEntries(fs.readdirSync(`${SITE}/pets`).filter(f => f.endsWith(".webp")).map(f => [`pet-${f.slice(0, -5)}`, put(`pet-${f}`, fs.readFileSync(`${SITE}/pets/${f}`))])) };
 
 // ---------- the squad's hero pictures: whole, and two squares from the top for the icons ----------
 const PNG = fs.readdirSync(ROOT).filter(f => f.endsWith(".png")).sort(), artCode = createHash("sha256"); for (const f of PNG) artCode.update(f).update(fs.readFileSync(`${ROOT}/${f}`));
@@ -74,7 +74,7 @@ for (const [c, h] of /fromEntries\("([^"]+)"/.exec(read("faces.js"))[1].split(" 
 }
 
 // ---------- the script ----------
-const src = wz(read("app.js")).replace("/*@MORE@*/", () => [read("faces.js"), wz(read("more.js")), `const SND_MAP = ${read("snd/sounds.js").trim()};`, ...["sound", "door", "gifts", "santa", "legend", "builds", "party", "codename", "cards", "yearbook"].map(f => read(`${f}.js`))].join("\n"))
+const src = wz(read("app.js")).replace("/*@MORE@*/", () => [read("faces.js"), wz(read("more.js")), `const SND_MAP = ${read("snd/sounds.js").trim()};`, `const PET_SIZE = ${read("pets/pets.js").trim()};`, ...["sound", "door", "gifts", "pets", "santa", "legend", "builds", "party", "codename", "cards", "yearbook"].map(f => read(`${f}.js`))].join("\n"))
   .replaceAll("__VERSION__", VERSION).replaceAll("__ART__", ART).replace("__SAME_ART__", SAME.join(" ")).replace('"__FILES__"', JSON.stringify(FILES));
 const ast = acorn.parse(src, { ecmaVersion: "latest", ranges: true, locations: true });
 const outer = ast.body[0].expression?.callee, after = src.slice(ast.body[0].range[1]);          // (() => { everything })();  and the pointer-follow after it

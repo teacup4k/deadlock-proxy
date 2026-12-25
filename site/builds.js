@@ -60,7 +60,7 @@ async function viewBuilds() {
   view.innerHTML = itemsTabs("build") + skeleton(5, 120);
   const [, r] = await Promise.all([itemLib(), api("type=builds", 0), siteData(), authReady, bdArt()]); if (!/^\/items\/build\/?$/.test(location.pathname)) return;
   let draft = null; try { draft = bdDraft(); } catch (e) {} const has = draft && draft.cats.some(c => c.i.length), all = [...r.builds, ...r.game];
-  view.innerHTML = itemsTabs("build") + `<div class="bl-start"><div><h2>${esc(t("Make a build"))}</h2><p>${esc(t("Same as in the game: pick from the catalogue, drag into categories, plan the ability points. Save it and send the link."))}</p><div class="row"><a class="btn solid" href="/items/build/edit?new=1">${esc(t("Start a new one"))}</a>${has ? `<a class="btn" href="/items/build/edit">${esc(t("Carry on with “{n}”", { n: draft.name || bdHero(draft.hero)?.name || t("your draft") }))}</a>` : ""}</div></div>
+  view.innerHTML = itemsTabs("build") + `<div class="bl-start"><div><h2>${esc(t("Make a build"))}</h2><p>${esc(t("Build your Build so your Build can be Build with the Build Builder by Fairfax Build Builder"))}</p><div class="row"><a class="btn solid" href="/items/build/edit?new=1">${esc(t("Start a new one"))}</a>${has ? `<a class="btn" href="/items/build/edit">${esc(t("Carry on with “{n}”", { n: draft.name || bdHero(draft.hero)?.name || t("your draft") }))}</a>` : ""}</div></div>
       <form class="bl-game" id="bl-game"><label for="bl-id">${esc(t("Or open one from the game"))}</label><div class="row"><input id="bl-id" inputmode="numeric" placeholder="${esc(t("Build ID, like 607348"))}" autocomplete="off"><button class="btn" type="submit">${esc(t("Open"))}</button></div><small>${esc(t("The number is on every build in the game's build list."))}</small></form></div>
     <div class="bl-bar"><div class="who-pick" role="group" aria-label="${esc(t("Whose builds"))}"><button type="button" class="all" data-blw="" aria-pressed="true">${esc(t("Everyone"))}</button>${site.players.map(p => `<button type="button" data-blw="${esc(p.name)}" aria-pressed="false">${face(p.name, 72)}<span>${esc(p.name)}</span></button>`).join("")}</div>
       <input class="tg-q" type="search" id="bl-q" placeholder="${esc(t("Hero or build name"))}" aria-label="${esc(t("Hero or build name"))}" value="${esc(BL.q)}"></div><div id="bl-list"></div>`;
@@ -68,7 +68,7 @@ async function viewBuilds() {
     view.querySelectorAll("[data-blw]").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.blw === BL.who)));
     $("#bl-list").innerHTML = `${mine.length ? `<h2 class="bl-h">${esc(t("Saved here"))}</h2><div class="bl-grid">${mine.map(bdCard).join("")}</div>` : r.builds.length || q || BL.who ? "" : `<p class="muted bl-none">${esc(t("Nobody has saved one here yet. The ones below come from the game."))}</p>`}${game.length ? `<h2 class="bl-h">${esc(t("Published in the game"))}</h2><div class="bl-grid">${game.map(bdCard).join("")}</div>` : ""}${mine.length || game.length ? "" : `<div class="note">${esc(t(all.length ? "No build matches that." : "No builds yet."))}</div>`}`; };
   if (!site.players.some(p => p.name === BL.who)) BL.who = ""; draw();
-  view.querySelector(".bl-bar").addEventListener("click", e => { const b = e.target.closest("[data-blw]"); if (b) { BL.who = b.dataset.blw; play("tap", { vol: .7 }); draw(); } });
+  view.querySelector(".bl-bar").addEventListener("click", e => { const b = e.target.closest("[data-blw]"); if (b) { BL.who = b.dataset.blw; play("tap"); draw(); } });
   $("#bl-q").addEventListener("input", e => { BL.q = e.target.value; draw(); });
   $("#bl-game").addEventListener("submit", e => { e.preventDefault(); const v = $("#bl-id").value.replace(/\D/g, ""); if (v) navigate(`/b/g${v}`); });
 }
@@ -90,9 +90,9 @@ async function viewBuild(id) {
       ${b.ab.length ? `<section class="bd-ab"><h2>${esc(t("Ability points"))}</h2>${abGrid(b, kit)}</section>` : ""}</div>`; wireTips(); };
   draw();
   view.onclick = async e => { const i = e.target.closest("[data-info]"); if (i) return openItem(i.dataset.info); const a = e.target.closest("[data-bv]"); if (!a) return;
-    if (a.dataset.bv === "copy") { navigator.clipboard?.writeText(url).then(() => { play("paper"); toast(t("Link copied.")); }); return; }
-    if (a.dataset.bv === "like") { if (!await needSquad(t("Hearts are for the five of us."))) return; try { const on = !likes().includes(me()), j = await bdPost({ action: "like", id: b.id, on }); b.likes = j.likes; play(on ? "sparkle" : "tap"); draw(); } catch (err) { toast(err.message); } return; }
-    if (a.dataset.bv === "drop") { if (a.dataset.sure !== "1") { a.dataset.sure = "1"; a.textContent = t("Sure? Delete it for good"); return; } try { await bdPost({ action: "drop", id: b.id }); play("paper"); toast(t("Deleted.")); navigate("/items/build", true); } catch (err) { toast(err.message); } } };
+    if (a.dataset.bv === "copy") { navigator.clipboard?.writeText(url).then(() => { play("ok"); toast(t("Link copied.")); }); return; }
+    if (a.dataset.bv === "like") { if (!await needSquad(t("Hearts are for the five of us."))) return; try { const on = !likes().includes(me()), j = await bdPost({ action: "like", id: b.id, on }); b.likes = j.likes; play(on ? "ok" : "tap"); draw(); } catch (err) { toast(err.message); } return; }
+    if (a.dataset.bv === "drop") { if (a.dataset.sure !== "1") { a.dataset.sure = "1"; a.textContent = t("Sure? Delete it for good"); return; } try { await bdPost({ action: "drop", id: b.id }); play("remove"); toast(t("Deleted.")); navigate("/items/build", true); } catch (err) { toast(err.message); } } };
 }
 
 // ============================================================
@@ -158,7 +158,7 @@ function beShop() { const el = document.querySelector("dialog.shop-dlg .shop") |
 function beMarks() { const have = new Set(BE.b.cats.flatMap(c => c.i.map(y => String(y[0])))), here = new Set((BE.b.cats[BE.act]?.i || []).map(y => String(y[0]))); document.querySelectorAll("[data-shop]").forEach(x => { x.classList.toggle("in", have.has(x.dataset.shop)); x.classList.toggle("here", here.has(x.dataset.shop)); x.setAttribute("aria-pressed", String(here.has(x.dataset.shop))); }); document.querySelectorAll(".sh-to").forEach(x => { x.innerHTML = `${esc(t("Adding to"))} <b>${esc(BE.b.cats[BE.act]?.n || t("the category"))}</b>`; }); }
 const beSmall = () => innerWidth < 1100;
 function beShopDlg() {   // on a phone the shop comes up over the build
-  const d = document.createElement("dialog"); d.className = "shop-dlg"; d.innerHTML = `<div class="shop"></div><div class="sh-done"><p class="sh-last" role="status">${esc(t("Tap an item to put it in. Tap it again to take it out."))}</p><button class="btn solid" type="button">${esc(t("Done"))}</button></div>`; document.body.append(d); beWire(d); d.showModal(); beShop(); play("page");
+  const d = document.createElement("dialog"); d.className = "shop-dlg"; d.innerHTML = `<div class="shop"></div><div class="sh-done"><p class="sh-last" role="status">${esc(t("Tap an item to put it in. Tap it again to take it out."))}</p><button class="btn solid" type="button">${esc(t("Done"))}</button></div>`; document.body.append(d); beWire(d); d.showModal(); beShop(); play("open");
   d.addEventListener("click", e => { if (e.target === d || e.target.closest(".sh-done .btn")) d.close(); }); d.addEventListener("close", () => { d.remove(); beMarks(); });
 }
 // ---- the item you clicked: what it does, a note, which ability it goes on ----
@@ -172,12 +172,12 @@ function beIns() {
   if (keep != null) { const a = el.querySelector("[data-nt]"); a.focus(); a.setSelectionRange(keep, keep); }
 }
 const bePut = (ci, id, at = -1, y = null) => { const l = BE.b.cats[ci].i, v = y || [Number(id), "", -1, 0]; at < 0 || at > l.length ? l.push(v) : l.splice(at, 0, v); };
-function beToggle(id) { const l = BE.b.cats[BE.act].i, i = l.findIndex(y => String(y[0]) === String(id)); if (i >= 0) { l.splice(i, 1); play("lift"); } else { bePut(BE.act, id); play("place"); } BE.sel = null; beAll();
+function beToggle(id) { const l = BE.b.cats[BE.act].i, i = l.findIndex(y => String(y[0]) === String(id)); if (i >= 0) { l.splice(i, 1); play("remove"); } else { bePut(BE.act, id); play("place"); } BE.sel = null; beAll();
   const x = bdItem(id), el = $(".sh-last"); if (el && x) el.innerHTML = `<b>${esc(t(i >= 0 ? "{n} is out" : "{n} is in", { n: x.name }))}</b> ${esc((x.desc || x.stats.map(([l0, v]) => `${v} ${l0}`).join(", ")).slice(0, 130))}`; }
 async function beSave(asNew) {
   const b = BE.b, st = $("#be-state"); if (!await needSquad(t("Saved builds have your name on them, so sign in first. Your draft stays on this device."))) return;
   if (!b.hero) { st.textContent = t("Pick a hero first."); return play("error"); } if (!b.name.trim()) { st.textContent = t("Give it a name first."); $(".be-name")?.focus(); return play("error"); }
-  st.textContent = t("Saving…"); try { const j = await bdPost({ action: "save", id: asNew ? undefined : b.id || undefined, from: b.from || undefined, build: b }); b.id = j.id; b.from = null; BE.saved = JSON.stringify(b); play("stamp"); beHead(); toast(t("Saved. Its link is {u}", { u: `${location.host}/b/${j.id}` })); } catch (e) { st.textContent = e.message; play("error"); }
+  st.textContent = t("Saving…"); try { const j = await bdPost({ action: "save", id: asNew ? undefined : b.id || undefined, from: b.from || undefined, build: b }); b.id = j.id; b.from = null; BE.saved = JSON.stringify(b); play("save"); beHead(); toast(t("Saved. Its link is {u}", { u: `${location.host}/b/${j.id}` })); } catch (e) { st.textContent = e.message; play("error"); }
 }
 function beWire(root) {
   const b = () => BE.b;
@@ -185,23 +185,23 @@ function beWire(root) {
     if (BE.dragged) { BE.dragged = false; e.preventDefault(); return; }
     const q = s => e.target.closest(s); let x;
     if (x = q("[data-shop]")) return beToggle(x.dataset.shop);
-    if (x = q("[data-slot]")) { BE.slot = x.dataset.slot; BE.q = ""; play("page", { vol: .8 }); beShop(); document.querySelector("dialog.shop-dlg .sh-page")?.scrollTo(0, 0); return; }
+    if (x = q("[data-slot]")) { BE.slot = x.dataset.slot; BE.q = ""; play("tap"); beShop(); document.querySelector("dialog.shop-dlg .sh-page")?.scrollTo(0, 0); return; }
     if (q("details.b5 summary")) { BE.brawl = !BE.brawl; return; }
     if (x = q("[data-plus]")) { BE.act = Number(x.dataset.plus); beCats(); beMarks(); if (beSmall()) beShopDlg(); else { const s = $("#be-shop"); s.classList.remove("ping"); void s.offsetWidth; s.classList.add("ping"); } return; }
-    if (x = q("[data-at]")) { BE.sel = BE.sel === x.dataset.at ? null : x.dataset.at; BE.act = Number(x.dataset.at.split(".")[0]); play("card", { vol: .7 }); beCats(); beIns(); beMarks(); return; }
+    if (x = q("[data-at]")) { BE.sel = BE.sel === x.dataset.at ? null : x.dataset.at; BE.act = Number(x.dataset.at.split(".")[0]); play("tap"); beCats(); beIns(); beMarks(); return; }
     if (x = q("[data-ca]")) { const [i, a] = x.dataset.ca.split("."), ci = Number(i), l = b().cats; BE.sel = null;
       if (a === "opt") l[ci].o = l[ci].o ? 0 : 1; else if (a === "up") { [l[ci - 1], l[ci]] = [l[ci], l[ci - 1]]; BE.act = ci - 1; } else if (a === "down") { [l[ci + 1], l[ci]] = [l[ci], l[ci + 1]]; BE.act = ci + 1; }
-      else { if (l[ci].i.length && x.dataset.sure !== "1") { x.dataset.sure = "1"; x.textContent = t("Sure?"); return; } l.splice(ci, 1); if (!l.length) l.push({ n: t("Items"), d: "", o: 0, i: [] }); BE.act = Math.min(BE.act, l.length - 1); play("paper"); } play("tap"); return beAll(); }
-    if (x = q("[data-ab]")) { const [c, r] = x.dataset.ab.split(".").map(Number), l = b().ab; if (c < l.length) { if (l[c] === r) l.splice(c, 1); else if (l.filter(v => v === r).length < 4) l[c] = r; else return play("error"); } else if (l.filter(v => v === r).length < 4) l.push(r); else return play("error"); play("tap"); beAb(); return beKeep(); }
+      else { if (l[ci].i.length && x.dataset.sure !== "1") { x.dataset.sure = "1"; x.textContent = t("Sure?"); return; } l.splice(ci, 1); if (!l.length) l.push({ n: t("Items"), d: "", o: 0, i: [] }); BE.act = Math.min(BE.act, l.length - 1); play("remove"); return beAll(); } play("tap"); return beAll(); }
+    if (x = q("[data-ab]")) { const [c, r] = x.dataset.ab.split(".").map(Number), l = b().ab; if (c < l.length) { if (l[c] === r) l.splice(c, 1); else if (l.filter(v => v === r).length < 4) l[c] = r; else return play("error"); } else if (l.filter(v => v === r).length < 4) l.push(r); else return play("error"); play(`step${Math.min(7, l.length % 8)}`); beAb(); return beKeep(); }
     if (x = q("[data-ins]")) { const [ci, ii] = BE.sel.split(".").map(Number), l = b().cats, a = x.dataset.ins;
-      if (a === "shut") BE.sel = null; else if (a === "sell") l[ci].i[ii][3] ^= 1; else if (a === "drop") { l[ci].i.splice(ii, 1); BE.sel = null; play("lift"); } else { const d = a === "left" ? -1 : 1, [y] = l[ci].i.splice(ii, 1); let c2 = ci, i2 = ii + d; if (i2 < 0) { c2 = ci - 1; i2 = l[c2].i.length; } else if (i2 > l[ci].i.length) { c2 = ci + 1; i2 = 0; } l[c2].i.splice(i2, 0, y); BE.sel = `${c2}.${i2}`; play("card", { vol: .7 }); } return beAll(); }
+      if (a === "shut") BE.sel = null; else if (a === "sell") l[ci].i[ii][3] ^= 1; else if (a === "drop") { l[ci].i.splice(ii, 1); BE.sel = null; play("remove"); } else { const d = a === "left" ? -1 : 1, [y] = l[ci].i.splice(ii, 1); let c2 = ci, i2 = ii + d; if (i2 < 0) { c2 = ci - 1; i2 = l[c2].i.length; } else if (i2 > l[ci].i.length) { c2 = ci + 1; i2 = 0; } l[c2].i.splice(i2, 0, y); BE.sel = `${c2}.${i2}`; play("place"); } return beAll(); }
     if (x = q("[data-imb]")) { const [ci, ii] = BE.sel.split(".").map(Number), y = b().cats[ci].i[ii], v = Number(x.dataset.imb); y[2] = y[2] === v ? -1 : v; play("tap"); return beAll(); }
     if (x = q("[data-be]")) { const a = x.dataset.be;
-      if (a === "hero") return openHeroPick(ITEM_LIB, id => { b().hero = id; b().ab = []; play("card"); beHead(); beAll(); }); if (a === "save") return beSave(); if (a === "dup") return beSave(true);
-      if (a === "share") { const clean = b().id && JSON.stringify(b()) === BE.saved, url = clean ? `${location.origin}/b/${b().id}` : `${location.origin}/items/build/edit?b=${bdPack(b())}`; navigator.clipboard?.writeText(url).then(() => { play("paper"); toast(t(clean ? "Link copied." : "Link copied, with the build inside it. Save it for a short link.")); }); return; }
-      if (a === "addcat") { b().cats.push({ n: "", d: "", o: 0, i: [] }); BE.act = b().cats.length - 1; play("paper"); beAll(); return $("#be-cats").lastElementChild.querySelector("input").focus(); }
-      if (a === "abundo") { b().ab.pop(); play("rub"); beAb(); return beKeep(); } if (a === "abclear") { b().ab = []; play("rub"); beAb(); return beKeep(); }
-      if (a === "fresh") { if (x.dataset.sure !== "1") { x.dataset.sure = "1"; x.textContent = t("Sure? Start over"); return; } const h = b().hero; BE.b = { ...bdFresh(), hero: h }; BE.sel = null; BE.act = 0; BE.saved = ""; play("paper"); beHead(); return beAll(); } }
+      if (a === "hero") return openHeroPick(ITEM_LIB, id => { b().hero = id; b().ab = []; play("place"); beHead(); beAll(); }); if (a === "save") return beSave(); if (a === "dup") return beSave(true);
+      if (a === "share") { const clean = b().id && JSON.stringify(b()) === BE.saved, url = clean ? `${location.origin}/b/${b().id}` : `${location.origin}/items/build/edit?b=${bdPack(b())}`; navigator.clipboard?.writeText(url).then(() => { play("ok"); toast(t(clean ? "Link copied." : "Link copied, with the build inside it. Save it for a short link.")); }); return; }
+      if (a === "addcat") { b().cats.push({ n: "", d: "", o: 0, i: [] }); BE.act = b().cats.length - 1; play("open"); beAll(); return $("#be-cats").lastElementChild.querySelector("input").focus(); }
+      if (a === "abundo") { b().ab.pop(); play("remove"); beAb(); return beKeep(); } if (a === "abclear") { b().ab = []; play("remove"); beAb(); return beKeep(); }
+      if (a === "fresh") { if (x.dataset.sure !== "1") { x.dataset.sure = "1"; x.textContent = t("Sure? Start over"); return; } const h = b().hero; BE.b = { ...bdFresh(), hero: h }; BE.sel = null; BE.act = 0; BE.saved = ""; play("open"); beHead(); return beAll(); } }
     if ((x = q("[data-cat]")) && !q("input,textarea,button")) { BE.act = Number(x.dataset.cat); beCats(); beMarks(); }
   });
   root.addEventListener("focusin", e => { const x = e.target.closest("[data-cat]"); if (x && Number(x.dataset.cat) !== BE.act) { BE.act = Number(x.dataset.cat); root.querySelectorAll("[data-cat]").forEach(c => c.classList.toggle("act", c === x)); beMarks(); } });
@@ -216,13 +216,13 @@ function beWire(root) {
 let BD_DRAG = false;
 function beDrag() {
   if (BD_DRAG) return; BD_DRAG = true; let d = null; const stop = () => { if (!d) return; clearTimeout(d.hold); d.ghost?.remove(); d.caret?.remove(); document.querySelectorAll(".bd-cat.over").forEach(c => c.classList.remove("over")); d.el.classList.remove("lifted"); document.documentElement.classList.remove("dragging"); d = null; };
-  const start = () => { if (!d || d.on) return; d.on = true; const r = d.el.getBoundingClientRect(); d.dx = d.x - r.left; d.dy = d.y - r.top; const g = d.ghost = d.el.cloneNode(true); g.removeAttribute("data-tip"); g.className += " ghost"; g.style.cssText = `width:${r.width}px;height:${r.height}px`; document.body.append(g); d.el.classList.add("lifted"); d.caret = document.createElement("i"); d.caret.className = "bd-caret"; document.documentElement.classList.add("dragging"); play("lift", { vol: .8 }); navigator.vibrate?.(10); move(d.x, d.y); };
+  const start = () => { if (!d || d.on) return; d.on = true; const r = d.el.getBoundingClientRect(); d.dx = d.x - r.left; d.dy = d.y - r.top; const g = d.ghost = d.el.cloneNode(true); g.removeAttribute("data-tip"); g.className += " ghost"; g.style.cssText = `width:${r.width}px;height:${r.height}px`; document.body.append(g); d.el.classList.add("lifted"); d.caret = document.createElement("i"); d.caret.className = "bd-caret"; document.documentElement.classList.add("dragging"); play("lift"); navigator.vibrate?.(10); move(d.x, d.y); };
   const move = (x, y) => { d.ghost.style.transform = `translate(${x - d.dx}px,${y - d.dy}px)`; const el = document.elementFromPoint(x, y), cat = el?.closest(".bd-cat.edit"); document.querySelectorAll(".bd-cat.over").forEach(c => c !== cat && c.classList.remove("over")); d.cat = null; if (!cat) { d.caret.remove(); return; } cat.classList.add("over"); d.cat = Number(cat.dataset.cat);
     const box = cat.querySelector(".bd-its"), cards = [...box.querySelectorAll(".bc")]; let at = cards.length; for (let i = 0; i < cards.length; i++) { const r = cards[i].getBoundingClientRect(); if (y < r.bottom && (y < r.top || x < r.left + r.width / 2)) { at = i; break; } } d.at = at; box.insertBefore(d.caret, cards[at] || box.querySelector(".be-plus")); };
   document.addEventListener("pointerdown", e => { const el = e.target.closest(".be [data-shop],.be [data-at],.shop-dlg [data-shop]"); if (!el || e.button || d) return; d = { el, x: e.clientX, y: e.clientY, id: e.pointerId, touch: e.pointerType !== "mouse", from: el.dataset.at || null, item: el.dataset.shop || null }; if (d.touch && !el.dataset.shop) d.hold = setTimeout(start, 280); else if (d.touch) d = null; });
   addEventListener("pointermove", e => { if (!d || e.pointerId !== d.id) return; if (!d.on) { const far = Math.hypot(e.clientX - d.x, e.clientY - d.y); if (d.touch) { if (far > 9) stop(); return; } if (far < 6) return; start(); } d.x = e.clientX; d.y = e.clientY; move(e.clientX, e.clientY); const m = 70; if (e.clientY < m) scrollBy(0, -12); else if (e.clientY > innerHeight - m) scrollBy(0, 12); });
   addEventListener("pointerup", e => { if (!d || e.pointerId !== d.id) return; if (!d.on) return stop(); const { cat, at, from, item } = d, l = BE.b.cats; BE.dragged = true; setTimeout(() => { if (BE) BE.dragged = false; }, 60); stop();
-    if (cat == null) { if (from) { const [ci, ii] = from.split(".").map(Number); l[ci].i.splice(ii, 1); play("lift"); } BE.sel = null; return beAll(); }
+    if (cat == null) { if (from) { const [ci, ii] = from.split(".").map(Number); l[ci].i.splice(ii, 1); play("remove"); } BE.sel = null; return beAll(); }
     if (item) bePut(cat, item, at); else { const [ci, ii] = from.split(".").map(Number), [y] = l[ci].i.splice(ii, 1); bePut(cat, y[0], ci === cat && at > ii ? at - 1 : at, y); } BE.act = cat; BE.sel = null; play("place"); beAll(); });
   addEventListener("pointercancel", () => d && stop()); addEventListener("touchmove", e => { if (d?.on) e.preventDefault(); }, { passive: false }); addEventListener("keydown", e => { if (e.key === "Escape" && d?.on) { stop(); } });
 }

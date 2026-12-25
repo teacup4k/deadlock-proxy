@@ -63,14 +63,14 @@ function ceUndo(card) {
 function ceWire(box) {
   box.addEventListener("click", async e => {
     const b = e.target.closest("[data-ce]"); if (!b) return; const k = b.dataset.ce;
-    if (k === "tab") { CE.mode = b.dataset.v; store.set("ffx-cards", CE.mode === "hard" ? "hard" : ""); CE.fresh.clear(); play("card"); return ceDraw(); }
+    if (k === "tab") { CE.mode = b.dataset.v; store.set("ffx-cards", CE.mode === "hard" ? "hard" : ""); CE.fresh.clear(); play("tap"); return ceDraw(); }
     if (k === "open") return ceCard(b.dataset.id);
     if (k === "save") return ceSave(b);
   });
   box.querySelector(".ce-add").addEventListener("submit", async e => {
     e.preventDefault(); const inp = $("#ce-new"), words = inp.value; if (!words.trim() || CE.busy) return; CE.busy = true;
     const r = await cePost({ action: "add", words }); CE.busy = false; if (!r) return;
-    inp.value = ""; CE.fresh = new Set(r.added); play("pencil"); ceDraw(); inp.focus(); view.querySelector(".ce-card.fresh")?.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" });
+    inp.value = ""; CE.fresh = new Set(r.added); play("place"); ceDraw(); inp.focus(); view.querySelector(".ce-card.fresh")?.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" });
   });
   // a picture dropped on a card
   const over = e => e.target.closest?.(".ce-card");
@@ -94,9 +94,9 @@ function ceCard(id) {
   d.addEventListener("submit", async e => { e.preventDefault(); const w = d.querySelector("#ce-word").value; if (w === find().w) return d.close(); if (await cePost({ action: "rename", mode, id, word: w })) { play("pencil"); ceDraw(); d.close(); } });
   d.addEventListener("click", async e => {
     if (e.target === d || e.target.closest('[data-d="close"]')) return d.close(); const b = e.target.closest("[data-d]"); if (!b || b.disabled) return; const k = b.dataset.d, c = find(); b.disabled = true;
-    if (k === "nopic" && await cePost({ action: "nopic", mode, id })) { play("rub"); ceDraw(); return draw(); }
-    if (k === "move" && await cePost({ action: "move", mode, id })) { play("card"); ceDraw(); d.close(); return toast(t("{w} is in {m} now.", { w: c.w, m: ceName(other) })); }
-    if (k === "remove" && await cePost({ action: "remove", mode, id })) { play("rub"); ceDraw(); d.close(); return ceUndo(c); }
+    if (k === "nopic" && await cePost({ action: "nopic", mode, id })) { play("remove"); ceDraw(); return draw(); }
+    if (k === "move" && await cePost({ action: "move", mode, id })) { play("place"); ceDraw(); d.close(); return toast(t("{w} is in {m} now.", { w: c.w, m: ceName(other) })); }
+    if (k === "remove" && await cePost({ action: "remove", mode, id })) { play("remove"); ceDraw(); d.close(); return ceUndo(c); }
     b.disabled = false;
   });
   d.addEventListener("dragover", e => e.preventDefault()); d.addEventListener("drop", e => { e.preventDefault(); take(e.dataTransfer.files[0]); });
@@ -109,7 +109,7 @@ const ceB64 = blob => new Promise(ok => { const r = new FileReader(); r.onload =
 async function ceSave(b) {
   b.disabled = true; const out = { what: "fairfax code name cards", saved: new Date().toISOString() };
   try { for (const m of ["easy", "hard"]) out[m] = await Promise.all(CE.j[m].map(async c => ({ w: c.w, ...(/^own:/.test(c.pic || "") ? { pic: await ceB64(await (await fetch(cardPic(c))).blob()), ...(c.cut ? { cut: 1 } : {}) } : c.pic ? { pic: c.pic } : {}) })));
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" })); a.download = `code-name-cards-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); play("paper"); }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" })); a.download = `code-name-cards-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); play("ok"); }
   catch (e) { toast(t("Couldn't save a copy. Try again.")); }
   b.disabled = false;
 }
@@ -122,6 +122,6 @@ async function ceLoad(file) {
     yes.disabled = no.disabled = true; const slim = L => L.map(c => ({ w: c?.w ?? c, pic: /^art:/.test(c?.pic || "") ? c.pic : null })); if (!await cePost({ action: "replace", easy: slim(E), hard: slim(H) })) { msg.textContent = ""; return; }
     const jobs = [["easy", E], ["hard", H]].flatMap(([m, L]) => L.filter(c => /^data:image\//.test(c?.pic || "")).map(c => [m, CE.j[m].find(x => x.w === String(c.w).trim()), c])).filter(x => x[1]); let done = 0; ceDraw();
     for (const [m, card, c] of jobs) { msg.textContent = t("Pictures: {a} of {b}", { a: ++done, b: jobs.length }); try { const raw = atob(c.pic.split(",")[1]), u8 = Uint8Array.from(raw, x => x.charCodeAt(0)); await ceSend(m, card.id, { blob: new Blob([u8], { type: /^data:([\w/]+)/.exec(c.pic)[1] }), cut: c.cut }); } catch (e) { toast(e.message); } }
-    msg.textContent = t("Done. The cards are in."); ceDraw(); play("stamp");
+    msg.textContent = t("Done. The cards are in."); ceDraw(); play("save");
   };
 }

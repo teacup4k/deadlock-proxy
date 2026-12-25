@@ -22,7 +22,7 @@ export const GIFT_STYLES = {
   frame: ["gold", "candy", "bulbs", "vines", "ice", "film", "neon", "wanted", "cards", "bones"],
   aura: ["gold", "spirit", "flame", "frost", "toxic", "shadow", "hearts", "storm"],
   name: ["neon", "foil", "candy", "ice", "fire", "rainbow", "ransom", "ghost", "chrome", "slime"],
-  pet: ["cat", "rat", "crow", "duck", "penguin", "frog", "ghost", "snail"],
+  pet: ["cat", "blackcat", "dog", "poodle", "rat", "rabbit", "hedgehog", "otter", "monkey", "pig", "camel", "crow", "owl", "duck", "chick", "penguin", "frog", "turtle", "snail", "crab", "bat", "ghost", "trex", "dragon"],
   weather: ["souls", "hearts", "ducks", "bats", "leaves", "blizzard", "embers", "skulls", "notes", "rain"],
   entrance: ["curtain", "fanfare", "thunder", "carpet", "portal"],
   prank: ["bighead", "tiny", "clown", "moustache", "monocle", "googly", "shrug", "censored"]
@@ -33,13 +33,13 @@ const style = kind => d => ({ style: pick(d.style, GIFT_STYLES[kind]) });
 const SHAPE = {
   hat: d => ({ style: pick(d.style, GIFT_STYLES.hat), a: int(d.a, 0, 15), b: int(d.b, 0, 15, 1), mark: clean(d.mark, 2) }),
   frame: style("frame"), aura: style("aura"), name: style("name"), weather: style("weather"), prank: style("prank"),
-  pet: d => ({ style: pick(d.style, GIFT_STYLES.pet), a: int(d.a, 0, 15), name: clean(d.name, 16) }),
+  pet: d => ({ style: pick(d.style, GIFT_STYLES.pet), a: int(d.a ?? 16, 0, 16), name: clean(d.name, 16) }),
   title: d => { const text = clean(d.text, 30); return text ? { text, metal: int(d.metal, 0, 4) } : null; },
   bubble: d => { const lines = (Array.isArray(d.lines) ? d.lines : []).map(x => clean(x, 70)).filter(Boolean).slice(0, 3); return lines.length ? { lines } : null; },
   ad: d => { const head = clean(d.head, 48), body = clean(d.body, 150); return head ? { head, body, foot: clean(d.foot, 40), look: int(d.look, 0, 4) } : null; },
   entrance: d => ({ style: pick(d.style, GIFT_STYLES.entrance), line: clean(d.line, 60) }),
   stamp: d => { const name = clean(d.name, 22); return name ? { name, why: clean(d.why, 60), tier: pick(d.tier, ["legendary", "rare", "uncommon", "common"]), item: clean(d.item, 60) } : null; },
-  tune: d => { const n = (Array.isArray(d.n) ? d.n : []).slice(0, 32).map(v => int(v, 0, 1023, 0)); while (n.length < 16) n.push(0); return n.some(Boolean) ? { bpm: int(d.bpm, 60, 220, 120), inst: int(d.inst, 0, 3), n: n.length > 16 ? [...n, ...Array(32 - n.length).fill(0)] : n } : null; },
+  tune: d => { const n = (Array.isArray(d.n) ? d.n : []).slice(0, 32).map(v => int(v, 0, 1023, 0)); while (n.length < 16) n.push(0); return n.some(Boolean) ? { bpm: int(d.bpm, 60, 220, 120), inst: int(d.inst, 0, 7), n: n.length > 16 ? [...n, ...Array(32 - n.length).fill(0)] : n } : null; },
   // a drawing: each line is [colour, width, x, y, x, y, ...], 0-1000 across and down the picture
   doodle: d => { let left = 3600; const s = (Array.isArray(d.s) ? d.s : []).slice(0, 140).map(l => { if (!Array.isArray(l) || l.length < 4 || left <= 0) return null; const p = l.slice(2, 2 + Math.min(left, 900)).map(v => int(v, -60, 1060, 0)); if (p.length % 2) p.pop(); left -= p.length; return p.length >= 2 ? [int(l[0], 0, 15), int(l[1], 0, 4), ...p] : null; }).filter(Boolean); return s.length ? { s } : null; }
 };

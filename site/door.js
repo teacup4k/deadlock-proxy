@@ -63,18 +63,18 @@ function openDoor({ only = "", why = "" } = {}) {
       if (e.target === dlg || e.target.closest("[data-shut]")) return dlg.close();
       if (e.target.closest("[data-out]")) { dlg.close(); return signOut(); }
       const as = e.target.closest("[data-as]"); if (as) { as.disabled = true; await fetch("/auth/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ as: as.dataset.as }) }); authTake(await (await fetch("/auth/me", { cache: "no-store" })).json()); await winterAgain(); play("door"); dlg.close("in"); return; }
-      const h = e.target.closest("[data-hero]"); if (h) { S.hero = heroes.find(x => x.id === Number(h.dataset.hero)); if (!S.hero[S.art]) S.art = "card"; dlg.querySelectorAll("[data-hero]").forEach(b => b.setAttribute("aria-pressed", String(b === h))); play("card", { vol: .7 }); return pass(); }
-      const a = e.target.closest("[data-art]"); if (a) { S.art = a.dataset.art; play("card", { vol: .7 }); return pass(); }
+      const h = e.target.closest("[data-hero]"); if (h) { S.hero = heroes.find(x => x.id === Number(h.dataset.hero)); if (!S.hero[S.art]) S.art = "card"; dlg.querySelectorAll("[data-hero]").forEach(b => b.setAttribute("aria-pressed", String(b === h))); play("tap"); return pass(); }
+      const a = e.target.closest("[data-art]"); if (a) { S.art = a.dataset.art; play("tap"); return pass(); }
     });
     dlg.querySelector("[name=n]")?.addEventListener("input", e => { S.name = e.target.value; const b = dlg.querySelector(".pass-txt b"); if (b) b.textContent = S.name || t("Your name"); dlg.querySelector(".door-go .mem-msg").textContent = ""; });
     dlg.querySelector(".door-q")?.addEventListener("input", e => { S.q = e.target.value; wall(); });
     dlg.querySelector("#door-form")?.addEventListener("submit", async e => {
       e.preventDefault(); const msg = dlg.querySelector(".door-go .mem-msg"), btn = dlg.querySelector(".door-go .btn"); btn.disabled = true; msg.textContent = "";
-      try { const r = await fetch("/auth/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: S.name, hero: S.hero?.id, art: S.art }) }), j = await r.json(); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); authTake({ guest: { ...j.guest, pic: j.guest.pic || pic() } }); play("stamp"); toast(t("Welcome, {n}. The party games are open.", { n: j.guest.name })); dlg.close("in"); }
+      try { const r = await fetch("/auth/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: S.name, hero: S.hero?.id, art: S.art }) }), j = await r.json(); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); authTake({ guest: { ...j.guest, pic: j.guest.pic || pic() } }); play("door"); toast(t("Welcome, {n}. The party games are open.", { n: j.guest.name })); dlg.close("in"); }
       catch (err) { msg.textContent = err.message; btn.disabled = false; play("error"); }
     });
     dlg.addEventListener("close", () => { const came = dlg.returnValue === "in"; dlg.remove(); doorOpen = null; if (came) doorAfter(); resolve(came); });
-    dlg.showModal(); play("door", { vol: .6 });
+    dlg.showModal(); play("open");
   });
 }
 // what's on the page may look different to the person who just came in
@@ -113,15 +113,15 @@ async function openAccount() {
     try {
       const r = await fetch("/?type=set_icon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json(); if (!r.ok) throw new Error(j.error || "failed");
-      forget(); site = null; await siteData(true); meChip(); play("stamp"); dlg.close(); lastSection = null; route();
+      forget(); site = null; await siteData(true); meChip(); play("save"); dlg.close(); lastSection = null; route();
     } catch (e) { if (msg) msg.textContent = e.message; }
   };
   dlg.addEventListener("click", e => {
     if (e.target === dlg || e.target.closest("[data-close]")) return dlg.close();
     if (e.target.closest("[data-switch]")) { dlg.close(); return openDoor({ only: "squad" }); }
     if (e.target.closest("[data-signout]")) { dlg.close(); return signOut(); }
-    const h = e.target.closest("[data-hero]"); if (h) { ACCT.hero = Number(h.dataset.hero); const hh = ref.heroes.find(x => x.id === ACCT.hero); ACCT.art = hh?.gloat ? "gloat" : "card"; play("card", { vol: .7 }); return draw(); }
-    const a = e.target.closest("[data-art]"); if (a) { ACCT.art = a.dataset.art; play("card", { vol: .7 }); return draw(); }
+    const h = e.target.closest("[data-hero]"); if (h) { ACCT.hero = Number(h.dataset.hero); const hh = ref.heroes.find(x => x.id === ACCT.hero); ACCT.art = hh?.gloat ? "gloat" : "card"; play("tap"); return draw(); }
+    const a = e.target.closest("[data-art]"); if (a) { ACCT.art = a.dataset.art; play("tap"); return draw(); }
     if (e.target.closest("[data-unpick]")) { ACCT.hero = null; return draw(); }
     if (e.target.closest("[data-save]")) return save({ hero_id: ACCT.hero, art: ACCT.art });
     if (e.target.closest("[data-reset]")) return save({ art: "reset" });

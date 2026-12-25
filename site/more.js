@@ -455,7 +455,7 @@ function sbThrow(x, y, target) {
   if (nm) { SB.pend[nm] = (SB.pend[nm] || 0) + 1; }
   if (!SB.timer) SB.timer = setTimeout(sbFlush, 1100);
   const land = () => {
-    play("snow", { vol: .9, vary: .1 });
+    play("snow", { rate: .94 + Math.random() * .12 });
     const size = 54 + Math.random() * 34, px = Math.min(document.documentElement.clientWidth - size * .75, Math.max(size * .75, x)) + scrollX, el = document.createElement("span");
     el.className = "sb-splat"; el.style.cssText = `left:${px}px;top:${y + scrollY}px;--s:${size.toFixed(0)}px;--r:${Math.floor(Math.random() * 360)}deg`;
     el.innerHTML = `<svg viewBox="0 0 100 100"><path d="${splatPath()}" fill="#fff"/><path d="M37 60c8 8 21 8 28-1-3 13-24 15-28 1z" fill="#BCD5E4"/><circle cx="43" cy="42" r="3" fill="#D9E8F1"/>${Array.from({ length: 5 }, (_, i) => { const a = i * 1.26 + Math.random(), d = 50 + Math.random() * 12; return `<circle cx="${(50 + Math.cos(a) * d).toFixed(0)}" cy="${(50 + Math.sin(a) * d).toFixed(0)}" r="${(2.5 + Math.random() * 3.5).toFixed(1)}" fill="#fff"/>`; }).join("")}</svg>`;
@@ -475,7 +475,7 @@ document.addEventListener("click", e => {
   if (!SB.on || e.target.closest("#sb-bar,#sb-go,dialog")) return;
   e.preventDefault(); e.stopPropagation();
   if (!e.isTrusted) return;                                              // a script pressing for you
-  SB.times.push(performance.timeOrigin + e.timeStamp); play("throw", { vol: .8, vary: .12 }); sbThrow(e.clientX, e.clientY, e.target);
+  SB.times.push(performance.timeOrigin + e.timeStamp); play("throw", { rate: .92 + Math.random() * .16 }); sbThrow(e.clientX, e.clientY, e.target);
 }, true);
 document.addEventListener("keydown", e => { if (e.key === "Escape" && SB.on) sbSet(false); });
 addEventListener("pagehide", () => { if (SB.timer) sbFlush(); });

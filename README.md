@@ -70,8 +70,10 @@ saved builds. The test site has its own, so nothing made there reaches the live 
 - One stylesheet per corner: `party.css` + `party.js` (the party page), `club.css` (Code Name, builds, gifts), `shop.css` (the item list), `book.css`
   (the yearbook, the shelf, the notes; never turned blue), `ink.css` (paper and print).
 - A new legendary medal gets the stage at the top of the home page for five days (`LEGEND_DAYS` in `site/legend.js`).
-- Sounds: `site/snd/sounds.mp3` and `grand.mp3` hold every sound in one file each, `sounds.js` says where. They're mixed by
-  `python3 tools/sounds.py` from two CC0 collections (named at the top of that file). `play("name")` in `site/sound.js`.
+- Sounds: `site/snd/*.mp3`, one file per family (the page itself, Code Name, the other games, gifts, pets, entrances, music
+  boxes, the legendary medal), and `sounds.js` says where each sound is. `tools/sounds` makes them (see its README).
+  `play("name")` in `site/sound.js`.
+- Pets: `site/pets/*.webp`, a strip of twelve pictures per animal, made by `tools/pets/make.py`; `site/pets.js` makes them walk.
 - `site/lib`: rough.js 4.6.6 (hand-inked lines) and page-flip 2.0.7 (the Yearbook's pages), both MIT, loaded only where used. The
   typefaces in `site/fonts` are listed with their licences in `site/lib/LICENSES.txt`.
 
