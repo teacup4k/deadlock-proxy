@@ -1414,15 +1414,15 @@ const holo = art => `<span class="holo"><i class="holo-sh"><i></i></i><span clas
   let on = null;
   const off = () => { if (!on) return; on.classList.remove("on"); on.style.removeProperty("--hrx"); on.style.removeProperty("--hry"); on.style.removeProperty("--hmx"); on.style.removeProperty("--hmy"); on = null; };
   document.addEventListener("pointermove", e => {
-    const h = e.target.closest?.(".holo"); if (h !== on) off(); if (!h) return;
+    const card = e.target.closest?.(".lgc"), h = e.target.closest?.(".holo") || card?.querySelector(".holo") || null; if (h !== on) off(); if (!h) return;   // on a card of the legendary stage the whole card moves the stamp
     on = h; h.classList.add("on");
-    const r = h.getBoundingClientRect(), x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    const r = (card || h).getBoundingClientRect(), x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
     h.style.setProperty("--hry", `${((x - .5) * 34).toFixed(1)}deg`); h.style.setProperty("--hrx", `${((.5 - y) * 30).toFixed(1)}deg`);
     h.style.setProperty("--hmx", `${(x * 100).toFixed(1)}%`); h.style.setProperty("--hmy", `${(y * 100).toFixed(1)}%`);
   }, { passive: true });
-  document.addEventListener("pointerleave", off); document.addEventListener("pointerdown", e => { if (!e.target.closest?.(".holo")) off(); });
-  // it rings when you come near it: the mouse over the stamp or its velvet, or a finger on it
-  let rang = null; const near = e => { const c = e.target.closest?.(".holo,.case.velvet"), h = c?.matches(".holo") ? c : c?.querySelector(".holo") || null; if (h === rang) return; rang = h; if (h && (SND.ctx?.state === "running" || e.type === "pointerdown")) play("foil", { vol: .3 }); };
+  document.addEventListener("pointerleave", off); document.addEventListener("pointerdown", e => { if (!e.target.closest?.(".holo,.lgc")) off(); });
+  // it rings when you come near it: the mouse over the stamp, its velvet or its card, or a finger on it
+  let rang = null; const near = e => { const c = e.target.closest?.(".holo,.case.velvet,.lgc"), h = c?.matches(".holo") ? c : c?.querySelector(".holo") || null; if (h === rang) return; rang = h; if (h && sndFree(performance.now() - 150) && (SND.ctx?.state === "running" || e.type === "pointerdown")) play("foil", { vol: .3 }); };
   document.addEventListener("pointerover", e => { if (e.pointerType === "mouse") near(e); }, { passive: true }); document.addEventListener("pointerdown", e => { if (e.pointerType !== "mouse") { rang = null; near(e); } }, { passive: true });
 })();
 const hang = (tier, state, label, cat, id) => `<span class="hang ${state}">${medalArt(tier, state, label, cat, id)}<span class="shine"></span></span>`;

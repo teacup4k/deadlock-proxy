@@ -11,11 +11,13 @@ function legendGame(P, e) {
   const x = P.find(q => q.p.name === e.nm), row = x && (x.rows.find(r => String(r.id) === String(e.match)) || x.rows.filter(r => r.start <= e.at + 5).sort((a, b) => b.start - a.start)[0]) || null, hero = row && x.h.heroes[row.hero] || [], now = nightOf(Date.now() / 1000), at = nightOf(e.at);
   return { row, hero: hero[0] || "", art: row && (row.ns ? hero[1] : row.won ? hero[2] : hero[3]) || hero[1] || photoOf(e.nm), when: at === now ? t("Today") : at === now - 1 ? t("Yesterday") : new Date(e.at * 1000).toLocaleDateString("en-GB", { weekday: "long" }) };
 }
+let lgRing = null;   // the fanfare that is playing: the next one takes over, they never pile up
+const LG_GOLD = [[0, "#C08A2A"], [.16, "#FFE59A"], [.27, "#FFFBE6"], [.4, "#E3B04A"], [.52, "#B8781F"], [.68, "#FFE9A8"], [.78, "#FFF8DC"], [1, "#C08A2A"]];
 const legendLine = g => g.row ? `${esc(g.when)}, ${esc(t("as {h}", { h: g.hero || "?" }))}, <span class="nb">${g.row.k}/${g.row.d}/${g.row.a}</span>` : esc(g.when);
 function legendCard(P, e, up) {   // `up`: who stands above this one already
   const g = legendGame(P, e), again = up.some(o => o.nm === e.nm), mate = up.find(o => o.match && String(o.match) === String(e.match));
-  return `<button type="button" class="lgc" data-lgc="${esc(e.key)}" data-quiet aria-label="${esc(t("{n}, {m}: put it on the stage", { n: e.nm, m: medalName(e.b.id, e.b.name) }))}"><span class="lgc-art" aria-hidden="true">${g.art ? img(thumb(g.art, 420), "") : ""}</span><span class="lgc-st">${medalArt("legendary", "have", "", e.b.cat, e.b.id)}</span>
-    <span class="lgc-t"><span class="lgc-n">${face(e.nm, 64)}${esc(again ? t("{n} again", { n: e.nm }) : e.nm)}</span><b>${esc(medalName(e.b.id, e.b.name))}</b><span class="lgc-h">${esc(medalHow(e.b.id, e.b.how))}</span><span class="lgc-g">${legendLine(g)}${mate ? ` <i>${esc(mate.nm === e.nm ? t("in the same game") : t("in the same game as {n}", { n: mate.nm }))}</i>` : ""}</span></span></button>`;
+  return `<div class="lgc-w" style="--i:${up.length - 1}"><canvas class="lgc-glow" aria-hidden="true"></canvas><button type="button" class="lgc" data-lgc="${esc(e.key)}" data-quiet aria-label="${esc(t("{n}, {m}: put it on the stage", { n: e.nm, m: medalName(e.b.id, e.b.name) }))}"><span class="lgc-art" aria-hidden="true">${g.art ? img(thumb(g.art, 420), "") : ""}</span><canvas class="lgc-gold" aria-hidden="true"></canvas><span class="lgc-st">${holo(medalArt("legendary", "have", "", e.b.cat, e.b.id))}</span>
+    <span class="lgc-t"><span class="lgc-n">${face(e.nm, 64)}${esc(again ? t("{n} again", { n: e.nm }) : e.nm)}</span><b>${esc(medalName(e.b.id, e.b.name))}</b><span class="lgc-h">${esc(medalHow(e.b.id, e.b.how))}</span><span class="lgc-g">${legendLine(g)}${mate ? ` <i>${esc(mate.nm === e.nm ? t("in the same game") : t("in the same game as {n}", { n: mate.nm }))}</i>` : ""}</span></span></button></div>`;
 }
 function legendStage(P, mc, want = "") {
   const el = $("#legend"), L0 = legendsNow(mc), top = L0[0]; if (!el) return null;
@@ -35,13 +37,20 @@ function legendStage(P, mc, want = "") {
       ${rest.length ? `<div class="lgs-more"><h3>${esc(t("{who} got a legendary too", { who: names }))}</h3><div class="lgs-cards">${rest.map((o, i) => legendCard(P, o, [e, ...rest.slice(0, i)])).join("")}</div>${others.length > rest.length ? `<a class="lgs-all" href="/medals/legendary">${esc(t("And {n} more: see every legendary", { n: word(others.length - rest.length) }))}</a>` : ""}</div>` : ""}
       ${seen ? "" : `<button type="button" class="lgs-veil"><i class="vl"></i><i class="vr"></i><i class="vt"></i><span><b>${esc(t("Somebody earned a legendary medal"))}</b><em>${esc(t("Lift the curtain"))}</em></span></button>`}</div>`;
   document.fonts?.ready.then(() => el.isConnected && store.set("ffx-legend-h", String(el.offsetHeight)));
-  el.querySelectorAll("[data-lgc]").forEach(b => b.addEventListener("click", () => { play("foil", { late: 1 }); legendStage(P, mc, b.dataset.lgc); el.querySelector("h2").focus({ preventScroll: true }); const y = el.getBoundingClientRect().top; if (y < 0 || y > innerHeight * .5) scrollBy({ top: y - 16, behavior: calm() ? "auto" : "smooth" }); }));
+  el.querySelectorAll("[data-lgc]").forEach(b => b.addEventListener("click", () => { lgRing?.stop?.(); lgRing = play("legend", { late: 1, vol: .7 }); play("foil", { at: .35, late: 1, vol: .6 }); legendStage(P, mc, b.dataset.lgc); el.querySelector("h2").focus({ preventScroll: true }); const y = el.getBoundingClientRect().top; if (y < 0 || y > innerHeight * .5) scrollBy({ top: y - 16, behavior: calm() ? "auto" : "smooth" }); }));
   // the gold (draw.js): rays and dust on the stage, and the light that runs round its frame
   const small = () => innerWidth <= 820, reach = () => { const x = Math.max(0, Math.min(small() ? 43 : 68, Math.floor((document.documentElement.clientWidth - el.offsetWidth) / 2))); el.style.setProperty("--gx", `${x}px`); return x; }; reach();
   stage(el.querySelector(".lgs-gold"), "gold", () => { const s = el.querySelector(".lgs-stamp"); return { at: [s.offsetLeft + s.offsetWidth / 2, s.offsetTop + s.offsetHeight / 2] }; });
   stage(el.querySelector(".lgs-glow"), "glow", () => { const x = reach(), up = small() ? 43 : 68, out = small() ? 9 : 16; return { in: [x - out, up - out, x - out, up - out], round: small() ? 26 : 34, blur: small() ? 13 : 20, hide: out + 6 }; });
-  runColours(el.querySelector("h2 b"), { turn: 100, wide: 2.4, speed: .44, stops: [[0, "#C08A2A"], [.16, "#FFE59A"], [.27, "#FFFBE6"], [.4, "#E3B04A"], [.52, "#B8781F"], [.68, "#FFE9A8"], [.78, "#FFF8DC"], [1, "#C08A2A"]] });
-  el.querySelector(".lgs-veil")?.addEventListener("click", ev => { const v = ev.currentTarget; v.disabled = true; store.set("ffx-legend-seen", top.key); play("legend", { late: 3, vol: .85 }); play("foil", { at: 1.1, vol: .85 }); el.classList.remove("veiled"); el.classList.add("lift"); if (!calm()) { const c = document.createElement("div"); c.className = "lgs-conf"; c.innerHTML = impConfetti(44); el.querySelector(".lgs-in").append(c); setTimeout(() => c.remove(), 5200); } setTimeout(() => { v.remove(); el.classList.remove("lift"); }, calm() ? 0 : 2400); });
-  if (want) setTimeout(() => el.classList.remove("swap"), 900);
+  runColours(el.querySelector("h2 b"), { turn: 100, wide: 2.4, speed: .44, stops: LG_GOLD });
+  // and the same on every card under it: rays and dust, the light round the frame, the running gold in the name
+  el.querySelectorAll(".lgc-w").forEach((c, i) => {
+    stage(c.querySelector(".lgc-gold"), "gold", () => { const s = c.querySelector(".lgc-st"); return { card: true, at: [s.offsetLeft + s.offsetWidth / 2, s.offsetTop + s.offsetHeight / 2] }; });
+    stage(c.querySelector(".lgc-glow"), "glow", () => ({ in: [12, 12, 12, 12], round: 15, blur: 4.6, hide: 8, fine: 3 }));
+    runColours(c.querySelector(".lgc-t>b"), { turn: 100, wide: 2.4, speed: .38 + i % 3 * .07, stops: LG_GOLD });
+  });
+  const rain = n => { if (calm()) return; const c = document.createElement("div"); c.className = "lgs-conf"; c.innerHTML = impConfetti(n); el.querySelector(".lgs-in").append(c); setTimeout(() => c.remove(), 5200); };
+  el.querySelector(".lgs-veil")?.addEventListener("click", ev => { const v = ev.currentTarget; v.disabled = true; store.set("ffx-legend-seen", top.key); play("legend", { late: 3, vol: .85 }); play("foil", { at: 1.1, vol: .85 }); rest.forEach((o, i) => play("foil", { at: 1.6 + i * .22, late: 1, vol: .45 })); el.classList.remove("veiled"); el.classList.add("lift"); rain(44); setTimeout(() => { v.remove(); el.classList.remove("lift"); }, calm() ? 0 : 2400); });
+  if (want) { rain(30); setTimeout(() => el.classList.remove("swap"), 900); }
   return top;
 }

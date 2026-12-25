@@ -45,22 +45,22 @@
 
     // ---------- the legendary stage: rays that turn behind the stamp, and gold dust that rises ----------
     gold(o) {
-      let P = [], W = 0, H = 0, turn = 0, ray = null, spot = o.at || [159, 170], S = [];
-      const born = any => ({ x: R() * W, y: any ? R() * H : H + 8, v: .25 + R() * .85, k: Math.floor(R() * 8), p: R() * TAU, star: R() < .13 }), rad = k => .7 + k / 7 * 1.9;
+      const Z = o.card ? .72 : 1; let P = [], W = 0, H = 0, turn = R() * TAU, ray = null, spot = o.at || [159, 170], S = [];
+      const born = any => ({ x: R() * W, y: any ? R() * H : H + 8, v: .25 + R() * .85, k: Math.floor(R() * 8), p: R() * TAU, star: R() < .13 }), rad = k => (.7 + k / 7 * 1.9) * Z;
       return {
         size(w, h, q, m) {
-          const first = !W; W = w; H = h; if (m?.at) spot = m.at; const n = Math.round(Math.min(70, 18 + W / 16)); if (first || P.length !== n) P = Array.from({ length: n }, () => born(true));
+          const first = !W; W = w; H = h; if (m?.at) spot = m.at; const n = Math.round(o.card ? Math.min(34, 10 + W / 26) : Math.min(70, 18 + W / 16)); if (first || P.length !== n) P = Array.from({ length: n }, () => born(true));
           S = Array.from({ length: 8 }, (_, k) => dot(rad(k) * 3.4, q, g => { g.globalAlpha = .22; g.fillStyle = "#FFB93A"; disc(g, rad(k) * 3.4); g.globalAlpha = 1; g.fillStyle = "#FFE7A6"; disc(g, rad(k)); })); ray = null;
         },
         step(g, f) {
           // 24 rays, five degrees wide, one turn a minute; strong by the stamp and gone at arm's length
-          const L = (W < 640 ? 760 : 1100) / 2 * .92; if (!ray) { ray = g.createRadialGradient(0, 0, 0, 0, 0, L); for (const [a, v] of [[0, .34], [.087, .34], [.435, .17], [1, 0]]) ray.addColorStop(a, `rgba(255,220,130,${v})`); }
+          const L = o.card ? Math.min(400, W * .8) : (W < 640 ? 760 : 1100) / 2 * .92; if (!ray) { ray = g.createRadialGradient(0, 0, 0, 0, 0, L); for (const [a, v] of [[0, .34], [.087, .34], [.435, .17], [1, 0]]) ray.addColorStop(a, `rgba(255,220,130,${v})`); }
           turn = (turn + f / 3600 * TAU) % TAU; g.save(); g.translate(spot[0], spot[1]); g.rotate(turn); g.fillStyle = ray; g.beginPath();
           for (let i = 0; i < 24; i++) { const a = i * TAU / 24; g.moveTo(0, 0); g.arc(0, 0, L, a, a + TAU / 72); } g.fill(); g.restore();
           g.globalCompositeOperation = "lighter"; g.strokeStyle = "#FFF6D8"; g.lineWidth = 1.1;
           for (const p of P) {
             p.p += .035 * f; p.y -= p.v * f; p.x += Math.sin(p.p) * .4 * f; if (p.y < -8) Object.assign(p, born(false));
-            const b = Math.abs(Math.sin(p.p)), c = S[p.k]; g.globalAlpha = Math.max(0, Math.min(1, p.y / 60)) * (.45 + .55 * b);
+            const b = Math.abs(Math.sin(p.p)), c = S[p.k]; g.globalAlpha = Math.max(0, Math.min(1, p.y / (o.card ? 34 : 60))) * (.45 + .55 * b);
             if (p.star) { const s = rad(p.k) * 5 * b; g.beginPath(); g.moveTo(p.x - s, p.y); g.lineTo(p.x + s, p.y); g.moveTo(p.x, p.y - s); g.lineTo(p.x, p.y + s); g.stroke(); }
             g.drawImage(c.pic, p.x - c.half, p.y - c.half, c.wide, c.wide);
           }
@@ -83,7 +83,7 @@
 
     // ---------- the light that runs round its frame: painted small, then laid big and soft around the edge ----------
     glow(o) {
-      const K = 7, STOPS = [[0, "#FFE59A"], [.14, "#C9862B"], [.28, "#FFF3C4"], [.45, "#B8781F"], [.6, "#FFE08A"], [.76, "#A0651A"], [1, "#FFE59A"]];
+      const K = o.fine || 7, STOPS = [[0, "#FFE59A"], [.14, "#C9862B"], [.28, "#FFF3C4"], [.45, "#B8781F"], [.6, "#FFE08A"], [.76, "#A0651A"], [1, "#FFE59A"]];
       let W = 0, H = 0, lo = null, soft = null, a = 0, E = [0, 0, 0, 0], box = o;
       return {
         slow: 2,
