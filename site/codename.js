@@ -118,7 +118,7 @@ function cwDraw(prev) {
 }
 // one side of the table: how many cards are left, who sees the key, who guesses
 function cwTeam(st, k) {
-  const ps = st.players.filter(p => p.team === k), spy = ps.find(p => p.role === "spy"), ops = ps.filter(p => p.role === "op"), mine = cwMe(st), lobby = st.phase === "lobby", left = st.left[k];
+  const mine = cwMe(st), lobby = st.phase === "lobby", solo = st.solo && !lobby, ps = st.players.filter(p => p.team === k), spy = solo ? mine : ps.find(p => p.role === "spy"), ops = solo ? [mine] : ps.filter(p => p.role === "op"), left = st.left[k];   // on your own you sit in every chair
   const take = (role, label) => `<button class="cw-seat" type="button" data-cw="seat" data-v="${k}" data-role="${role}">${esc(t(label))}</button>`, up = `<button class="cw-seat stand" type="button" data-cw="seat" data-v="">${esc(t("Stand up"))}</button>`;
   const head = `<header><i class="cw-ico">${CW_ICO[k]}</i><h2>${esc(t(CW_NAME[k]))}</h2>${st.wins[k] ? `<span class="cw-won">${esc(t(st.wins[k] === 1 ? "1 win" : "{n} wins", { n: st.wins[k] }))}</span>` : ""}</header>`;
   if (lobby) return `${head}
@@ -135,16 +135,16 @@ const cwSecs = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 function cwLobby(st) {
   const L = CW.lists, need = L?.need || 25, on = st.players.filter(p => p.on), loose = on.filter(p => p.team == null), count = v => L?.[v]?.length ?? null;
   const side = k => { const ps = on.filter(p => p.team === k); return { spy: ps.some(p => p.role === "spy"), op: ps.some(p => p.role === "op") }; }, S = [side(0), side(1)], up = k => cwSide(k).replace(/^t/, "T");
-  const have = count(st.mode), short = have != null && have < need, more = Math.max(0, 4 - on.length);
+  const have = count(st.mode), short = have != null && have < need, more = st.solo ? 0 : Math.max(0, 4 - on.length);
   const why = short ? t("{m} has {n} cards. It takes {k} to deal a table.", { m: t(st.mode === "hard" ? "Hard" : "Easy"), n: have, k: need }) : more ? t(more === 1 ? "It takes four. One more to go." : "It takes four. {n} more to go.", { n: word(more) })
-    : S.map((s, k) => s.spy && s.op ? "" : t(!s.spy ? "{s} still needs a spymaster." : "{s} still needs somebody to guess.", { s: up(k) })).filter(Boolean)[0] || "";
+    : st.solo ? "" : S.map((s, k) => s.spy && s.op ? "" : t(!s.spy ? "{s} still needs a spymaster." : "{s} still needs somebody to guess.", { s: up(k) })).filter(Boolean)[0] || "";
   const mode = (v, name, txt) => { const n = count(v); return `<button type="button" role="radio" class="cw-mode ${v}" data-cw="mode" data-v="${v}" aria-checked="${st.mode === v}"><b>${esc(t(name))}</b><span>${esc(t(txt))}</span>${n != null ? `<small class="${n < need ? "short" : ""}">${esc(n < need ? t("{n} cards, needs {k}", { n, k: need }) : t("{n} cards", { n }))}</small>` : ""}</button>`; };
   return `<div class="cw-lobby"><h2>${esc(t("Take your seats"))}</h2><p>${esc(t("Two sides, 25 cards. The spymasters see whose card is whose and say one word and a number; everybody else finds the cards. Turn over the assassin and it's over."))}</p>
     <div class="cw-four" role="img" aria-label="${esc(t("{n} of 4 at the table", { n: Math.min(4, on.length) }))}">${Array.from({ length: Math.max(4, on.length) }, (_, i) => on[i] ? `<span>${wvAv(on[i].name)}</span>` : `<i></i>`).join("")}<b>${esc(on.length < 4 ? t("{n} of 4 here", { n: on.length }) : t("{n} at the table", { n: on.length }))}</b></div>
     ${loose.length ? `<p class="cw-loose"><span>${esc(t("Still standing:"))}</span> ${loose.map(cwFace).join("")}</p>` : ""}
     <div class="cw-modes" role="radiogroup" aria-label="${esc(t("How hard"))}">${mode("easy", "Easy", "The map, the bosses and things everybody knows. No clock.")}${mode("hard", "Hard", "Easy to mix up, and 90 seconds a turn.")}</div>
     <div class="cw-opts"><div class="cw-opt"><span id="cw-clk">${esc(t("Time for a turn"))}</span><div class="seg" role="group" aria-labelledby="cw-clk">${[0, 60, 90, 120, 180].map(s => `<button type="button" data-cw="timer" data-v="${s}" aria-pressed="${st.timer === s}">${esc(s ? cwSecs(s) : t("No clock"))}</button>`).join("")}</div></div>${L?.can ? `<a class="btn" href="/edit">${esc(t("Change the cards"))}</a>` : ""}</div>
-    <div class="cw-start"><button class="btn cw-go" type="button" data-cw="start" ${why ? "disabled" : ""}>${esc(t("Deal the cards"))}</button><button class="btn" type="button" data-cw="shuffle" ${on.length < 2 ? "disabled" : ""}>${esc(t("Seat everybody at random"))}</button>${st.wins[0] + st.wins[1] ? `<button class="btn link" type="button" data-cw="zero">${esc(t("Start the score again"))}</button>` : ""}<p role="status">${esc(why)}</p></div></div>`;
+    <div class="cw-start"><button class="btn cw-go" type="button" data-cw="start" ${why ? "disabled" : ""}>${esc(t("Deal the cards"))}</button><button class="btn" type="button" data-cw="shuffle" ${on.length < 2 ? "disabled" : ""}>${esc(t("Seat everybody at random"))}</button>${st.wins[0] + st.wins[1] ? `<button class="btn link" type="button" data-cw="zero">${esc(t("Start the score again"))}</button>` : ""}<p role="status">${esc(why || (st.solo ? t("Nobody else can come in yet, so you can play it on your own: you give the clues and find the cards, for both sides.") : ""))}</p></div></div>`;
 }
 // whose turn it is, the clue on its slip, and how many guesses are left
 function cwBanner(st) {
@@ -178,6 +178,7 @@ function cwBoard(st, prev) {
   st.board.forEach((c, i) => {
     const d = el.children[i], hit = d.firstElementChild, at = d.querySelector(".cw-at"), marks = c.at.map(id => st.players.find(p => p.id === id)).filter(Boolean), mh = marks.map(p => wvAv(p.name)).join("");
     if (c.k != null && !c.open) { d.classList.add("known", cwK(c.k)); d.querySelector(".cw-em").innerHTML = CW_ICO[c.k]; }
+    else if (c.k == null && d.classList.contains("known")) { d.classList.remove("known", "k0", "k1", "kn", "kx"); d.querySelector(".cw-em").innerHTML = ""; }   // from giving the clue to guessing (playing alone)
     if (c.open && !d.classList.contains("open") && !d._fl) { d.querySelector(".cw-b").innerHTML = cwCover(st, c, i); if (fresh) d.classList.add("open", cwK(c.k)); else cwFlip(d, c, st); }
     if (at._h !== mh) { at._h = mh; at.innerHTML = mh; }
     d.classList.toggle("mine", c.at.includes(st.you) && !c.open); d.classList.toggle("ready", canPoint && !c.open); d.classList.toggle("picked", CW.mine === i && canPoint);

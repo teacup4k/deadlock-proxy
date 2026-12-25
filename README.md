@@ -90,6 +90,8 @@ saved builds. The test site has its own, so nothing made there reaches the live 
 - The front page's title is a set of pictures: after changing `site/masthead.svg` run `tools/masthead.mjs` (needs Chrome).
 - One stylesheet per corner: `party.css` + `party.js` (the party page), `club.css` (Code Name, builds, the hat window), `shop.css` (the item list), `book.css`
   (the yearbook, the shelf, the notes; never turned blue), `ink.css` (paper and print).
+- A party game that isn't finished hangs in gray and only teacup gets in (`UNFINISHED` in `server/admin.mjs`, `shutGames`), until he sets "Who can play" to
+  "Everybody" in the office under Party games. While it's shut he can play Code Name on his own (`rules.solo`, `cnSeat`).
 - A new legendary medal gets the stage at the top of the home page for five days (`LEGEND_DAYS` in `site/legend.js`).
   The others from the same days stand under it on cards of their own (at most `LEGEND_MORE`); pressing a card puts that one on the stage.
 - Sounds: `site/snd/*.mp3`, one file per family (the page itself, Code Name, the other games,

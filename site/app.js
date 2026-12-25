@@ -2329,6 +2329,7 @@ function wvConnect(room) {
   ws.onmessage = e => {
     clearTimeout(WV.dead); WV.dead = 0; let m; try { m = JSON.parse(e.data); } catch (x) { return; }
     if (m.t === "door") { wvHang(); WV.room = null; AUTH.user = null; AUTH.guest = null; meChip(); wvWho().then(w => { if (w) { WV.who = w; wvConnect(room); } }); return; }
+    if (m.t === "shut") { const k = WV.game; wvClose(); view.innerHTML = shutNote(k); return; }
     if (m.t === "state" && m.game === "codename") cwOnState(m);
     else if (m.t === "state" && m.game === "imposter") impOnState(m);
     else if (m.t === "eye") impOnEye(m.name);
@@ -2534,6 +2535,9 @@ async function wvCards(box) {
   let qt; box.addEventListener("input", e => { if (!e.target.matches(".card-q")) return; clearTimeout(qt); qt = setTimeout(() => { q = e.target.value; draw(); const el = box.querySelector(".card-q"); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }, 180); });
 }
 
+// a game teacup is still working on (or has put away): everybody else reads this instead of the table. The server says no as well
+const isShut = k => !!SITE.games?.shut?.includes(k) && !AUTH.user?.admin;
+const shutNote = k => `<div class="head"><div><h1>${esc(t(GAMES[k].name))}</h1></div></div><div class="note">${esc(t("This one isn't open yet. teacup is still working on it."))} <a class="btn" href="/play">${esc(t("All games"))}</a>${k === "codename" && AUTH.user?.name === "zes" ? ` <a class="btn solid" href="/edit">${esc(t("Change the cards"))}</a>` : ""}</div>`;
 // closed the door without coming in
 const noSeat = (game, room) => `<div class="head"><div><h1>${esc(t(GAMES[game].name))}</h1></div></div><div class="note">${esc(t("You need a name to sit down at this table."))} <button class="btn solid" type="button" data-door="">${esc(t("Come in"))}</button> <a class="btn" href="/play">${esc(t("All games"))}</a></div>`;
 // ---------- Imposter ----------
@@ -3493,7 +3497,10 @@ async function route(restoreY) {
   try {
     // medal stamps show their item, so have the item list ready (but never wait long for it)
     if (["medals", "p", "match"].includes(top)) await Promise.race([itemLib().catch(() => {}), new Promise(r => setTimeout(r, 2500))]);
-    if (top === "p" && parts[1]) await viewPlayer(soft, parts[1], parts[2], parts[3]);
+    const table = parts[1] && ["wavelength", "imposter", "codename"].includes(top) ? top : top === "play" && parts[1] === "whose" ? "whose" : "";
+    if (SITE.games?.shut?.includes(table)) await authReady;
+    if (table && isShut(table)) { wvClose(); view.innerHTML = shutNote(table); }
+    else if (top === "p" && parts[1]) await viewPlayer(soft, parts[1], parts[2], parts[3]);
     else if (top === "games") await viewGames(soft);
     else if (top === "match" && parts[1]) await viewMatch(soft, parts[1], parts[2]);
     else if (top === "medals" && parts[1] === "edit") await viewMedalEdit();

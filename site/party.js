@@ -21,9 +21,12 @@ const PG_ART = {
 const PG_WHO = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.500 11a3.700 3.700 0 1 0 0-7.400 3.700 3.700 0 0 0 0 7.400zM1.500 20c0-4.200 2.700-7 7-7s7 2.800 7 7zM16.300 11.200a3.200 3.200 0 1 0-1.900-5.800 5.400 5.400 0 0 1 0 5.200c.600.400 1.200.600 1.900.600zM16.200 13.100c1.300 1.500 2 3.500 2 6.900h4.300c0-4-2-7-6.300-6.900z"/></svg>`;
 const pgPlayers = g => g.min === 1 ? t("On your own") : t("{n} or more", { n: word(g.min).replace(/^./, c => c.toUpperCase()) });
 async function viewPlay() {
-  const mine = token; wvClose(); await siteData().catch(() => {}); if (mine !== token) return;
+  const mine = token; wvClose(); await Promise.all([siteData().catch(() => {}), SITE.games?.shut ? authReady : 0]); if (mine !== token) return;
+  // a game that isn't open yet hangs there in gray; teacup has it in colour, with a note that he's the only one
+  const gray = (k, g) => `<article class="pg ${k} shut"><span class="pg-art" aria-hidden="true">${PG_ART[k]()}</span><div class="pg-t"><h2>${esc(t(g.name))}</h2><p>${esc(t("teacup is still working on this one."))}</p><span class="pg-n">${PG_WHO}${esc(pgPlayers(g))}</span>
+        <button class="btn pg-go" type="button" disabled>${esc(t("Not open yet"))}</button>${k === "codename" && AUTH.user?.name === "zes" ? `<a class="pg-own" href="/edit">${esc(t("Change the cards"))}</a>` : `<span class="pg-best"></span>`}</div></article>`;
   view.innerHTML = `<div class="head"><div><h1>${esc(t("Party games"))}</h1><p class="lede">${esc(t("For a night on Discord. Everybody opens the same table, and guests are welcome."))}</p></div></div>
-    <div class="pg-wall">${partyGames().map(([k, g]) => { const solo = k === "whose", href = solo ? "/play/whose" : `/${k}/SQUAD`; return `<article class="pg ${k}"><a class="pg-art" href="${href}" tabindex="-1" aria-hidden="true">${PG_ART[k]()}</a>
+    <div class="pg-wall">${partyGames().map(([k, g]) => { if (isShut(k)) return gray(k, g); const solo = k === "whose", href = solo ? "/play/whose" : `/${k}/SQUAD`; return `<article class="pg ${k}"><a class="pg-art" href="${href}" tabindex="-1" aria-hidden="true">${PG_ART[k]()}</a>${SITE.games?.shut?.includes(k) ? `<a class="pg-only" href="/admin/games">${esc(t("Only you can open this"))}</a>` : ""}
       <div class="pg-t"><h2>${esc(t(g.name))}</h2><p>${esc(t(g.line))}</p><span class="pg-n">${PG_WHO}${esc(pgPlayers(g))}</span>
         <a class="btn pg-go" href="${href}" data-pgo="${k}">${esc(t(solo ? "Play" : "Sit down"))}</a>${solo ? `<span class="pg-best">${(() => { const b = Number(store.get(wgBestKey())) || 0; return b ? esc(t("Your best: {n} points", { n: b })) : ""; })()}</span>` : `<button class="pg-own" type="button" data-newtable="${k}">${esc(t("Open another table"))}</button>`}</div></article>`; }).join("")}</div>
     <section class="pg-now" aria-label="${esc(t("Open tables"))}"><h2>${esc(t("At the tables"))}</h2><div id="wv-rooms"></div></section>
@@ -32,7 +35,7 @@ async function viewPlay() {
   let was = "";
   const load = async () => {
     const el = $("#wv-rooms"); if (!el) return;
-    let rooms = []; try { rooms = ((await (await fetch("/wavelength/rooms", { cache: "no-store" })).json()).rooms || []).map(x => ({ ...x, game: x.game === "words" ? "codename" : x.game || "wavelength" })).filter(x => GAMES[x.game] && x.players.length); } catch (e) {}
+    let rooms = []; try { rooms = ((await (await fetch("/wavelength/rooms", { cache: "no-store" })).json()).rooms || []).map(x => ({ ...x, game: x.game === "words" ? "codename" : x.game || "wavelength" })).filter(x => GAMES[x.game] && !isShut(x.game) && x.players.length); } catch (e) {}
     const now = JSON.stringify(rooms); if (now === was || !el.isConnected) return; was = now;
     el.innerHTML = rooms.length ? `<div class="pg-rooms">${rooms.map(x => `<a class="pg-room ${x.game}" href="/${x.game}/${esc(x.code)}"><span class="pg-felt" style="--n:${Math.max(3, Math.min(8, x.players.length))}" aria-hidden="true">${x.players.slice(0, 8).map((p, i) => `<span style="--i:${i}">${wvAv(p)}</span>`).join("")}</span>
         <span class="pg-rt"><b>${esc(t(GAMES[x.game].name))}</b><span>${esc(and(x.players))}</span><small>${esc([x.code === "SQUAD" ? t("squad table") : t("table {c}", { c: x.code }), x.phase === "lobby" ? t("about to start") : t("round {n}", { n: x.round })].join(", "))}</small></span><em>${esc(t("Join"))}</em></a>`).join("")}</div>`

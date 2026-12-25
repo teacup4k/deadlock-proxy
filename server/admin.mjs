@@ -15,6 +15,9 @@ const tight = o => { for (const k in o) if (o[k] === undefined || o[k] === "" ||
 export const TABS = ["home", "games", "medals", "weekly", "boards", "items", "memories", "play", "yearbook"];
 export const HOME = ["date", "legend", "head", "roster", "snow", "front", "chase", "pulse", "book", "latest"];
 export const PARTY = ["codename", "imposter", "wavelength", "whose"];
+// a game teacup is still working on: gray on the wall for everybody else, and only he gets in, until he opens it in the office
+const UNFINISHED = ["codename"];
+export const shutGames = G => PARTY.filter(k => (G?.only?.includes(k) || UNFINISHED.includes(k)) && !G?.open?.includes(k));
 export const POSTS = ["new_game", "special", "weekly", "milestone", "almanac", "share"];
 const LOOKS = ["telegram", "ribbon", "stamp", "note"], HIDE = ["snow", "lights", "pines", "caps", "hats", "corners", "grain"];
 const VARS = ["--paper", "--paper-hi", "--paper-lo", "--ink", "--ink-2", "--ink-3", "--gold", "--gold-dk", "--brass", "--brass-lt", "--win", "--loss", "--leather", "--leather-2", "--leather-3", "--sky-1", "--sky-2", "--sky-3"];
@@ -38,7 +41,7 @@ const WHOLE = {
   notice: v => { const o = tight({ text: line(v?.text, 280), link: /^(https:\/\/|\/)[^\s"'<>]{0,300}$/.test(v?.link || "") ? v.link : "", label: line(v?.label, 40), look: LOOKS.includes(v?.look) ? v.look : "telegram", all: v?.all === true || undefined, from: num(v?.from, 1.7e9, 4e9, undefined), until: num(v?.until, 1.7e9, 4e9, undefined), off: v?.off === true || undefined }); return o.text ? { ...o, id: line(v?.id, 12) || Math.random().toString(36).slice(2, 8) } : {}; },
   look: v => { const vars = {}; for (const k of VARS) if (/^#[0-9a-f]{6}$/i.test(v?.vars?.[k] || "")) vars[k] = v.vars[k].toUpperCase(); return tight({ vars, theme: /^[a-z]{3,12}$/.test(v?.theme || "") ? v.theme : "", hide: list(v?.hide, HIDE), flakes: num(v?.flakes, 0, 3, undefined), face: FACES.includes(v?.face) && v.face !== "Limelight" ? v.face : "", logo: own(v?.logo) }); },
   volume: v => ({ v: num(v?.v, 0, 1.5, 1) }),
-  games: v => { const art = {}, rules = {}; for (const g of PARTY) { if (/^[A-Z][\w-]{1,50}$/.test(v?.art?.[g] || "")) art[g] = v.art[g]; const r = v?.rules?.[g]; if (r) { const o = g === "imposter" ? tight({ min: num(r.min, 3, 10, undefined), rounds: num(r.rounds, 1, 3, undefined) }) : g === "codename" ? tight({ easy: num(r.easy, 0, 600, undefined), hard: num(r.hard, 0, 600, undefined) }) : {}; if (Object.keys(o).length) rules[g] = o; } } return tight({ order: list(v?.order, PARTY), off: list(v?.off, PARTY), art, rules }); },
+  games: v => { const art = {}, rules = {}; for (const g of PARTY) { if (/^[A-Z][\w-]{1,50}$/.test(v?.art?.[g] || "")) art[g] = v.art[g]; const r = v?.rules?.[g]; if (r) { const o = g === "imposter" ? tight({ min: num(r.min, 3, 10, undefined), rounds: num(r.rounds, 1, 3, undefined) }) : g === "codename" ? tight({ easy: num(r.easy, 0, 600, undefined), hard: num(r.hard, 0, 600, undefined) }) : {}; if (Object.keys(o).length) rules[g] = o; } } return tight({ order: list(v?.order, PARTY), off: list(v?.off, PARTY), only: list(v?.only, PARTY), open: list(v?.open, PARTY), art, rules }); },
   snow: v => tight({ off: v?.off === true || undefined, free: v?.free === true || undefined }),
   posts: v => { const o = {}; for (const k of POSTS) { const p = v?.[k]; if (p) { const x = tight({ off: p.off === true || undefined, t: line(p.t, 200), d: clean(p.d, 1200).trim(), f: line(p.f, 120), c: /^#[0-9a-f]{6}$/i.test(p.c || "") ? p.c : "" }); if (Object.keys(x).length) o[k] = x; } } return o; },
   book: v => { const closes = {}; for (const [y, ts] of Object.entries(v?.closes || {})) if (/^20\d\d$/.test(y) && num(ts, 1.7e9, 4e9, 0)) closes[y] = Math.round(Number(ts)); return tight({ closes }); }
@@ -49,6 +52,7 @@ const LOG_MOST = 120, FILE_MAX = 1.8e6, FILES_MAX = 60e6, HOLD = 120000;   // on
 // what the page itself needs; the rest stays on the server
 export function publicBook(b) {
   const now = Date.now() / 1000, o = { rev: b.rev || 0 }; for (const k of ["words", "texts", "pics", "medals", "sounds", "home", "games", "snow", "book"]) if (b[k] && Object.keys(b[k]).length) o[k] = b[k];
+  const shut = shutGames(b.games); if (shut.length) o.games = { ...o.games, shut };
   if (b.volume?.v != null && b.volume.v !== 1) o.volume = b.volume.v; if (b.look?.flakes != null) o.flakes = b.look.flakes;
   if (b.notice?.text && !b.notice.all && noticeOn(b.notice, now)) o.notice = 1; return o;
 }
@@ -116,8 +120,9 @@ export class Office {
 
 // ---- the page as teacup has set it up ----
 const esc = v => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const tellPage = (html, b, css) => html.replace(/<script src="\/a\/app\./, x => `<script>self.$site=${JSON.stringify({ ...publicBook(b), ...(css ? { css } : {}) }).replace(/</g, "\\u003c").replace(/\u2028|\u2029/g, " ")}</script>${x}`);
 export function dressPage(html, b, { path = "/", seen = "", dyed = {} } = {}) {
-  if (!b?.rev) return html;
+  if (!b?.rev) return tellPage(html, EMPTY);   // nothing was changed in the office yet
   const w = s => b.words[s] ?? s, L = b.look || {}, cls = (L.hide || []).map(x => `no-${x}`), css = dyed[L.theme];
   if (css) for (const [was, now] of Object.entries(css)) html = html.replaceAll(was, now);      // the styles in another colour
   // the menu: names, order, what's left out, and links of teacup's own
@@ -129,7 +134,7 @@ export function dressPage(html, b, { path = "/", seen = "", dyed = {} } = {}) {
   if (cls.length) html = html.replace(/<html lang="en" class="([^"]*)"/, (_, c) => `<html lang="en" class="${`${c} ${cls.join(" ")}`.trim()}"`);
   if (L.logo) html = html.replace(/<img class="wordmark"[^>]*>/, () => `<img class="wordmark own" src="/site/file/${L.logo.slice(4)}" alt="${esc(w("Fairfax"))}" fetchpriority="high">`);
   const N = b.notice; if (noticeOn(N) && seen !== N.id && (N.all || path === "/")) html = html.replace('<main class="sheet"', () => `<aside class="notice n-${N.look}" id="notice" data-id="${esc(N.id)}"><p>${esc(N.text)}${N.link ? ` <a href="${esc(N.link)}"${N.link.startsWith("/") ? "" : ` target="_blank" rel="noopener"`}>${esc(N.label || N.link.replace(/^https:\/\//, ""))}</a>` : ""}</p><button type="button" aria-label="Close">×</button></aside><main class="sheet"`);
-  return html.replace(/<script src="\/a\/app\./, x => `<script>self.$site=${JSON.stringify({ ...publicBook(b), ...(css ? { css } : {}) }).replace(/</g, "\\u003c").replace(/\u2028|\u2029/g, " ")}</script>${x}`);
+  return tellPage(html, b, css);
 }
 // a post for Discord in teacup's words: {title}, {text} and {footer} stand for what the site would have written
 export function dressPost(p, payload) {

@@ -43,6 +43,11 @@
 .pg:hover .pg-pile i{transform:translate(calc(var(--i)*13cqw),calc(var(--i)*var(--i)*-1.500cqw)) scale(calc(1.050 - var(--i)*var(--i)*.055))}
 .pg.whose h2{font-size:min(38px,12.300cqw)}.pg.whose .pg-q{z-index:5;right:auto;left:50%;top:2.500%;translate:-50% 0;font-size:29cqw}
 /* who is playing */
+/* a game that isn't open yet: the same poster in gray, and it doesn't stir. For teacup it's in colour, with a note on it */
+.pg.shut{--gilt:#8F9AA3;--b2:#1E262D}.pg.shut:hover{transform:none}.pg.shut .pg-art{filter:grayscale(1) brightness(.82)}.pg.shut *{transition:none}
+.pg.shut:hover .pg-art>.pg-h{transform:none}.pg.shut:hover .pg-fan i{transform:rotate(calc(var(--i)*9.500deg))}.pg.shut:hover .pg-fan .x{transform:rotate(0)}.pg.shut:hover .pg-needle{transform:rotate(-21deg)}.pg.shut:hover .pg-q{transform:none}
+.pg.shut h2{color:#E4E9EC}.pg.shut .pg-t p{color:#D3DADF}.pg.shut .pg-n{color:#C3CCD2}.pg.shut .pg-go,.pg.shut .pg-go:hover{color:#1A2228;background:linear-gradient(#C9D0D5,#9AA5AD);box-shadow:0 3px 0 #525C64;cursor:not-allowed;opacity:1}.pg.shut .pg-go:active{transform:none}
+.pg-only{position:absolute;z-index:7;left:12px;top:12px;padding:6px 12px 7px;border-radius:6px;background:#FFF1CF;color:#2A1A05;font:600 16px/1.2 var(--cond);text-decoration:none;box-shadow:0 3px 8px rgba(0,0,0,.4)}.pg-only:hover{background:#fff}
 .pg-now{margin-top:38px}.pg-now h2{margin:0 0 14px;font:400 28px/1.100 var(--display)}
 .pg-none{margin:0;color:var(--ink-2);font:500 17.500px/1.400 var(--body)}
 .pg-rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:16px}
