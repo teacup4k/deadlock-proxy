@@ -1,0 +1,120 @@
+
+/* ============================================================
+   THE WINTER LOOK (switched on by SITE_SEASON in worker.js)
+   style.css has already been turned from brown and cream to night blue and frost by winterize();
+   this file only adds what's new: the sky, the snow, the lights, the caps, the hats.
+   ============================================================ */
+:root{--paper:#E3ECF3;--paper-hi:#F6FAFD;--paper-lo:#CBDAE5;--desk:#10222F;--berry:#B3322F;--pine:#24614A;}
+html{background:#10222F}
+body{background:none}
+/* the night outside: sky, far pines, near pines. It stays put while the page scrolls */
+body::before,body::after{content:"";position:fixed;inset:0;z-index:-3;pointer-events:none}
+body::before{background:radial-gradient(900px 520px at 78% -8%,rgba(190,222,242,.20),transparent 70%),linear-gradient(var(--sky-1,#0A1621),var(--sky-2,#122A3B) 55%,var(--sky-3,#21465E))}
+body::after{z-index:-2;background:@NEAR@ repeat-x 30% 100%/1240px 240px,@FAR@ repeat-x 0 calc(100% - 14px)/900px 210px}
+/* the falling snow is painted by draw.js in a thread of its own. It stays behind the page: over the text it looked like dirt */
+.snowfall{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+html.snow-off .snowfall{display:none}
+
+/* ---- the lights over the masthead ---- */
+.lights{position:absolute;top:0;left:0;right:0;height:56px;pointer-events:none;background:@LIGHTS0@ repeat-x 50% 0;z-index:0}
+.lights::before,.lights::after{content:"";position:absolute;inset:0;background:@LIGHTSA@ repeat-x 50% 0;animation:lamps 3.2s ease-in-out infinite}
+.lights::after{background-image:@LIGHTSB@;animation-delay:-1.6s}
+@keyframes lamps{0%,45%{opacity:1}55%,95%{opacity:.12}100%{opacity:1}}
+html.snow-off .lights::before,html.snow-off .lights::after{animation:none;opacity:1}
+html.hush .lights::before,html.hush .lights::after{animation-play-state:paused}
+.mast{padding:52px 0 20px;position:relative}
+.mast-tools{display:flex;align-items:center;gap:8px}
+.snow-btn{display:inline-flex;align-items:center;gap:6px;padding:4px 11px 4px 8px;border-radius:999px;border:1px solid rgba(190,222,242,.35);background:rgba(10,22,33,.45);color:var(--paper-hi);font:600 14px/1.5 var(--cond);cursor:pointer}
+.snow-btn:hover{border-color:#fff}
+.snow-btn svg{width:15px;height:15px;stroke:#BEDEF2;fill:none;stroke-width:1.8;stroke-linecap:round}
+.snow-btn[aria-pressed="false"]{color:#9DB8CA}.snow-btn[aria-pressed="false"] svg{stroke:#6F8DA3}
+
+/* ---- tabs and sheet ----
+   every cap of snow: a left end, a middle that repeats a whole number of times, a right end (tools/winter.py). Written out in each
+   rule and not as a variable: a variable is read again for every element that uses it */
+.tabs{padding-top:12px}
+.tabs a::after{content:"";position:absolute;left:-2px;right:-2px;top:-9px;height:18px;padding:0 25px;box-sizing:border-box;background:@TAB_L@ left top/26px 18px no-repeat border-box,@TAB_R@ right top/26px 18px no-repeat border-box,@TAB_M@ left top/62px 18px round no-repeat content-box;pointer-events:none}
+.tabs a:nth-child(even)::after{transform:scaleX(-1)}
+/* what lies on top of the page itself: from the last tab to the corner */
+.tabs::after{content:"";flex:1 1 0;min-width:0;align-self:flex-end;position:relative;z-index:-1;height:22px;margin:0 -7px -5px -9px;padding-right:29px;box-sizing:border-box;background:@SH_R@ right top/30px 22px no-repeat border-box,@SH_M@ left top/150px 22px round no-repeat content-box;pointer-events:none}
+.tabs a[aria-current="page"]::before{top:9px}
+.tabs{position:relative;z-index:2}
+h1::after{background-image:@H1@}
+.sheet.news h1::after{background-image:none}
+footer{position:relative;text-shadow:0 1px 3px rgba(5,15,24,.8)}
+
+/* ---- the five: snow on the frames, a knitted hat each ---- */
+.op{--hatc:#A3262A}
+.op::before{content:"";position:absolute;z-index:4;left:-5px;right:-5px;top:-13px;height:38px;padding:0 47px;box-sizing:border-box;background:@OP_L@ left top/48px 38px no-repeat border-box,@OP_R@ right top/48px 38px no-repeat border-box,@OP_M@ left top/96px 38px round no-repeat content-box;pointer-events:none}
+.op:nth-child(even)::before{transform:scaleX(-1)}
+.op .frame{position:relative}
+.hat{position:absolute;z-index:4;pointer-events:none;left:var(--hx);top:var(--hy);width:var(--hw);transform:translate(-50%,-50%) rotate(var(--hr));transform-origin:50% 80%;transition:transform .35s cubic-bezier(.3,1.5,.5,1);filter:drop-shadow(0 4px 4px rgba(5,15,24,.45))}
+.op:hover .hat{transform:translate(-50%,-56%) rotate(calc(var(--hr) - 5deg))}
+.hat svg{display:block;width:100%;height:auto;overflow:visible}
+.op.hit .hat{animation:hatoff 4.6s cubic-bezier(.3,.6,.5,1) both}
+@keyframes hatoff{0%{transform:translate(-50%,-50%) rotate(var(--hr))}8%{transform:translate(-20%,-120%) rotate(60deg)}26%{transform:translate(20%,330%) rotate(210deg);opacity:1}34%,72%{transform:translate(20%,330%) rotate(210deg);opacity:0}73%{transform:translate(-50%,-260%) rotate(-20deg);opacity:0}88%{transform:translate(-50%,-44%) rotate(calc(var(--hr) + 4deg));opacity:1}100%{transform:translate(-50%,-50%) rotate(var(--hr))}}
+.op.hit .frame,.op.hit .plaque{animation:sbshake .38s}
+@keyframes sbshake{25%{transform:translate(-5px,2px) rotate(-1.2deg)}55%{transform:translate(4px,-2px) rotate(.9deg)}80%{transform:translate(-2px,1px)}}
+
+/* ---- snowball fight ---- */
+.btn.snowball{display:inline-flex;align-items:center;gap:9px;background:var(--leather);color:var(--paper-hi);border-color:var(--leather)}
+.btn.snowball::before{content:"";width:18px;height:18px;background:@BALL@ center/100% no-repeat}
+.btn.snowball[aria-pressed="true"]{background:var(--berry);border-color:var(--berry)}
+html.sb-on,html.sb-on *{cursor:@BALL@ 16 16,crosshair!important}
+html.sb-on{-webkit-user-select:none;user-select:none}
+.sb-ball{position:fixed;left:0;top:0;width:34px;height:34px;margin:-17px 0 0 -17px;z-index:90;pointer-events:none;background:@BALL@ center/100% no-repeat;filter:drop-shadow(0 6px 5px rgba(5,18,28,.35))}
+.sb-splat{position:absolute;pointer-events:none;z-index:60;width:var(--s);height:var(--s);margin:calc(var(--s)/-2) 0 0 calc(var(--s)/-2);transform:rotate(var(--r));animation:splat 6.5s both}
+.sb-splat svg{display:block;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 2px 2px rgba(20,55,80,.45))}
+@keyframes splat{0%{scale:.3;opacity:1}4%{scale:1.12}8%{scale:1}70%{translate:0 0;opacity:1}100%{translate:0 26px;opacity:0;scale:.92 1.15}}
+.sb-bar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:95;display:flex;align-items:center;gap:14px;max-width:calc(100vw - 24px);padding:9px 10px 9px 18px;border-radius:14px;background:var(--leather);color:var(--paper-hi);border:1.5px solid rgba(190,222,242,.5);box-shadow:0 14px 34px rgba(5,15,24,.5);font:600 16px/1.25 var(--cond)}
+.sb-bar .btn{background:var(--paper-hi);color:var(--ink);border-color:var(--paper-hi);flex:none}
+/* under the five: the button and who has taken how many */
+.sb-row{display:flex;align-items:center;gap:12px 22px;margin:18px 0 0;padding:12px 16px;border-radius:14px;background:linear-gradient(rgba(255,255,255,.72),rgba(207,224,236,.5));box-shadow:inset 0 0 0 1.500px rgba(124,160,184,.4)}
+.sb-row .snowball{flex:none}
+.sb-tally{flex:1;display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;min-height:30px;font:600 16px/1.300 var(--cond);color:var(--ink-2)}
+.sb-tally>b{color:var(--ink-2)}
+.sb-tally span{display:inline-flex;align-items:center;gap:6px}
+.sb-tally img,.sb-tally .blank{width:28px;height:28px;border-radius:50%;object-fit:cover;object-position:top;background:var(--paper-lo)}
+.sb-tally i{font-style:normal}.sb-tally span b{font-weight:700;font-size:18px;color:var(--ink);font-variant-numeric:tabular-nums}
+.sb-tally em{font-style:normal;color:var(--ink-3);font-weight:500}
+
+/* ---- somebody who cheated ---- */
+.btn.snowball.banned{background:#6B7F8D;border-color:#6B7F8D}
+.sb-ban{color:var(--loss)!important;font-weight:600!important}
+
+/* ---- items: the event tab ---- */
+.ev-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;margin:0 0 16px;padding:12px 16px;border-radius:12px;color:var(--paper-hi);background:linear-gradient(100deg,#7E1F22,#A52C2B 55%,#8A2326);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}
+.ev-bar b{font:400 20px/1.2 var(--display)}
+.ev-bar span{font:600 16px/1.3 var(--cond);color:#FBE9E6}
+.ev-bar .ev-left{margin-inline-start:auto;padding:4px 11px;border-radius:7px;background:rgba(20,6,8,.32);color:#fff}
+
+/* ---- little things ---- */
+.alm-ribbon,.toast,.sb-bar{color:var(--paper-hi)}
+.skel{background-color:#D3E0EA}
+@media (max-width:720px){
+  .mast{padding:46px 0 14px}
+  body::after{background-size:820px 159px,600px 140px}
+  .ev-bar .ev-left{margin-inline-start:0}
+  .sb-bar{width:calc(100vw - 24px);justify-content:space-between}
+}
+@media (max-width:600px){
+  .sb-row{flex-direction:column;align-items:stretch;padding:12px}.sb-row .snowball{justify-content:center;min-height:46px}.sb-tally{justify-content:center;gap:8px 14px}.sb-tally>b,.sb-tally em{width:100%;text-align:center}.sb-tally i{display:none}
+  .tabs{padding:8px 0 10px;row-gap:12px}
+  .tabs a[aria-current="page"]::before{top:7px}
+  /* here the tabs are buttons of their own and nothing leans on the page: it gets the whole width */
+  .tabs::after{display:none}
+  .sheet::before{content:"";position:absolute;left:-3px;right:-3px;top:-10px;height:22px;padding:0 29px;box-sizing:border-box;z-index:1;pointer-events:none;background:@SH_L@ left top/30px 22px no-repeat border-box,@SH_R@ right top/30px 22px no-repeat border-box,@SH_M@ left top/150px 22px round no-repeat content-box}
+  /* smaller things carry less snow: the same pictures, scaled down */
+  .tabs a::after{height:14px;top:-7px;padding:0 19px;background-size:20px 14px,20px 14px,48px 14px}
+  .roster .op::before{left:-4px;right:-4px;top:-9px;height:26px;padding:0 32px;background-size:33px 26px,33px 26px,66px 26px}
+  .mast-side{gap:8px}
+  .snow-btn span{display:none}.snow-btn{padding:6px 8px}
+}
+@media (prefers-reduced-motion:reduce){
+  .snowfall{display:none}
+  .lights::before,.lights::after{animation:none;opacity:1}
+  .hat{transition:none}
+  .op.hit .hat,.op.hit .frame,.op.hit .plaque{animation:none}
+}
+/* the hats stick out over the top of the cards: leave them room */
+.live{margin-bottom:42px}.hwk-prev{margin-top:40px}

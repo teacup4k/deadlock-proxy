@@ -3,10 +3,10 @@
   "name": "deadlock-api-proxy",
   "main": "worker.js",
 
-  // The website's files are bundled in as plain text (worker.js imports them).
-  "rules": [
-    { "type": "Text", "globs": ["**/site/*.html", "**/site/*.css", "**/site/*.js"], "fallthrough": true }
-  ],
+  // The website: tools/build.mjs turns site/ into small files in dist/ before every deploy, and Cloudflare serves
+  // those by itself (no Worker call, no CPU time). Everything else goes to the Worker.
+  "build": { "command": "node tools/build.mjs" },
+  "assets": { "directory": "./dist/public", "binding": "ASSETS", "html_handling": "none", "not_found_handling": "none" },
   "compatibility_date": "2026-06-08",
 
   // Keep any plain-text variables set in the dashboard. Secrets
@@ -48,7 +48,18 @@
   ],
 
   "workers_dev": true,
-  "preview_urls": false,
+  "preview_urls": true,
+
+  // THE TEST SITE. Pushing the "test" branch builds a separate copy at
+  // https://test-deadlock-api-proxy.omardhaher33.workers.dev - the live site doesn't change.
+  // It reads the live KV and gallery, but the code keeps every write in memory (TEST_SITE, see testSiteEnv).
+  // No secrets and no cron here on purpose: it can't post to Discord. Party rooms get their own storage.
+  "previews": {
+    "vars": { "TEST_SITE": "1" },
+    "kv_namespaces": [{ "binding": "DEADLOCK_KV", "id": "8236e98365f1488489cc0d93c7d8c38c" }],
+    "r2_buckets": [{ "binding": "MEMORIES", "bucket_name": "fairfax-memories" }],
+    "durable_objects": { "bindings": [{ "name": "WAVE", "class_name": "WaveRoom" }] }
+  },
 
   "observability": {
     "enabled": true,

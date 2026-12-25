@@ -2,13 +2,103 @@
 
 Cloudflare Worker behind https://api.fairfaxstats.com and https://fairfaxstats.com.
 
-- Code: `worker.js` (API, bot, images, cron)
-- Website: `site/index.html`, `site/style.css`, `site/app.js` - bundled into the Worker as text at deploy
-  time (see `rules` in `wrangler.jsonc`), served at https://fairfaxstats.com
+- Code: `worker.js` (API, bot, images, cron) and `server/*.mjs` (builds, Code Name, the yearbook's notes, the office)
+- Website: `site/` - turned into small files by `tools/build.mjs`, which Cloudflare runs before every deploy (see
+  "Website files"), served at https://fairfaxstats.com
 - Config: `wrangler.jsonc` (KV binding, 10-minute cron, custom domains)
 - Deploys: every push to `main` is built and deployed by Cloudflare Workers Builds.
   Secrets (BOTGHOST_API_KEY, BOTGHOST_WEBHOOK_URL, ...) live in the Cloudflare dashboard, not here.
+- **Test first:** push to the `test` branch and Cloudflare builds a separate copy at
+  https://test-deadlock-api-proxy.omardhaher33.workers.dev (reads live data, changes nothing, can't post to Discord).
+  Only push to `main` after Teacup has tested it and said yes.
 - The hero/rank PNGs in this repo are loaded by the Worker via raw.githubusercontent.com, so keep their names and paths.
+
+## Who can do what
+
+- Looking around needs nothing. Changing anything (picture, hat, memories, builds, yearbook notes, snowballs, posting to
+  Discord) needs one of the five, signed in with Discord. The server checks the signed cookie every time (`sessionUser`).
+- Guests get a pass (name + hero + normal/gloat/critical) and can sit down at the party games, nothing else. A guest can't
+  take one of the five names. The pass is a cookie with a random key (`/auth/guest`); others only ever see a hash of it.
+- On the test site Discord can't sign anyone in, so you stand in for one of the five instead (`/auth/test`, test site only).
+
+## Kept in Durable Objects (class `WaveRoom`), not in KV
+
+One object per party table, plus the lobby object, which keeps everything shared: Wavelength cards (`cards`), Code Name cards
+(`codename-cards`, their pictures `cardpic:<id>`), yearbook notes (`yearnotes:<year>`), snowballs, hats (`winter`) and
+saved builds. The test site has its own, so nothing made there reaches the live site.
+
+- **Builds** (`server/builds.mjs`, `site/builds.js`): `/items/build`, `/items/build/edit`, `/b/<id>`. For anyone who wants to
+  use them elsewhere: `?type=builds` (all, add `&player=` or `&hero=`, or `&bot=1` for
+  ten fixed rows BotGhost can read), `?type=build&id=<id>` (ours, or `g<number>` for one
+  from the game), `?type=build_image&id=<id>` (picture), `?type=hero_kit&hero=<id>`.
+- **Code Name** (`server/codename.mjs`, `site/codename.js`): `/codename/<ROOM>`, four players at least. The key is only sent to
+  spymasters. The cards are edited at `/edit` (`site/cards.js`) by teacup and zes (`CARD_EDITORS`): add, delete, undo, move, pictures.
+  A list with fewer than 25 cards (`NEED`) can't be dealt.
+- **The tables** (Code Name, Wavelength, Imposter): one WebSocket each (`wvConnect` in `site/app.js`). The page pings every 20
+  seconds and dials again when nothing comes back; the server hangs up on a line that was silent for 2.5 minutes
+  (`heardFrom`). A table is drawn in parts (`impSet`), and only a part that changed, so what somebody is typing or
+  dragging survives everybody else's moves. A second click within 450 ms never counts (`wvTwice`).
+- **The yearbook** (`server/yearbook.mjs`, `site/yearbook.js`, the book itself is `viewBook` in `site/more.js`): `/yearbook`,
+  `/yearbook/<year>`, `/yearbook/<year>/<name>`, `/yearbook/<year>/book`. Each of the five writes one note in it (`/yearnotes`) until
+  the year is over on the squad's clock (UTC+3); then the server refuses, the book is closed and `/yearbook` is the shelf. From
+  4 January its numbers are kept for good in KV (`yearbook:final:<year>`, one write a year). On the test site a button shows the
+  shelf before it's time.
+
+- **The office** (`server/admin.mjs`, `site/office.js`, `site/office.css`): `/admin`, teacup only. `POST /site/admin` answers nobody else;
+  what a change may contain is decided in `server/admin.mjs`, never in the page. Records `site:<part>`, the last changes in `site:log`
+  (each can be taken back), uploads in `sitefile:<id>` (`/site/file/<id>`). Pages get the public half as `self.$site` (`SITE` in the
+  script): words go through `t()`, pictures through `thumb()`, medals through `medalName()`, sounds through `play()`. `siteBook(env)` in
+  `worker.js` keeps a copy in memory and in the edge cache, so a page doesn't wait for it. No KV writes.
+  - The list of all texts is made by `tools/build.mjs` from what `t("…")` is given, so a new text only has to go through `t()`.
+  - The other colours of the house are copies of the styles with every winter blue turned (`THEMES` in `tools/build.mjs`).
+  - The 936 sounds to choose from are the npm package uisfx (public domain), copied to `/a/lib/<style>/<cue>.mp3`.
+  - What's set up on the test site stays there: `/admin/changes` saves everything to one file, and puts such a file back.
+  - The first time this version runs on the real site it empties the snowballs, once (`sweep()` in `worker.js`).
+
+## Winter look and the winter event
+
+- `const SEASON` in `tools/build.mjs`: `"winter"` = the snowy look, `""` = the usual brown leather and paper. `style.css` and
+  `ink.css` are shared; the build turns their browns blue and `site/winter.css` adds snow, lights and caps. `winter.css` is
+  written by `python3 tools/winter.py` from `tools/winter.tpl.css`, so edit the template.
+- `const WINTER_EVENT` in `worker.js` (and `EVENT` in `site/app.js`): when the event starts and ends. Event
+  memories can only be marked while it's on; the mark stays afterwards.
+- Hats: each of the five moves their own from their own page (`openHat` in `site/more.js`), teacup all of them there or on `/winter`, which
+  also lifts a snowball ban. Saved in the lobby Durable Object (`/winter/settings`), by picture: `zes/Haze_card` is where zes put it on that
+  picture, `Haze_card` where it sits for anyone else, and without either it's `HAT_AT` in `site/app.js`.
+- `/snowballs`: who hit whom. Signed-in squad members only. The browser sends the moment of every click and
+  `snowCheat()` in `worker.js` spots auto clickers: 24 hours out, and what they threw doesn't count.
+
+## Website files
+
+- **`tools/build.mjs`** cuts all of `site/*.js` (written as one script; the smaller files go in at `/*@MORE@*/`) into what the front
+  page needs and one part per page (`PAGES` in that file), and the styles with it. Everything gets a code in its name (`/a/…`, hero
+  pictures `/i/…`) and is kept by browsers for a year. Nothing has to be built by hand: `npx wrangler deploy --dry-run` runs it too.
+- Bump `SITE_BUILD` in `worker.js` on every deploy; it's the number in the footer.
+- The build stops when the page's script uses a name that's defined nowhere (`BROWSER` in `tools/build.mjs`).
+- Short addresses (`SHORT` in `worker.js`): `/party`, `/history`, `/office` and the like go to the right page, and `/zes` to zes's file.
+- A game is listed as soon as a match history knows it, marked "Not rated yet" until deadlock-api hands over the full report
+  (`listedGames` in `worker.js`). A day runs from 8 to 8 everywhere (`nightOf` in `site/more.js`), so a late night stays one night.
+- **`site/draw.js`** draws what moves all the time (snow, the gold behind a legendary, the light round the rarest frames, colours
+  running through names) in a worker of its own, so the page stays smooth without a graphics chip. `stage(canvas, kind, …)` in `app.js`.
+  Rules that keep it smooth: nothing that moves has a blur or a shadow on it, and things off the screen stand still.
+  Many computers draw without a graphics chip (teacup's Chrome does). There, one small `backdrop-filter`, `mix-blend-mode` or see-through
+  full-screen box makes the browser put the whole page together twice for every picture: never `backdrop-filter`, blend only inside
+  something small that is `isolation: isolate`, and full-screen moments get a solid colour under their gradient. `hush(true)` lets the
+  snow and lamps hold still while a clip plays or somebody wins.
+- What was shown last time is kept on the device (`SHELF` in `app.js`), so a page opens at once and is redrawn if something changed.
+  Give `SHELF` another number when an answer changes its shape.
+- The front page's title is a set of pictures: after changing `site/masthead.svg` run `tools/masthead.mjs` (needs Chrome).
+- One stylesheet per corner: `party.css` + `party.js` (the party page), `club.css` (Code Name, builds, the hat window), `shop.css` (the item list), `book.css`
+  (the yearbook, the shelf, the notes; never turned blue), `ink.css` (paper and print).
+- A new legendary medal gets the stage at the top of the home page for five days (`LEGEND_DAYS` in `site/legend.js`).
+  The others from the same days stand under it on cards of their own (at most `LEGEND_MORE`); pressing a card puts that one on the stage.
+- Sounds: `site/snd/*.mp3`, one file per family (the page itself, Code Name, the other games,
+  the legendary medal), and `sounds.js` says where each sound is. `tools/sounds` makes them (see its README).
+  `play("name")` in `site/sound.js`. A press or a window without a sound of its own gets the quiet knock (`sndFree`), and
+  nothing is played before the first click (browsers would let it all burst out at once).
+- `site/lib`: rough.js 4.6.6 (hand-inked lines) and page-flip 2.0.7 (the Yearbook's pages: they turn on a click,
+  the buttons or the arrow keys, never by pulling at them), both MIT, loaded only where used. The
+  typefaces in `site/fonts` are listed with their licences in `site/lib/LICENSES.txt`.
 
 ## Health and maintenance links
 - https://api.fairfaxstats.com/?type=health - cron status, KV writes today vs the free limit, CPU, crashes
