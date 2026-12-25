@@ -69,7 +69,7 @@ async function viewOffice(soft, room = "") {
   const mine = token; await authReady; if (mine !== token) return;
   const top = (h, p) => `<div class="head"><div><h1>${esc(h)}</h1><p class="lede">${esc(p)}</p></div></div>`;
   if (!AUTH.user?.admin) { view.innerHTML = `<div class="office">${top("The office", "This room has one key, and teacup has it.")}<div class="note">${AUTH.user ? "" : memberBtn()} <a class="btn" href="/">Go to the squad</a></div></div>`; return; }
-  const R = OF_ROOMS.find(r => r[0] === room); OF.room = R ? room : "";
+  SITE.edOff?.(); const R = OF_ROOMS.find(r => r[0] === room); OF.room = R ? room : "";
   if (!OF.d || !soft) { if (!OF.d) view.innerHTML = `<div class="office">${top("The office", "Finding the key…")}${skeleton(3, 120)}</div>`; try { await ofAsk(); OF.lib ||= await (await fetch(OF.d.office)).json(); } catch (e) { if (mine === token) view.innerHTML = `<div class="office">${top("The office", e.message)}</div>`; return; } if (mine !== token) return; }
   await Promise.all([siteData().catch(() => {}), room === "medals" ? itemLib().catch(() => {}) : 0, ["players", "games"].includes(room) ? api("type=wave_ref", 3600000).then(x => { OF.ref = x; }).catch(() => {}) : 0]); if (mine !== token) return;
   const test = OF.d.test ? `<div class="note" style="margin-bottom:18px">This is the test site: what you change here stays here. When you like it, save a copy under <a href="/admin/changes">Changes</a> and put it back on the real site.</div>` : "";
@@ -294,7 +294,7 @@ async function ofUncopy(file) {
 // While this is on, t() writes down which text every line on the page came from (SITE.rec). A click finds the line under the pointer and the
 // text behind it. A line that doesn't come from t() (a headline, a hero's name) is changed by what it says, wherever the site says it.
 async function wordsOn() {
-  if ($(".ed-bar")) return; await authReady; if (!AUTH.user?.admin) { sessionStorage.removeItem("ffx-edit"); return; }
+  if ($(".ed-bar")) return; await authReady; if (!AUTH.user?.admin || location.pathname.startsWith("/admin")) { sessionStorage.removeItem("ffx-edit"); return; }   // in the office itself there's nothing to click on
   const R = document.documentElement; sessionStorage.setItem("ffx-edit", "1"); SITE.rec = new Map(); R.classList.add("ed-on"); applyLang();
   document.body.insertAdjacentHTML("beforeend", `<div class="ed-box" hidden></div><div class="ed-bar" role="toolbar" aria-label="Changing the page"><span>Click any words or picture</span><span class="seg" role="group"><button type="button" data-ed="on" aria-pressed="true">Change</button><button type="button" data-ed="look" aria-pressed="false">Look around</button></span><a class="btn" href="/admin">The office</a><button type="button" class="btn" data-ed="off">Done</button></div>`);
   const box = $(".ed-box"), bar = $(".ed-bar"), again = () => { applyLang(); lastSection = null; route(scrollY); }, looking = () => R.classList.contains("ed-look");
@@ -313,7 +313,8 @@ async function wordsOn() {
   const click = e => { if (!stop(e)) return; const h = under(e.clientX, e.clientY); show(h); if (!h) return; h.im ? edPicture(h.im, again) : edText(h.node, again); };
   const quiet = e => { stop(e); };
   document.addEventListener("click", click, true); for (const ev of ["pointerdown", "mousedown", "pointerup", "mouseup", "dblclick", "submit"]) document.addEventListener(ev, quiet, true); document.addEventListener("pointermove", move, { passive: true });
-  bar.addEventListener("click", e => { const b = e.target.closest("[data-ed]"); if (!b) return; if (b.dataset.ed === "off") { document.removeEventListener("click", click, true); for (const ev of ["pointerdown", "mousedown", "pointerup", "mouseup", "dblclick", "submit"]) document.removeEventListener(ev, quiet, true); document.removeEventListener("pointermove", move); sessionStorage.removeItem("ffx-edit"); SITE.rec = undefined; R.classList.remove("ed-on", "ed-look"); bar.remove(); box.remove(); play("off"); return again(); }
+  SITE.edOff = () => { document.removeEventListener("click", click, true); for (const ev of ["pointerdown", "mousedown", "pointerup", "mouseup", "dblclick", "submit"]) document.removeEventListener(ev, quiet, true); document.removeEventListener("pointermove", move); sessionStorage.removeItem("ffx-edit"); SITE.rec = SITE.edOff = undefined; R.classList.remove("ed-on", "ed-look"); bar.remove(); box.remove(); };
+  bar.addEventListener("click", e => { const b = e.target.closest("[data-ed]"); if (!b) return; if (b.dataset.ed === "off") { SITE.edOff(); play("off"); return again(); }
     R.classList.toggle("ed-look", b.dataset.ed === "look"); bar.querySelectorAll(".seg button").forEach(q => q.setAttribute("aria-pressed", String(q === b))); show(null); play("tap"); });
 }
 // which text a line came from: exactly it, or the longest one it's a piece of (or that is a piece of it)
