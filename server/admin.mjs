@@ -134,12 +134,15 @@ export function dressPage(html, b, { path = "/", seen = "", dyed = {} } = {}) {
     const T = Object.fromEntries([...m.matchAll(/<a [^>]*data-tab="(\w+)"[^>]*>[^<]*<\/a>/g)].map(x => [x[1], x[0].replace(/data-t="([^"]*)">[^<]*</, (_, s) => `data-t="${s}">${esc(w(s))}<`)])), order = [...(b.tabs.order || []), ...TABS].filter((x, i, l) => l.indexOf(x) === i && T[x] && !(b.tabs.off || []).includes(x));
     return `${a}${order.map(x => T[x]).join("")}${(b.tabs.extra || []).map(x => `<a href="${esc(x.u)}"${x.u.startsWith("/") ? "" : ` target="_blank" rel="noopener"`} data-tab="own">${esc(x.n)}</a>`).join("")}${z}`; });
   const mine = ownCss(b); if (mine) html = html.replace("</head>", () => `<style id="own-css">${mine}</style></head>`);
+  html = html.replace(/<title>([^<]*)<\/title>/, (_, s) => `<title>${s.split(" · ").map(x => { const y = x.replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"'), z = w(y); return z === y ? x : esc(z); }).join(" · ")}</title>`);
   if (L.icon) html = html.replace(/<link rel="(icon|apple-touch-icon)"[^>]*>/g, (_, k) => `<link rel="${k}" href="/site/file/${L.icon.slice(4)}">`);
   if (cls.length) html = html.replace(/<html lang="en" class="([^"]*)"/, (_, c) => `<html lang="en" class="${`${c} ${cls.join(" ")}`.trim()}"`);
   if (L.logo) html = html.replace(/<img class="wordmark"[^>]*>/, () => `<img class="wordmark own" src="/site/file/${L.logo.slice(4)}" alt="${esc(w("Fairfax"))}" data-tl="Fairfax" fetchpriority="high">`);
   const N = b.notice; if (noticeOn(N) && seen !== N.id && (N.all || path === "/")) html = html.replace('<main class="sheet"', () => `<aside class="notice n-${N.look}" id="notice" data-id="${esc(N.id)}"><p>${esc(N.text)}${N.link ? ` <a href="${esc(N.link)}"${N.link.startsWith("/") ? "" : ` target="_blank" rel="noopener"`}>${esc(N.label || N.link.replace(/^https:\/\//, ""))}</a>` : ""}</p><button type="button" aria-label="Close">×</button></aside><main class="sheet"`);
   return tellPage(html, b, css);
 }
+// the name and the picture of the site when somebody puts it on their phone's home screen
+export const dressManifest = (m, b) => { const w = s => b.words?.[s] || s, pic = b.look?.icon; return { ...m, name: w(m.name), short_name: w(m.short_name), ...(pic ? { icons: [{ src: `/site/file/${pic.slice(4)}`, sizes: "any", purpose: "any" }] } : {}) }; };
 // a post for Discord in teacup's words: {title}, {text} and {footer} stand for what the site would have written
 export function dressPost(p, payload) {
   const e = payload.embeds?.[0]; if (!p || !e) return payload; const f = (s, was) => s ? s.replace(/\{title\}/g, was.title || "").replace(/\{text\}/g, was.description || "").replace(/\{footer\}/g, was.footer?.text || "") : undefined;

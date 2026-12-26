@@ -3,7 +3,7 @@ import { PAGE, FILES, APP, PARTS, ART, FONT, DYED, OFFICE } from "./dist/site.mj
 // what the Durable Object does for the builds and the word game
 import { Builds, fromGame, countItems } from "./server/builds.mjs";
 import { notesOf, noteWrite, noteDrop, closesAt, BOOK_CLOSES } from "./server/yearbook.mjs";
-import { Office, EMPTY as NO_BOOK, dressPage, dressPost } from "./server/admin.mjs";
+import { Office, EMPTY as NO_BOOK, dressPage, dressPost, dressManifest } from "./server/admin.mjs";
 import { POSTS as POST_KINDS, shutGames, ruleOf, mayDo, ownCss } from "./server/house.mjs";
 import { cnInit, cnView, cnMessage, cnMissing, cnDeal, cnSeat, cnTimeUp, cardsOf, cardsEdit, cardsFirst, cardsPublic, cardPicPut, cardPicGet } from "./server/codename.mjs";
 // ============================================================
@@ -9857,7 +9857,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "116";
+const SITE_BUILD = "117";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10614,7 +10614,7 @@ export default {
     if (/^\/(assets|a|i)\//.test(url.pathname)) return siteAsset(url.pathname, env);
     // add-to-home-screen: the site opens full screen like an app
     if (url.pathname === "/robots.txt") return new Response("User-agent: *\nAllow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
-    if (url.pathname === "/manifest.webmanifest") return new Response(JSON.stringify(SITE_MANIFEST), { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "public, max-age=86400" } });
+    if (url.pathname === "/manifest.webmanifest") return new Response(JSON.stringify(dressManifest(SITE_MANIFEST, await siteBook(env))), { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "public, max-age=86400" } });
     // Wavelength rooms: the game page's live connection goes straight to that room's Durable Object
     if (url.pathname === "/wavelength/rooms" && env.WAVE) return env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/rooms");
     if (url.pathname === "/wavelength/cards" && env.WAVE) {
