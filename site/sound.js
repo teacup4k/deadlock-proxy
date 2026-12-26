@@ -7,7 +7,7 @@
 const SND = { t: -1e4, ctx: null, bus: null, buf: {}, load: {}, late: {}, last: {}, takes: {}, own: {} }, SND_MARK = .02;
 for (const k of Object.keys(SND_MAP)) { const m = /^(.+?)(\d)$/.exec(k); if (m) (SND.takes[m[1]] ||= []).push(k); }
 function sfxCtx() {
-  if (!SFX.on) return null;
+  if (FRAMED || !SFX.on) return null;
   try {
     if (!SND.ctx) {
       const c = SND.ctx = new (window.AudioContext || window.webkitAudioContext)(), g = c.createGain(), k = c.createDynamicsCompressor();

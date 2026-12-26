@@ -131,7 +131,7 @@ function ofAsked() { const q = OF.q.trim(); OF.n = 60; OF.only = ""; try { histo
 // ---------- reading the pages, out of sight ----------
 const ofReading = () => OF.read && !OF.readDone ? `Reading the pages, so nothing is missed: ${OF.read[0]} of ${OF.read[1]}` : "";
 const ofPagesToRead = () => { const p = slug(site?.players?.[0]?.name || ""), g = site?.games?.[0]?.match_id; return ["/", "/games", g ? `/match/${g}` : "", ...PTABS.map(([k0]) => `/p/${p}/${k0}`), "/medals", "/weekly", "/weekly/current", ...["", "/book", "/rank", "/stats", "/weekly_moments", "/lineup"].map(k0 => `/boards${k0}`), "/items", "/items/build", "/items/broker", "/items/christmas", "/memories", "/play", "/play/whose", "/yearbook", `/yearbook/${p}`, ofPageUrl("vs"), "/winter"].filter(Boolean); };
-const OF_OPEN = { memories: ["#mem-add"], home: ["#me-chip"], items: ["[data-item]"], medals: [".ticket button", ".ticket"], b: ["[data-info]"], play: [".pg-go"] };          // what has to be pressed before some texts show
+const OF_OPEN = { memories: ["#mem-add"], home: ["#me-chip", "dialog[open] [data-hero]", "door"], items: ["[data-item]"], medals: [".ticket button", ".ticket"], b: ["[data-info]"] };          // what has to be pressed before some texts show; never a table of the party games, friends may be sitting there
 async function ofFrame(cls, w0, h0) { const f = document.createElement("iframe"); f.className = cls; f.title = "A page of the site"; f.src = "/games"; if (w0) { f.tabIndex = -1; f.setAttribute("aria-hidden", "true"); f.style.cssText = `position:fixed;left:-3000px;top:0;width:${w0}px;height:${h0}px;border:0;visibility:hidden`; document.body.append(f); } return f; }
 const ofUp1 = async f => { for (let i = 0; i < 80 && !f.contentWindow?.$frame; i++) await ofNap(120); return f.contentWindow?.$frame ? f.contentWindow : null; };
 // a page is ready when nothing is still being waited for and its writing has stopped growing
@@ -174,7 +174,7 @@ const ofGlass = () => `<div class="of-win"><div class="of-wbar"><select id="of-w
 const ofSays = s => { const el = $("#of-wsay") || document.querySelector(".of-pop #of-wsay"); if (el) el.textContent = s; };
 async function ofGo(u) { const W = OF.win; if (!W?.ready || !u) return W?.w; const at = u.split("/")[1] || "home", sel = $("#of-wat"), go = $("#of-wgo"); if (sel && PAGES[at]) sel.value = at; if (go) go.href = u; if (W.w.location.pathname !== u) { W.u = u; await W.w.$frame.go(u); await ofStill(W.w, 6000); } return W.w; }
 // what isn't saved yet, on the page in the window
-async function ofDress() { const W = OF.win; if (!W?.ready) return; const b = ofBook(); try { ofPaint(b.look, [W.w.document]); await W.w.$frame.dress({ ...publicBook(b), css: OF.lib.themes[b.look.theme] }, ownCss(b)); if (W.last) { await ofStill(W.w, 3000); ofPoint(W.last); } } catch (e) {} }
+async function ofDress() { const W = OF.win; if (!W?.ready) return; const b = ofBook(); try { ofPaint(b.look, [W.w.document]); await W.w.$frame.dress({ ...publicBook(b), css: OF.lib.themes[b.look.theme] }, ownCss(b)); if (W.last) { const x = W.last; await ofStill(W.w, 3000); await ofRing(x, () => OF.win?.last === x); } } catch (e) {} }
 function ofShow() { OF.units = null; clearTimeout(OF.wt); OF.wt = setTimeout(ofDress, 420); }
 // where something stands on the page in the frame: a piece of writing, or whatever carries it
 function ofSpot(w, x) {
@@ -183,31 +183,52 @@ function ofSpot(w, x) {
   return best?.[0] || null;
 }
 function ofPoint(x) {
-  const w = OF.win?.w, d = w?.document; if (!d) return false; d.querySelectorAll(".of-hl").forEach(e => e.remove()); const at = ofSpot(w, x); if (!at) return false; const el = at.nodeType === 3 ? at.parentElement : at, box = el.closest("dialog") || d.body, G = d.createRange(); let r; if (at.nodeType === 3) { G.selectNodeContents(at); r = G.getBoundingClientRect(); } if (!r?.width) r = el.getBoundingClientRect();
+  const w = OF.win?.w, d = w?.document; if (!d) return false; d.querySelectorAll(".of-hl").forEach(e => e.remove()); const at = ofSpot(w, x); if (!at) return false; const el = at.nodeType === 3 ? at.parentElement : at, box = el.closest("dialog") || d.body, G = d.createRange(), z = OF.win.f.closest(".far") ? (OF.win.near ? 1.4 : 3) : 1; ofShut(d, el); let r; if (at.nodeType === 3) { G.selectNodeContents(at); r = G.getBoundingClientRect(); } if (!r?.width) r = el.getBoundingClientRect();
   if (box === d.body) w.scrollTo({ top: Math.max(0, r.top + w.scrollY - w.innerHeight * .42), behavior: "instant" }); else box.scrollTop += r.top - w.innerHeight * .42; r = at.nodeType === 3 ? (G.selectNodeContents(at), G.getBoundingClientRect()) : el.getBoundingClientRect(); const o = box === d.body ? { x: w.scrollX, y: w.scrollY } : { x: box.scrollLeft - box.getBoundingClientRect().left, y: box.scrollTop - box.getBoundingClientRect().top }, hl = d.createElement("i"); hl.className = "of-hl";
   const [px, py] = at.nodeType === 3 ? [6, 5] : [1, 1];                            // a box of its own gets the ring close around it, off its label
-  hl.style.cssText = `position:absolute;z-index:99999;pointer-events:none;left:${r.left + o.x - px}px;top:${r.top + o.y - py}px;width:${r.width + 2 * px}px;height:${r.height + 2 * py}px;border-radius:7px;box-shadow:0 0 0 3px #F2CF7A,0 0 0 ${at.nodeType === 3 ? 6 : 5}px rgba(16,29,40,.75),0 0 22px 8px rgba(242,207,122,.55)`; box.append(hl); return true;
+  hl.style.cssText = `position:absolute;z-index:99999;pointer-events:none;left:${r.left + o.x - px}px;top:${r.top + o.y - py}px;width:${r.width + 2 * px}px;height:${r.height + 2 * py}px;border-radius:7px;box-shadow:0 0 0 ${3 * z}px #F2CF7A,0 0 0 ${(at.nodeType === 3 ? 6 : 5) * z}px rgba(16,29,40,.75),0 0 ${22 * z}px ${8 * z}px rgba(242,207,122,.55)`; box.append(hl); if (OF.win.near) { const g = OF.win.f.parentElement, W0 = g.clientWidth / .72; g.style.setProperty("--x", Math.round(Math.max(0, Math.min(1280 - W0, r.left + r.width / 2 - W0 / 2)) * .72)); } return true;
 }
+const ofShut = (d, keep) => d.querySelectorAll("dialog[open]").forEach(q => { if (!keep || !q.contains(keep)) q.close(); });
+// as wide as on a computer. near: closer up, for what only a wide page has
+function ofFar(on, near = false) { const g = OF.win?.f?.closest(".of-win"); if (!g) return; OF.win.near = near; g.classList.toggle("far", on); g.classList.toggle("near", near); g.querySelectorAll("[data-wide]").forEach(x => x.setAttribute("aria-pressed", String(!!x.dataset.wide === on))); }
+// parts of a page only get their real height once they come into view, so what was pointed at may move a moment later
+async function ofRing(x, live = () => true) { for (const ms of [90, 260, 0]) { if (!ofPoint(x)) return false; if (ms) await ofNap(ms); if (!live()) return null; } return true; }
+// finds it in the window: on the page as it stands, behind whatever opens something, and last on a wide page
+async function ofLook(x, at, n0) {
+  const W = OF.win, d = W.w.document, live = () => n0 === OF.seeing && OF.win === W; if (W.near) { ofFar(false); await ofNap(120); } if (ofPoint(x)) return ofRing(x, live);
+  for (const s of OF_OPEN[at] || []) {
+    if (!s.startsWith("dialog")) ofShut(d); if (s === "door") W.w.$frame.door(); else { const b = d.querySelector(s); if (!b) continue; b.click(); }
+    for (let i = 0; i < 12; i++) { await ofNap(120); if (!live()) return null; if (ofPoint(x)) return ofRing(x, live); if (i > 2 && d.querySelector("dialog[open]")) break; }
+  }
+  ofShut(d); if (W.f.closest(".far")) return false; ofFar(true, true); await ofNap(260); if (!live()) return null; if (ofPoint(x)) return ofRing(x, live); ofFar(false); return false;
+}
+const ofWhere = (x, ok, at) => ok ? `Here it is: ${PAGES[at]?.[0] || OF_PLACES[x.on?.[0]]?.[0] || "the page"}${OF.win.near ? ", on a wide screen" : ""}.` : x.kd === "m" ? "A message: it only shows for a moment, when it's needed." : x.kd === "s" ? "This one is only read aloud." : ["imposter", "wavelength", "codename"].includes(x.on?.[0]) ? `This one is at the ${OF_PLACES[x.on[0]][0]} table. You see it once you sit down there.` : "It isn't on the page right now. It shows up when there's a reason to.";
 const ofPageOf = x => (OF.here?.k === x.k && OF.here.u) || x.u || ofPageUrl(OF_PLACES[x.on?.find(o => OF_PLACES[o]?.[1])]?.[1] || "/");
 async function ofSee(c, quiet) {
   const x = c.dataset ? ofEntry(c) : c; if (c.dataset) OF.cur = c; if (!ofWide()) return quiet ? 0 : ofPeep(x); if (!OF.win?.ready) { if (OF.win) OF.win.want = x; return; }
   const n0 = OF.seeing = (OF.seeing || 0) + 1, u = ofPageOf(x), at = u.split("/")[1] || "home"; OF.win.last = x; ofSays("Looking for it…"); await ofGo(u); if (n0 !== OF.seeing) return;
-  let ok = ofPoint(x); for (const s of ok ? [] : OF_OPEN[at] || []) { const b = OF.win.w.document.querySelector(s); if (!b) continue; b.click(); await ofNap(420); if (n0 !== OF.seeing) return; if ((ok = ofPoint(x))) break; }
-  ofSays(ok ? `Here it is: ${PAGES[at]?.[0] || OF_PLACES[x.on?.[0]]?.[0] || "the page"}.` : x.kd === "m" ? "A message: it only shows for a moment, when it's needed." : x.kd === "s" ? "This one is only read aloud." : "It isn't on the page right now. It shows up when there's a reason to.");
+  const ok = await ofLook(x, at, n0); if (ok !== null) ofSays(ofWhere(x, ok, at));
 }
 // on a small screen the window opens over the office
 async function ofPeep(x) {
   document.querySelector(".of-pop")?.remove(); const dlg = document.createElement("dialog"); dlg.className = "of-pop office"; dlg.innerHTML = `<div class="of-win"><div class="of-wbar"><b id="of-wn">${esc(x.k)}</b><button type="button" class="btn" data-shut>Close</button></div><div class="of-glass"></div><p class="of-wsay" id="of-wsay" role="status">Opening the page…</p></div>`; document.body.append(dlg); dlg.showModal(); const keep = OF.win, f = await ofFrame("of-pane"); f.src = ofPageOf(x); dlg.querySelector(".of-glass").append(f);
   dlg.addEventListener("click", e => { if (e.target === dlg || e.target.closest("[data-shut]")) dlg.close(); }); dlg.addEventListener("close", () => { dlg.remove(); OF.win = keep; });
-  const w = await ofUp1(f); if (!w || !dlg.open) return; OF.win = { f, w, u: w.location.pathname, ready: true, last: x }; const b = ofBook(); if (ofOpen().length) { ofPaint(b.look, [w.document]); await w.$frame.dress({ ...publicBook(b), css: OF.lib.themes[b.look.theme] }, ownCss(b)); } await ofStill(w); let ok = ofPoint(x); const at = w.location.pathname.split("/")[1] || "home"; for (const s of ok ? [] : OF_OPEN[at] || []) { const q = w.document.querySelector(s); if (!q) continue; q.click(); await ofNap(450); if ((ok = ofPoint(x))) break; } ofSays(ok ? "Here it is." : "It isn't on the page right now. It shows up when there's a reason to.");
+  const w = await ofUp1(f); if (!w || !dlg.open) return; OF.win = { f, w, u: w.location.pathname, ready: true, last: x }; const b = ofBook(); if (ofOpen().length) { ofPaint(b.look, [w.document]); await w.$frame.dress({ ...publicBook(b), css: OF.lib.themes[b.look.theme] }, ownCss(b)); } await ofStill(w); const at = w.location.pathname.split("/")[1] || "home", ok = await ofLook(x, at, OF.seeing); if (ok !== null) ofSays(ofWhere(x, ok, at));
 }
+// the page in the window opens things of its own; the typing stays where it was
+let ofHad = null, ofTab = 0;
+// @part admin
+document.addEventListener("focusin", e => { if (e.target.closest?.(".office") && e.target.matches("input,textarea,select,button")) ofHad = e.target; });
+// @part admin
+document.addEventListener("keydown", e => { if (e.key === "Tab") ofTab = performance.now(); }, true);
 // a click in the window brings up what was clicked on
 function ofWired(f) {
   const d = f.contentDocument, w = f.contentWindow; if (!d || d.$of) return; d.$of = 1; d.documentElement.classList.add("of-in"); const st = d.createElement("style"); st.textContent = "html.of-in,html.of-in *{cursor:pointer!important}html.of-in{scrollbar-width:thin}"; d.head.append(st);
   d.addEventListener("click", e => { if (!e.isTrusted) return; e.preventDefault(); e.stopImmediatePropagation(); const h = ofUnder(d, e.clientX, e.clientY); if (!h) return; if (h.im) { const nm = w.$frame.pic(h.im.getAttribute("src") || h.im.getAttribute("href")); if (OF.lib.pics.includes(nm)) { OF.q = ofPicName(nm); } else return ofPicture(nm, h.im.src, async v => { ofSet("pics", nm, v); ofAgain(); }); } else { const own = h.el?.closest?.("[data-own]"), s = (h.node ? w.$frame.done.get(h.node)?.was || h.node.data : h.say).trim(), key = w.$frame.rec.get(s); OF.q = s; OF.here = { k: typeof key === "string" ? key : s, u: w.location.pathname }; if (own) OF.here = null; } const box = $("#of-q"); box.value = OF.q; play("tap"); ofAsked(); scrollTo({ top: Math.min(scrollY, $(".of-desk").getBoundingClientRect().bottom + scrollY - 40) }); }, true);
+  w.addEventListener("focus", () => setTimeout(() => { if (performance.now() - ofTab > 400 && ofHad?.isConnected && document.activeElement === f) ofHad.focus({ preventScroll: true }); }));
   for (const ev of ["pointerdown", "mousedown", "submit"]) d.addEventListener(ev, e => { if (e.isTrusted) { e.stopImmediatePropagation(); if (ev !== "pointerdown") e.preventDefault(); } }, true);
 }
 // @part admin
 document.addEventListener("change", e => { if (e.target.id === "of-wat") ofGo(ofPageUrl(e.target.value)); });
 // @part admin
-document.addEventListener("click", e => { const b = e.target.closest("[data-wide]"); if (!b) return; const g = b.closest(".of-win"); g.classList.toggle("far", !!b.dataset.wide); b.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); setTimeout(() => OF.win?.last && ofPoint(OF.win.last), 200); });
+document.addEventListener("click", e => { const b = e.target.closest("[data-wide]"); if (!b) return; ofFar(!!b.dataset.wide); setTimeout(() => OF.win?.last && ofRing(OF.win.last), 200); });

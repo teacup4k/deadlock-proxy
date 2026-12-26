@@ -2563,7 +2563,7 @@ const IMP = { ref: null, q: "", pick: null, tab: "all", eye: null, queue: [], bu
 const impName = (st, id) => st.players.find(p => p.id === id)?.name || "?";
 const IMP_TURN_S = rule("imposter_secs", 45);
 const SLOT_INK = SLOT_COLOR;
-const SFX = { on: !FRAMED && store.get("ffx-sound") !== "off" };   // the sounds themselves are in sound.js
+const SFX = { on: store.get("ffx-sound") !== "off" };   // the sounds themselves are in sound.js; a page inside the office keeps quiet there
 // ---- art: hero cards and item tiles ----
 function impThing(name) {
   const h = IMP.ref?.heroes?.find(x => x.name === name); if (h) return { kind: "hero", name, img: h.card || h.image || h.small };
@@ -3630,7 +3630,7 @@ function rewordOn() {
 }
 rewordOn(); arrangeOn();
 // a page shown inside the office listens to it: where to go, and what teacup is changing but hasn't saved yet
-if (FRAMED) self.$frame = { rec: SITE.rec, done: RW.done, pic: picName, go: u => navigate(u, true, false), dress(S, css) {
+if (FRAMED) self.$frame = { rec: SITE.rec, done: RW.done, pic: picName, go: u => navigate(u, true, false), door: () => openDoor(), dress(S, css) {
   for (const k0 in SITE) if (k0 !== "rec") delete SITE[k0]; Object.assign(SITE, S); let el = $("#own-css"); if (!el) document.head.append(el = Object.assign(document.createElement("style"), { id: "own-css" })); el.textContent = css;
   inks(); applyLang(); rewordOn(); arrangeOn(); lastSection = null; return route(scrollY); } };
 $("#notice button")?.addEventListener("click", e => { const x = e.target.closest("#notice"); document.cookie = `ffx_n=${x.dataset.id};path=/;max-age=31536000;samesite=lax`; x.classList.add("gone"); setTimeout(() => x.remove(), 320); });
