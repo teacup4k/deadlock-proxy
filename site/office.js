@@ -121,7 +121,7 @@ async function viewOffice(soft, room = "") {
       <div class="of-two"><div id="of-body"></div><aside class="of-view" id="of-view" hidden></aside></div><div class="of-bar" role="status" hidden><b></b>${ofBtn("save", "Save", "solid")}${ofBtn("never", "Never mind")}</div></div>`; ofWire();
   }
   const box = $("#of-q"); if (box.value !== OF.q) box.value = OF.q;
-  ofBody(came === OF.room && soft); ofBar();
+  ofBody(came === OF.room && soft); ofBar(); if (soft && came !== OF.room) ofTop();   // another drawer opens at its top
 }
 const ofRef = () => OF.ref ? 0 : api("type=wave_ref", 3600000).then(x => { OF.ref = x; }).catch(() => {}), ofMems = () => OF.mem ? 0 : api("type=memories", 15000).then(x => { OF.mem = x.posts || []; }).catch(() => {});
 // what's under the search bar: what was found, a drawer, or all the drawers
