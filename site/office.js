@@ -405,7 +405,7 @@ function ofWire() {
 // @part admin
 document.addEventListener("keydown", e => {                                        // and whoever just starts to type is searching already
   const q = $("#of-q"); if (!q || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || document.querySelector("dialog[open]") || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
-  if (e.key === "/") { e.preventDefault(); q.focus(); q.select(); scrollTo({ top: 0 }); } else if (e.key.length === 1 && /[\p{L}\p{N}]/u.test(e.key)) q.focus({ preventScroll: true });
+  if (e.key === "/") { e.preventDefault(); q.focus({ preventScroll: true }); q.select(); if (q.getBoundingClientRect().top < 0) ofTop(); } else if (e.key.length === 1 && /[\p{L}\p{N}]/u.test(e.key)) q.focus({ preventScroll: true });
 });
 
 // ---- a copy of everything, files and all ----

@@ -38,7 +38,7 @@ const LIGHT_SEALS = ["#A8A8A8", "#F2B705", "#18C8F0"];
 const LANG = "en";
 // what teacup changed in the office (words, pictures, sounds, colours...); the server puts it in the page. See server/admin.mjs
 const SITE = self.$site || {}, FRAMED = self !== self.top;                          // FRAMED: this page is being looked at from inside the office
-if (FRAMED) SITE.rec = new Map();
+if (FRAMED) { SITE.rec = new Map(); self.Element.prototype.scrollIntoView = () => {}; }   // that would scroll the office around it as well
 const rule = (key, was) => SITE.nums?.[key] ?? was;                                // one of the house rules, or how the site was built
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
 // interface text, or teacup's own words for it. While words are being changed on the page itself, every text says which one it came from
