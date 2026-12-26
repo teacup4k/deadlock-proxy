@@ -5,10 +5,10 @@
 // A spymaster says ONE word and a number. Their team points at cards, one at a time: a right one and they may go on
 // (up to the number plus one), a wrong one ends the turn, the assassin ends the game. First team to have all its
 // cards found wins, whoever found them. It takes four: a spymaster and a guesser on each side.
-// The cards come in two lists, Easy and Hard. teacup and zes change them on /edit (words, pictures, all of it); a list
+// The cards come in two lists, Easy and Hard. teacup, and whoever he lets (zes), change them on /edit (words, pictures, all of it); a list
 // has to have 25 before it can be played. Easy has no clock, Hard has 90 seconds a turn; the clock can be changed.
 const W = s => s.split("|").map(x => x.trim()).filter(Boolean);
-export const CARD_EDITORS = ["teacup", "zes"], NEED = 25, MOST = 200, LISTS = ["easy", "hard"];
+export const NEED = 25, MOST = 200, LISTS = ["easy", "hard"];
 // the lists as they were first written down (25 December 2026). They count until the first change on /edit
 const FIRST = {
   easy: W(`Arch Mother|Hidden King|Patron|Ritual|New York|Spirit|Weapon|Vitality|Souls|Blue Lane|Green Lane|Yellow Lane|Mid Boss|Urn|Walker|Guardian|Base|Shrine|Zipline|Bridge Buff|Sinner's Sacrifice|Rejuvenator|Parry|Stamina|The Baroness|Book|Suitcase|Vampire|Ghost|Detective|Door|Sniper|Shotgun`),
@@ -30,9 +30,9 @@ const load = async st => { const c = (await st.get(KEY)) || cardsFirst(); c.bin 
 export const cardsPublic = c => ({ ...Object.fromEntries(LISTS.map(m => [m, c[m].map(x => ({ id: x.id, w: x.w, pic: x.pic || null, cut: x.cut || undefined, by: x.by }))])), need: NEED, most: MOST });
 export const cardsOf = async st => cardsPublic(await load(st));
 const PIC = id => `cardpic:${id}`;
-export async function cardsEdit(st, who, b) {
+export async function cardsEdit(st, who, b, may) {   // may: worked out by whoever calls (who of the five can change the cards is set in the office)
   const no = (error, status = 400) => ({ error, status });
-  if (!who) return no("Sign in with Discord first.", 401); if (!CARD_EDITORS.includes(who)) return no("Only teacup and zes can change the cards.", 403);
+  if (!who) return no("Sign in with Discord first.", 401); if (!may) return no("teacup keeps that one for some of us. Ask him.", 403);
   const c = await load(st), m = LISTS.includes(b.mode) ? b.mode : "easy", L = c[m], at = L.findIndex(x => x.id === b.id), done = async more => { await st.put(KEY, c); return { ok: true, ...more, cards: cardsPublic(c) }; };
   // what's thrown away stays in the bin for a while, picture and all, so it can be taken back
   const bin = async card => { c.bin.unshift(card); for (const x of c.bin.splice(24)) if (!LISTS.some(k => c[k].some(y => y.id === x.card.id))) await st.delete(PIC(x.card.id)); };
@@ -64,9 +64,9 @@ export async function cardsEdit(st, who, b) {
 }
 // a picture for a card: already made small by the page; looked at here all the same
 const kindOf = b => b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF ? "image/jpeg" : b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47 ? "image/png" : b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50 ? "image/webp" : null;
-export async function cardPicPut(st, who, { mode, id, cut }, buf) {
+export async function cardPicPut(st, who, { mode, id, cut }, buf, may) {
   const no = (error, status = 400) => ({ error, status });
-  if (!who) return no("Sign in with Discord first.", 401); if (!CARD_EDITORS.includes(who)) return no("Only teacup and zes can change the cards.", 403);
+  if (!who) return no("Sign in with Discord first.", 401); if (!may) return no("teacup keeps that one for some of us. Ask him.", 403);
   const b = new Uint8Array(buf), type = kindOf(b); if (!type) return no("That isn't a picture this page can use (JPEG, PNG or WebP)."); if (b.length > 300000) return no("That picture is too heavy.", 413);
   const c = await load(st), card = (c[mode] || []).find(x => x.id === id); if (!card) return no("That card isn't there any more.", 404);
   await st.put(PIC(id), { type, b }); card.pic = `own:${(Number(/^own:(\d+)/.exec(card.pic || "")?.[1]) || Math.floor(Date.now() / 1000) % 1e6) + 1}`; if (cut) card.cut = 1; else delete card.cut;

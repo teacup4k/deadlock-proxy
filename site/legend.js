@@ -2,7 +2,7 @@
 // A NEW LEGENDARY: it takes the stage at the top of the home page for five days, or until somebody earns the next one. The others from
 // the same days stand below it, each with their own medal, hero and game; a press puts one of them on the stage instead
 // ============================================================
-const LEGEND_DAYS = 5, LEGEND_MORE = 4;
+const LEGEND_DAYS = rule("legend_days", 5), LEGEND_MORE = rule("legend_more", 4);
 const legendsNow = mc => (mc?.badges || []).filter(b => b.tier === "legendary").flatMap(b => Object.entries(b.players || {}).filter(([, v]) => v.first_time > Date.now() / 1000 - LEGEND_DAYS * 86400).map(([nm, v]) => ({ b, nm, at: v.first_time, match: v.first_match || null, key: `${b.id}:${nm}` }))).sort((a, b) => b.at - a.at);
 // room is kept for it while the page loads, when it was there last time
 const legendWait = () => { const w = Number(store.get("ffx-legend-until")) || 0; return w > Date.now() / 1000 ? `<section class="lgs wait" id="legend" aria-hidden="true" ${Number(store.get("ffx-legend-h")) ? `style="min-height:${Math.min(1700, Number(store.get("ffx-legend-h")))}px"` : ""}></section>` : `<section class="lgs" id="legend" hidden></section>`; };
@@ -25,7 +25,7 @@ function legendStage(P, mc, want = "") {
   const until = top.at + LEGEND_DAYS * 86400; store.set("ffx-legend-until", String(Math.round(until)));
   view.querySelectorAll(".roster .op").forEach(o => o.classList.toggle("lgd", L0.some(x => x.nm === o.dataset.who)));
   const all = L0.map(x => x.key).join(); if (!want && el.dataset.all === all) return top;   // already up: a refresh in the background doesn't restart it
-  const e = L0.find(x => x.key === want) || top, others = L0.filter(x => x !== e), rest = others.slice(0, LEGEND_MORE), g = legendGame(P, e), row = g.row, holders = e.b.holders, seen = !!want || store.get("ffx-legend-seen") === top.key;
+  const e = L0.find(x => x.key === want) || top, others = L0.filter(x => x !== e), rest = others.slice(0, LEGEND_MORE), g = legendGame(P, e), row = g.row, holders = e.b.holders, seen = !!want || FRAMED || !rule("curtain", 1) || store.get("ffx-legend-seen") === top.key;
   const names = [...new Set(rest.map(x => x.nm === e.nm ? t("{n} again", { n: x.nm }) : x.nm))].join(", ").replace(/, ([^,]*)$/, ` ${t("and")} $1`);
   el.dataset.all = all; el.hidden = false; el.style.minHeight = ""; el.className = `lgs ${want ? "swap" : seen ? "" : "veiled"}`; el.removeAttribute("aria-hidden"); el.setAttribute("aria-label", t("A new legendary medal"));
   el.innerHTML = `<canvas class="lgs-glow" aria-hidden="true"></canvas><div class="lgs-in"><div class="lgs-top"><span class="lgs-art" aria-hidden="true">${g.art ? img(thumb(g.art, 420), "") : ""}</span><canvas class="lgs-gold" aria-hidden="true"></canvas>

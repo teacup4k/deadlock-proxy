@@ -7,7 +7,7 @@
 const LIBS = {};
 const lib = (file, ready) => LIBS[file] ||= new Promise((ok, no) => { const s = document.createElement("script"); s.src = FILES[file]; s.onload = () => ok(ready()); s.onerror = () => { delete LIBS[file]; lostFile().catch(no); }; document.head.append(s); });
 const roughLib = () => lib("rough.js", () => window.rough);
-const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const calm = () => FRAMED || matchMedia("(prefers-reduced-motion: reduce)").matches;   // a page shown inside the office stands still
 const SVGNS = "http://www.w3.org/2000/svg";
 // hand-inked marks round or under something: <el data-ink="circle|under|box">. Without the library nothing is missing.
 async function inkMarks(root = view) {
@@ -49,9 +49,9 @@ const recOf = rows => { const sc = rows.filter(scored), w = sc.filter(r => r.won
 const recTxt = ([w, l]) => L(`${w}–${l}`);
 const kdaTxt = r => L(`${r.k}/${r.d}/${r.a}`);
 const face = (nm, s = 72) => img(thumb(photoOf(nm), s, s), nm);
-const and = a => a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a.at(-1)}`;
+const and = a => a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} ${t("and")} ${a.at(-1)}`;
 const NUMS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-const word = v => NUMS[v] || String(v);
+const word = v => NUMS[v] ? t(NUMS[v]) : String(v);
 
 // ============================================================
 // THE RECORD BOOK (/boards/book): every squad record, who holds it, and how close the others are
@@ -204,10 +204,11 @@ async function homeFront(d) {
   paintHeat(P);
   const N = nightNews(P, mc, mem, legendStage(P, mc) && new Set(legendsNow(mc).slice(0, LEGEND_MORE + 1).map(e => e.key))); if (!N) { box.remove(); return; }
   const H = $("#fp-head"), mine = N.rows.filter(r => r.x.p.name === me()), lead = N.lead;
-  if (H) { H.textContent = `${lead.head}.`; H.classList.remove("wait"); FP.head = H.textContent; $("#fp-sub").textContent = FP.sub = `${lead.sub} ${t(N.label === t("Last night") ? "The squad went {r} last night." : N.label === t("Today so far") ? "The squad is {r} today." : "The squad went {r} on {d}.", { r: `${N.w}–${N.l}`, d: N.label })}`; }
+  if (H && SITE.head) { H.textContent = SITE.head.h; H.classList.remove("wait"); FP.head = SITE.head.h; $("#fp-sub").textContent = FP.sub = SITE.head.p || ""; }
+  else if (H) { H.textContent = `${lead.head}.`; H.classList.remove("wait"); FP.head = H.textContent; $("#fp-sub").textContent = FP.sub = `${lead.sub} ${t(N.label === t("Last night") ? "The squad went {r} last night." : N.label === t("Today so far") ? "The squad is {r} today." : "The squad went {r} on {d}.", { r: `${N.w}–${N.l}`, d: N.label })}`; }
   const pic = e => e.medal ? `<span class="fp-stamp">${medalArt(e.medal.tier, "have", "", e.medal.cat, e.medal.id)}</span>` : e.clip ? memPic(e.clip).replace(/^<(\w+)/, '<$1 class="ready clip"') : e.r ? img(thumb(artOf(e.r.x.h, e.r), 420), heroOf(e.r.x.h, e.r.hero)[0] || "") : "";
   const href = e => e.medal ? `/medals/${e.medal.tier}` : e.clip ? "/memories" : matchHref(e.r.id, e.r.x.p.name);
-  const art = $("#fp-art"), go = $("#fp-go"); if (art) { art.innerHTML = pic(lead); art.href = go.href = href(lead); go.hidden = false; go.textContent = t(lead.medal ? "See the medal" : lead.clip ? "Watch it" : "Open the game"); }
+  const art = $("#fp-art"), go = $("#fp-go"); if (art) { art.innerHTML = pic(lead); art.href = go.href = href(lead); go.hidden = false; go.textContent = t(lead.medal ? "See the medal" : lead.clip ? "Watch it" : "Open the game"); if (SITE.head) { go.hidden = !SITE.head.link; if (SITE.head.link) { art.href = go.href = SITE.head.link; go.textContent = t("Open"); } } }
   box.innerHTML = `<div class="fp-night"><h2>${esc(N.label)}</h2><p class="fp-score"><b class="w">${N.w}</b><i>–</i><b class="l">${N.l}</b></p>
       <ol class="fp-games">${N.games.map(a => { const r = a.slice().sort((x, y) => (y.rating ?? -1) - (x.rating ?? -1))[0], cls = N.split(a) ? "split" : resOf(a.find(scored) || a[0]);
         return `<li><a class="${cls}" href="${matchHref(r.id, r.x.p.name)}" ${tip(`<b>${esc(N.split(a) ? t("Squad against squad") : resTxt(a.find(scored) || a[0]))}</b> · ${esc(clockOf(r.start))}<br>${a.map(x => `${esc(x.x.p.name)}: ${esc(heroOf(x.x.h, x.hero)[0] || "?")} ${x.k}/${x.d}/${x.a}`).join("<br>")}`)} aria-label="${esc(`${N.split(a) ? t("Split") : resTxt(a[0])}, ${and(a.map(x => x.x.p.name))}`)}"><span class="fp-hero">${img(thumb(artOf(r.x.h, r), 110, 130), "")}</span><span class="fp-faces">${a.map(x => face(x.x.p.name, 40)).join("")}</span></a></li>`; }).join("")}</ol>
@@ -361,7 +362,7 @@ const hatRange = key => { const [l, a, b, u] = HAT_R[key]; return `<label class=
 const hatCols = () => `<div class="hwk-cols" role="group" aria-label="${esc(t("Colour"))}">${HAT_COLORS.map(([a, b], i) => `<button type="button" data-hc="${i}" style="--a:${a};--b:${b}" aria-label="${esc(t("Colour {n}", { n: i + 1 }))}"></button>`).join("")}</div>`;
 // another hat (or none) on the picture that's already there
 const hatSwap = (op, s, name) => { op.querySelector(".hatbox")?.remove(); op.insertAdjacentHTML("afterbegin", hatGrip(s, name)); };
-async function hatPost(body) { const r = await fetch("/winter/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return hatsTake(j); }
+async function hatPost(body) { const r = await fetch("/winter/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || noAnswer(r)); return hatsTake(j); }
 // a hat under somebody's finger: press anywhere on the picture and drag. The corner makes it bigger, the handle on top tilts it, two
 // fingers do both at once. `box` holds the picture and the controls, spec() is the hat being moved, moved() is told when it changed
 function hatPad(box, op, spec, moved) {
@@ -384,7 +385,7 @@ function hatPad(box, op, spec, moved) {
 }
 // ---- your own hat, in a window over your page ----
 async function openHat(name) {
-  await Promise.all([siteData(), winterReady, authReady]); const p = player(name), mine = me() === name; if (!p || !(mine || AUTH.user?.admin)) return;
+  await Promise.all([siteData(), winterReady, authReady]); const p = player(name), mine = me() === name; if (!p || !(mine && mayI("hats") || AUTH.user?.admin)) return;
   document.querySelector("dialog.hat-dlg")?.remove(); let S = { ...hatSpec(p) }; const was = JSON.stringify(hatKeep(S)); if (S.off) S.off = false;
   const dlg = document.createElement("dialog"); dlg.className = "hat-dlg"; dlg.setAttribute("aria-labelledby", "hat-h");
   dlg.innerHTML = `<button class="hat-x" type="button" data-shut aria-label="${esc(t("Close"))}">×</button><h2 id="hat-h">${esc(t(mine ? "Your hat" : "{n}'s hat", { n: name }))}</h2><p class="hat-p">${esc(t(matchMedia("(pointer:coarse)").matches ? "Drag it to where it belongs. Two fingers make it bigger and tilt it." : "Drag it to where it belongs. The red dot makes it bigger, the blue one tilts it."))}</p>
@@ -479,7 +480,7 @@ async function sbToggle() {
   if (SB.on) return sbSet(false);
   const go = $("#sb-go"); if (go) go.textContent = t("Packing snow…");
   await Promise.all([authReady, winterReady]); sbButton();
-  if (!await needSquad(t("Only the five of us can throw snowballs."))) return;
+  if (!await needSquad(t("Only the five of us can throw snowballs."))) return; if (!mayI("snow")) { sbButton(); return toast(notYours()); }
   const ban = banOf(me()); if (ban) return sbBanned(ban);
   sbSet(true);
 }
@@ -525,12 +526,12 @@ function memOpen(p, after, posts = [p]) {
   if (!p) return;
   let i = Math.max(0, posts.findIndex(x => x.id === p.id)), dlg = $("#mem-lb");
   if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "mem-lb"; dlg.className = "mem-lb"; document.body.appendChild(dlg); dlg.addEventListener("close", () => { dlg.innerHTML = ""; dlg.onkeydown = null; hush(false); }); }
-  const canPost = !!AUTH.user, keys = {}, many = posts.length > 1;
+  const canPost = mayI("mem_post"), keys = {}, many = posts.length > 1;
   const arrow = (d, l) => `<button class="lb-nav ${d < 0 ? "prev" : "next"}" type="button" data-go="${d}" aria-label="${esc(t(l))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d < 0 ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"}"/></svg></button>`;
   const draw = () => {
     const q = posts[i], src = memSrc(q), wide = (q.with || []);
     dlg.innerHTML = `<div class="mem-stage">${q.kind === "video" ? `<video src="${esc(src)}" controls autoplay playsinline ${memCoverSrc(q) ? `poster="${esc(memCoverSrc(q))}"` : ""}></video>` : `<img src="${esc(src)}" alt="${esc(q.title || "")}">`}${many ? arrow(-1, "Previous") + arrow(1, "Next") : ""}</div>
-      <div class="lb-bar"><span class="lb-what"><b>${esc(q.title || t("Untitled"))}</b><span class="lb-with">${wide.map(nm => face(nm, 48)).join("")}<span>${esc([wide.join(", "), day(q.when || q.at), q.by ? t("posted by {name}", { name: q.by }) : ""].filter(Boolean).join(" · "))}</span></span></span>
+      <div class="lb-bar"><span class="lb-what"><b ${q.title ? `data-own="mem:${esc(q.id)}"` : ""}>${esc(q.title || t("Untitled"))}</b><span class="lb-with">${wide.map(nm => face(nm, 48)).join("")}<span>${esc([wide.join(", "), day(q.when || q.at), q.by ? t("posted by {name}", { name: q.by }) : ""].filter(Boolean).join(" · "))}</span></span></span>
         <span class="row">${many ? `<span class="lb-n">${i + 1} / ${posts.length}</span>` : ""}<a href="${esc(src)}" download target="_blank" rel="noopener">${esc(t("Download"))}</a>${memState.admin ? `<button class="lb-close" type="button" data-lbdel>${esc(t("Delete"))}</button>` : ""}<button class="lb-close" type="button" data-lbclose>${esc(t("Close"))}</button></span></div>
       <div class="lb-extra">${q.match_id ? `<a class="lb-game" href="${matchHref(q.match_id)}">${esc(t("Open the game"))}</a>` : ""}
         ${canPost && site ? `<label class="lb-link"><span>${esc(t("From which game?"))}</span><select data-lblink>${memGameOptions(site, q.match_id || "")}</select></label>` : ""}
@@ -565,7 +566,7 @@ function memOpen(p, after, posts = [p]) {
 async function viewBook(year = 0) {
   const me = token; YB.given = year; const back = (href, txt) => `<div class="head bk0"><a class="back" href="${href}">${esc(t(txt))}</a></div>`;
   view.innerHTML = `${back("/yearbook", "Back to the Yearbook")}<div class="book-wrap">${YB.air ? "" : skeleton(1, 460)}</div>`;
-  const [d, A, St] = await Promise.all([siteData(), api(`type=almanac${year ? `&year=${year}` : ""}`, 300000), lib("page-flip.js", () => window.St), authReady]).catch(e => { ybDrop(); throw e; }), S = A.squad, { notes: N } = await ybSoon(A.year, 1500); if (Object.keys(N).length) await ybFonts(N);
+  const [d, A, St] = await Promise.all([siteData(), api(`type=almanac${year ? `&year=${year}` : ""}`, 300000), lib("page-flip.js", () => window.St), authReady]).catch(e => { ybDrop(); throw e; }), S = (almInks(A), A.squad), { notes: N } = await ybSoon(A.year, 1500); if (Object.keys(N).length) await ybFonts(N);
   const wrap = $(".book-wrap"); if (!wrap || me !== token) return ybDrop(); if (ybShut(A)) view.querySelector(".bk0").outerHTML = back("/yearbook", "Put it back on the shelf");
   const P = d.players.map(p => A.players.find(x => x.name === p.name)).filter(Boolean), Y = A.year, mon = Math.max(...S.months.map(m => m.total), 1), aw = A.awards || [], mine = nm => aw.find(a => !a.shame && a.who.includes(nm)) || aw.find(a => a.who.includes(nm));
   const phone = wrap.clientWidth < 640, W = Math.round(Math.min(520, phone ? wrap.clientWidth - 8 : (wrap.clientWidth - 30) / 2)), H = Math.round(W * 1.36), per = phone ? 5 : 7;
@@ -577,7 +578,7 @@ async function viewBook(year = 0) {
     page("p-title", `<h2>${esc(t("What we did in {y}", { y: Y }))}</h2><p class="bp-huge">${n(S.games)}</p><p class="bp-cap">${esc(t("games between the five of us"))}</p><ul class="bp-lines">${ln(t("Hours"), n(S.hours))}${ln(t("Won and lost"), `${n(S.wins)}–${n(S.losses)}`)}${ln(t("Kills"), n(S.k))}${ln(t("Assists"), n(S.a))}${ln(t("MVPs"), n(S.mvps))}${ln(t("Medals"), n(S.medals))}</ul>${phone ? "" : `<figure class="bp-class"><div>${P.map(p => img(thumb(p.photo, 260, 320), p.name)).join("")}</div><figcaption>${esc(t("The class of {y}", { y: Y }))}</figcaption></figure>`}`),
     page("p-months", `<h2>${esc(t("Month by month"))}</h2><div class="bp-bars">${S.months.map(m => `<span><i style="height:${(100 * m.total / mon).toFixed(1)}%"></i><b>${m.total || ""}</b><small>${ALM_MON[m.m]}</small></span>`).join("")}</div><p class="bp-note">${esc(t("Busiest: {m}, with {n} games.", { m: ALM_MON[S.months.reduce((a, b) => b.total > a.total ? b : a).m], n: mon }))}</p>`),
     page("p-duos", `<h2>${esc(t("Who ran with whom"))}</h2><ul class="bp-aw">${S.pairs.slice().sort((a, b) => b.games - a.games).slice(0, phone ? 6 : 8).map(x => `<li><span class="bp-2">${face(x.a, 64)}${face(x.b, 64)}</span><span><b>${esc(`${x.a} & ${x.b}`)}</b><small>${esc(t("{n} games, {w} won", { n: x.games, w: almPct(x.wr) }))}</small></span></li>`).join("")}</ul>`),
-    ...P.flatMap(p => { const a = mine(p.name), top = p.heroes.slice(0, 3), x = N[p.name], fit = x && ybFit(x, W * .82, H * (phone ? .66 : .3)), note = x ? `<p class="yn-tx ${ybCls(x)}" dir="auto" style="--ts:${fit.s}px">${esc(x.text)}</p>` : "", pw = x ? Math.max(38, Math.min(70, 80 * (H - W * .19 - (a ? 138 : 110) * W / 520 - fit.h) / (W * .82))) : 0; return [
+    ...P.flatMap(p => { const a = mine(p.name), top = p.heroes.slice(0, 3), x = N[p.name], fit = x && ybFit(x, W * .82, H * (phone ? .66 : .3)), note = x ? `<p class="yn-tx ${ybCls(x)}" dir="auto" data-own="note:${esc(p.name)}" style="--ts:${fit.s}px">${esc(x.text)}</p>` : "", pw = x ? Math.max(38, Math.min(70, 80 * (H - W * .19 - (a ? 138 : 110) * W / 520 - fit.h) / (W * .82))) : 0; return [
       page(`p-photo ${x && !phone ? "noted" : ""}`, `<span class="bp-photo" style="--pc:${esc(p.color)};--pw:${pw.toFixed(1)}%">${img(thumb(p.photo, 520, 640), p.name)}</span><h2>${esc(p.name)}</h2>${a ? `<p class="bp-quote">${esc(t("Voted {x}", { x: a.title }))}</p>` : ""}<p class="bp-cap">${esc(p.peak ? t("Best rank: {r}", { r: p.peak }) : "")}</p>${phone ? "" : note}`),
       ...(x && phone ? [page("p-hand", `${note}<span class="bp-by yn-tx ${ybCls(x)}">${esc(p.name)}</span>`)] : []),
       page("p-stats", `<ul class="bp-lines">${ln(t("Games"), n(p.games))}${ln(t("Won"), almPct(p.wr))}${ln(t("Hours"), n(Math.round(p.hours)))}${ln(t("Kills, deaths, assists"), `${almK(p.k)} / ${almK(p.d)} / ${almK(p.a)}`)}${ln(t("Longest winning run"), n(p.win_streak?.n || 0))}${p.best_mate ? ln(t("Best with"), `${p.best_mate.name}, ${almPct(p.best_mate.wr)}`) : ""}${p.fav_hour != null ? ln(t("Usually on at"), almHour(p.fav_hour)) : ""}</ul>

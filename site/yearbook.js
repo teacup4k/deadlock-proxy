@@ -83,12 +83,12 @@ function viewShelf(A, P) {
 }
 
 // ---------- the notes ----------
-const ybNote = (p, x, mine) => `<article class="yn ${ybCls(x)} ${x ? "" : "none"}"><header>${face(p.name, 96)}<b>${esc(p.name)}</b>${mine && x ? `<button class="btn yn-ed" type="button" data-yn="edit">${esc(t("Change it"))}</button>` : ""}</header>${x ? `<p class="yn-tx" dir="auto">${esc(x.text)}</p>` : `<p class="yn-no">${esc(t("Nothing written yet."))}</p>`}</article>`;
+const ybNote = (p, x, mine) => `<article class="yn ${ybCls(x)} ${x ? "" : "none"}"><header>${face(p.name, 96)}<b>${esc(p.name)}</b>${mine && x ? `<button class="btn yn-ed" type="button" data-yn="edit">${esc(t("Change it"))}</button>` : ""}</header>${x ? `<p class="yn-tx" dir="auto" data-own="note:${esc(p.name)}">${esc(x.text)}</p>` : `<p class="yn-no">${esc(t("Nothing written yet."))}</p>`}</article>`;
 function ybWrite(p, x, max) {
   const D = YB.draft ||= { text: x?.text || "", hand: x?.hand || 0, ink: x?.ink || 0 };
   return `<form class="yn me ${ybCls(D)}"><header>${face(p.name, 96)}<label for="yn-text">${esc(t("Your note, {n}", { n: p.name }))}</label><span class="yn-count">${max - [...D.text].length}</span></header>
     <textarea id="yn-text" class="yn-tx" dir="auto" rows="5" maxlength="${max}" placeholder="${esc(t("Something to read again in ten years"))}">${esc(D.text)}</textarea>
-    <div class="yn-tools"><div class="yn-hands" role="group" aria-label="${esc(t("Handwriting"))}">${HAND.map(([h], i) => `<button type="button" class="yh${i}" data-yn="hand" data-v="${i}" aria-pressed="${D.hand === i}" aria-label="${esc(t(h))}" title="${esc(t(h))}">Abc</button>`).join("")}</div>
+    <div class="yn-tools"><div class="yn-hands" role="group" aria-label="${esc(t("Handwriting"))}">${HAND.map(([h], i) => `<button type="button" class="yh${i}" data-yn="hand" data-v="${i}" aria-pressed="${D.hand === i}" aria-label="${esc(t(h))}" title="${esc(t(h))}">${esc(t("Abc"))}</button>`).join("")}</div>
       <div class="yn-inks" role="group" aria-label="${esc(t("Ink"))}">${INK.map((h, i) => `<button type="button" class="yk${i}" data-yn="ink" data-v="${i}" aria-pressed="${D.ink === i}" aria-label="${esc(t(h))}" title="${esc(t(h))}"></button>`).join("")}</div>
       <span class="yn-end">${x ? `<button class="btn" type="button" data-yn="cancel">${esc(t("Leave it as it was"))}</button>` : ""}<button class="btn solid yn-go" type="submit">${esc(t("Write it in"))}</button></span></div></form>`;
 }
@@ -98,7 +98,7 @@ const ybOnPage = (p, A) => { const x = YB.notes[A.year]?.notes?.[p.name], own = 
 function ybNotesInto(box, A, P) {
   const shut = () => ybShut(A) || YB.notes[A.year]?.closed;
   const draw = () => {
-    const N = YB.notes[A.year] || { notes: {}, max: 320 }, me1 = shut() ? "" : AUTH.user?.name, mine = me1 && N.notes[me1], writing = me1 && (!mine || YB.draft);
+    const N = YB.notes[A.year] || { notes: {}, max: 320 }, me1 = shut() || !mayI("notes") ? "" : AUTH.user?.name, mine = me1 && N.notes[me1], writing = me1 && (!mine || YB.draft);
     const order = P.filter(p => !shut() || N.notes[p.name]).sort((a, b) => (b.name === me1) - (a.name === me1) || !!N.notes[b.name] - !!N.notes[a.name]); box.hidden = !order.length; if (!order.length) return void (box.innerHTML = "");
     box.innerHTML = `<h2 class="wk-sec">${esc(t(shut() ? "What we wrote in it" : "Write in it before it's closed"))}</h2>${shut() ? "" : `<div class="yn-lede"><p>${esc(t(me1 ? "Your note goes on your page in the book, in the handwriting you pick. You can change it until the book is closed." : "Each of the five writes a note on their own page before the book is closed."))}</p>${me1 ? "" : memberBtn("Sign in to write yours")}</div>`}
       <div class="yn-grid ${writing ? "w" : ""} n${order.length}">${order.map(p => p.name === me1 && writing ? ybWrite(p, mine, N.max || 320) : ybNote(p, N.notes[p.name], p.name === me1)).join("")}</div>`;
@@ -114,7 +114,7 @@ function ybNotesInto(box, A, P) {
   box.addEventListener("submit", async e => {
     e.preventDefault(); const go = box.querySelector(".yn-go"); go.disabled = true;
     try {
-      const r = await fetch("/yearnotes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ year: A.year, ...YB.draft }) }), j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
+      const r = await fetch("/yearnotes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ year: A.year, ...YB.draft }) }), j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || noAnswer(r));
       const gone = !YB.draft.text.trim(); YB.notes[A.year] = j; YB.draft = null; store.set(`ffx-note-${A.year}`, gone ? "" : "1"); draw(); play(gone ? "remove" : "save"); toast(t(gone ? "Your page is empty again." : "It's in the book."));
       const o = document.querySelector(".yob"); if (o) o.outerHTML = ybOpen(A, P); const w = document.querySelector(".ysh-go"); if (w) w.hidden = !gone;
     } catch (err) { toast(t(err.message)); play("error"); go.disabled = false; }
@@ -122,7 +122,7 @@ function ybNotesInto(box, A, P) {
 }
 // the biggest size at which a note still fits its place in the book, and how tall it is then
 function ybFit(x, w, h, most = 26, least = 12) {
-  const el = document.createElement("p"); el.className = `yn-tx yn-fit ${ybCls(x)}`; el.style.width = `${w}px`; el.textContent = x.text; el.dir = "auto"; document.body.append(el);
+  const el = document.createElement("p"); el.className = `yn-tx yn-fit ${ybCls(x)}`; el.style.width = `${w}px`; el.textContent = x.text; el.dir = "auto"; el.dataset.own = "note"; document.body.append(el);
   let s = most; do el.style.setProperty("--ts", `${s}px`); while (el.offsetHeight > h && (s -= .5) > least); const tall = el.offsetHeight; el.remove(); return { s, h: tall };
 }
 const ybFonts = N => Promise.race([Promise.all([...new Set(Object.values(N).map(x => x.hand || 0))].map(h => document.fonts.load(`20px "${HAND[h][1]}"`, "Abc 123").catch(() => {}))), new Promise(r => setTimeout(r, 1500))]);

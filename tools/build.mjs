@@ -11,7 +11,7 @@
 // says which function opens which part). The styles follow: a rule for something only one part draws goes with that part.
 // ============================================================
 import fs from "node:fs"; import path from "node:path"; import { createHash } from "node:crypto";
-import * as acorn from "acorn"; import { analyze } from "eslint-scope"; import * as esbuild from "esbuild"; import sharp from "sharp";
+import * as acorn from "acorn"; import { analyze } from "eslint-scope"; import { collect } from "./words.mjs"; import * as esbuild from "esbuild"; import sharp from "sharp";
 const ROOT = path.resolve(import.meta.dirname, ".."), SITE = `${ROOT}/site`, OUT = `${ROOT}/dist`, DEV = process.argv.includes("--dev");
 const read = f => fs.readFileSync(`${SITE}/${f}`, "utf8"), code = b => createHash("sha256").update(b).digest("base64url").replace(/[-_]/g, "x").slice(0, 8);
 const worker = fs.readFileSync(`${ROOT}/worker.js`, "utf8"), VERSION = `${/CACHE_VERSION: "([^"]+)"/.exec(worker)[1]}.${/const SITE_BUILD = "([^"]+)"/.exec(worker)[1]}`;
@@ -79,7 +79,7 @@ for (const [c, h] of GAME_NAMES.split(" ").map(x => x.split(":"))) for (const [k
 }
 
 // ---------- the script ----------
-const src = wz(read("app.js")).replace("/*@MORE@*/", () => [wz(read("more.js")), `const SND_MAP = ${read("snd/sounds.js").trim()};`, ...["sound", "door", "legend", "builds", "party", "codename", "cards", "yearbook", "office"].map(f => read(`${f}.js`))].join("\n"))
+const src = wz(read("app.js")).replace("/*@MORE@*/", () => [wz(read("more.js")), `const SND_MAP = ${read("snd/sounds.js").trim()};`, ...["sound", "door", "legend", "builds", "party", "codename", "cards", "yearbook", "office", "office-find", "office-page"].map(f => read(`${f}.js`)), read("../server/house.mjs").replace(/^export /gm, "").replace(/; export const/g, "; const")].join("\n"))
   .replaceAll("__VERSION__", VERSION).replaceAll("__ART__", ART).replace("__SAME_ART__", SAME.join(" ")).replace('"__FILES__"', JSON.stringify(FILES));
 const ast = acorn.parse(src, { ecmaVersion: "latest", ranges: true, locations: true });
 const outer = ast.body[0].expression?.callee, after = src.slice(ast.body[0].range[1]);          // (() => { everything })();  and the pointer-follow after it
@@ -128,7 +128,8 @@ for (const p of PART_NAMES) {
 
 // ---------- the styles ----------
 // a rule goes with the only part that draws one of its classes; everything else, and anything that can't be told, stays in the main file
-const words = Object.create(null), starts = Object.create(null); const note = (p, s) => { for (const m of s.matchAll(/[\w-]+/g)) { const [set, k] = s.startsWith("${", m.index + m[0].length) ? [starts, m[0]] : [words, m[0]]; (set[k] ||= new Set()).add(p); } };
+const words = Object.create(null), starts = Object.create(null); const note = (p, s) => { for (const m of s.matchAll(/[\w-]+/g)) { if (p === "admin" && /[.#]/.test(s[m.index - 1] || "")) continue;   // the office speaks about other pages' classes (".wk-top"), it doesn't draw them
+  const [set, k] = s.startsWith("${", m.index + m[0].length) ? [starts, m[0]] : [words, m[0]]; (set[k] ||= new Set()).add(p); } };
 const html = read("index.html"); note("app", html); note("app", after); body.forEach((n, i) => { if (home[i]) note(home[i], src.slice(...n.range)); });
 const ownerOfClass = c => {                                                // whoever writes the word, or could: `p${i}` makes p1, p2..., `s-${slot}` makes s-spirit
   const who = new Set(words[c] || []); for (let i = c.length - 1; i > 0; i--) if (/[-_]$/.test(c.slice(0, i)) || /^\d+$/.test(c.slice(i)) || !words[c]) for (const p of starts[c.slice(0, i)] || []) who.add(p);
@@ -187,22 +188,8 @@ const DYED = Object.fromEntries(Object.keys(THEMES).map(k => [k, {}]));    // th
 async function dress(p, text) { const u = put(`${p}.css`, await tidy(await drawn(text))); for (const [k, T] of Object.entries(THEMES)) { const x = repaint(text, T); if (x !== text) DYED[k][u] = put(`${p}-${k}.css`, await tidy(await drawn(x))); } return u; }
 
 // ---------- what the office has to know ----------
-// Every text of the site and the pages it's on, found by reading the script: what t("...") is given, and strings that read like text and are
-// handed to t() from a list. Not the office's own.
-const WORDS = new Map(), sayable = v => typeof v === "string" && v.length > 1 && v.length < 600 && /[a-z]/.test(v) && !/[<>=;\\]|^[\s#./@]|https?:|^\W*$|url\(|\brgba?\(|^[a-z][\w-]*$|^[a-z]+[A-Z]\w*$|^[\w-]+:[\w-]|^M[\d. -]|\{(?!\w+\})|[\w)]\{|^[\d.%px ]+$|--|^[A-Z][a-z]+[A-Z]\w+$|^[A-Za-z][\d.-]+[A-Za-z ]|^X-|^v\d|\w\([^ ]*\)$/.test(v);
-const word = (v, i, sure) => { if (!home[i] || home[i] === "admin" || !v || !/[A-Za-z]/.test(v)) return; const w = WORDS.get(v) || WORDS.set(v, { on: new Set(), sure: 0 }).get(v); w.on.add(home[i]); if (sure) w.sure = 1; };
-const MUTE = new Set(["$", "querySelector", "querySelectorAll", "closest", "matches", "addEventListener", "removeEventListener", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "createElement", "createElementNS", "play", "api", "fetch", "part", "lib", "get", "set", "add", "remove", "toggle", "contains", "getPropertyValue", "setProperty", "startsWith", "endsWith", "split", "join", "medalArt", "thumb", "stage", "getContext", "toBlob", "addFile", "pgHero", "pgStar", "log", "warn", "observe"]);
-const nameOf = f => f?.type === "Identifier" ? f.name : f?.type === "MemberExpression" && !f.computed ? f.property.name : "";
-const said = (n, i) => { if (!n) return; if (n.type === "Literal") word(n.value, i, true); else if (n.type === "TemplateLiteral" && !n.expressions.length) word(n.quasis[0].value.cooked, i, true); else if (n.type === "ConditionalExpression") { said(n.consequent, i); said(n.alternate, i); } else if (n.type === "LogicalExpression") { said(n.left, i); said(n.right, i); } else if (n.type === "MemberExpression") { const o = n.object; if (o.type === "ObjectExpression") o.properties.forEach(q => said(q.value, i)); if (o.type === "ArrayExpression") o.elements.forEach(q => said(q, i)); } };
-body.forEach((top, i) => (function walk(n, up) {
-  if (!n || typeof n !== "object") return; if (Array.isArray(n)) return n.forEach(x => walk(x, up));
-  if (n.type === "CallExpression") { const f = nameOf(n.callee); if (f === "t") { said(n.arguments[0], i); } if (MUTE.has(f)) { walk(n.callee, n); n.arguments.forEach(a => a.type !== "Literal" && walk(a, n)); return; } }
-  if (n.type === "BinaryExpression" && /^[!=]==?$/.test(n.operator)) { for (const x of [n.left, n.right]) if (x.type !== "Literal") walk(x, n); return; }
-  if (n.type === "SwitchCase") { walk(n.consequent, n); return; }
-  if (n.type === "Literal" && typeof n.value === "string" && sayable(n.value)) word(n.value, i, false);
-  for (const k in n) if (k !== "loc" && k !== "range" && !(k === "key" && n.type === "Property" && !n.computed)) walk(n[k], n);
-})(top, null));
-for (const m of html.matchAll(/data-t="([^"]+)"/g)) { const w = WORDS.get(m[1]) || WORDS.set(m[1], { on: new Set(), sure: 1 }).get(m[1]); w.on.add("menu"); w.sure = 1; }
+// every piece of writing on the site, what it is and where it stands (tools/words.mjs)
+const LIST = collect({ body, home, names, html, root: ROOT, classes: new Set([...styles.matchAll(/\.([A-Za-z_][\w-]*)/g)].map(m => m[1])), faces: new Set(FACE.map(f => f[0])) });
 // the sounds to choose from (uisfx, public domain): twelve styles of the same cues
 const LIBRARY = `${ROOT}/node_modules/uisfx`, CUES = JSON.parse(fs.readFileSync(`${LIBRARY}/manifest.json`, "utf8"));
 for (const st of fs.readdirSync(`${LIBRARY}/sounds`)) { fs.mkdirSync(`${OUT}/public/a/lib/${st}`, { recursive: true }); for (const f of fs.readdirSync(`${LIBRARY}/sounds/${st}`)) if (f.endsWith(".mp3")) fs.copyFileSync(`${LIBRARY}/sounds/${st}/${f}`, `${OUT}/public/a/lib/${st}/${f}`); }
@@ -212,7 +199,7 @@ for (const p of PART_NAMES) { if (!out[p]) continue; const c = css[p]?.trim() ? 
 const doors = Object.entries(DOOR).map(([n, p]) => `function ${n}(...a){return $go("${p}","${n}",a)}`).join("");
 const appText = `(()=>{"use strict";\n${doors}\n${body.map((n, i) => home[i] === "app" ? src.slice(...n.range) + "\n" : "").join("").replace('"__PARTS__"', JSON.stringify(PARTS))}Object.defineProperties($x,Object.getOwnPropertyDescriptors(${give([...wanted].filter(n => home[V[n].st] === "app" || DOOR[n]))}));})();${after}`;
 const APP = { js: put("app.js", await small(appText, "app")), css: await dress("app", css.app) };
-const OFFICE = put("office.json", JSON.stringify({ words: [...WORDS].map(([w, x]) => [w, [...x.on], x.sure]), styles: CUES.packs.map(x => [x.name, x.label, x.description]), cues: CUES.cues.map(c => [c.name, c.label, c.category]), pics: PNG.map(f => f.slice(0, -4).replace(/[^\w-]+/g, "_")).filter(f => !/^(icon|apple)/.test(f)), themes: DYED }));
+const OFFICE = put("office.json", JSON.stringify({ ...LIST, mast: { svg: put("title.svg", SEASON === "winter" ? read("masthead.svg").replaceAll("#15120E", "#141C22").replaceAll("#2A251E", "#232E37") : read("masthead.svg").replace(/<!--snow-->[\s\S]*?<!--\/snow-->/, "")), big: FONT.limelight, small: FONT["old-standard-tt-400"] }, styles: CUES.packs.map(x => [x.name, x.label, x.description]), cues: CUES.cues.map(c => [c.name, c.label, c.category]), pics: PNG.map(f => f.slice(0, -4).replace(/[^\w-]+/g, "_")).filter(f => !/^(icon|apple)/.test(f)), themes: DYED }));
 const MASTS = fs.readdirSync(`${SITE}/masthead`).map(f => /^masthead(?:-(\w+?))?-(\d+)\.webp$/.exec(f)).filter(m => m && (m[1] || "") === SEASON).sort((a, b) => a[2] - b[2]).map(m => [put("masthead.webp", fs.readFileSync(`${SITE}/masthead/${m[0]}`)), m[2]]);   // drawn once by tools/masthead.mjs, one for every sharpness
 const page = html.replace("__MASTHEAD__", MASTS[0][0]).replace("__MASTHEADS__", MASTS.map(([u, w]) => `${u} ${w}w`).join(", ")).replace('<html lang="en"', () => `<html lang="en" class="${SEASON}"`).replace('content="#1A110B"', () => SEASON === "winter" ? 'content="#0E1B26"' : 'content="#1A110B"').replaceAll("__VERSION__", VERSION).replaceAll("__ART__", ART)
   .replace("__APP_CSS__", APP.css).replaceAll("__APP_JS__", APP.js).replace(/__FONT_([\w-]+)__/g, (_, f) => FONT[f] || (() => { throw new Error(`no typeface ${f}`); })()).replace(/\n\s+/g, "\n");

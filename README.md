@@ -44,12 +44,22 @@ saved builds. The test site has its own, so nothing made there reaches the live 
   4 January its numbers are kept for good in KV (`yearbook:final:<year>`, one write a year). On the test site a button shows the
   shelf before it's time.
 
-- **The office** (`server/admin.mjs`, `site/office.js`, `site/office.css`): `/admin`, teacup only. `POST /site/admin` answers nobody else;
-  what a change may contain is decided in `server/admin.mjs`, never in the page. Records `site:<part>`, the last changes in `site:log`
-  (each can be taken back), uploads in `sitefile:<id>` (`/site/file/<id>`). Pages get the public half as `self.$site` (`SITE` in the
-  script): words go through `t()`, pictures through `thumb()`, medals through `medalName()`, sounds through `play()`. `siteBook(env)` in
-  `worker.js` keeps a copy in memory and in the edge cache, so a page doesn't wait for it. No KV writes.
-  - The list of all texts is made by `tools/build.mjs` from what `t("…")` is given, so a new text only has to go through `t()`.
+- **The office** (`/admin`, teacup only): everything on the site is changed from here. `POST /site/admin` answers nobody else; what a change
+  may contain is decided in `server/admin.mjs`, never in the page. What can be changed, and what that does to a page, is written once for
+  both sides in `server/house.mjs`: the sections of every page (`PAGES`), the house rules (`RULES`, read with `ruleOf`, on the page with
+  `rule("key", as it was)`), who may do what (`MAY`, `mayDo`, on the page `mayI`), colours that stand for something (`PAINT`), `ownCss`.
+  Records `site:<part>`, the last changes in `site:log` (one save is one line, each can be taken back), uploads in `sitefile:<id>`
+  (`/site/file/<id>`). Pages get the public half as `self.$site` (`SITE` in the script). `siteBook(env)` in `worker.js` keeps a copy in
+  memory and in the edge cache, so a page doesn't wait for it. No KV writes.
+  - `site/office.js`: the drawers. `site/office-find.js`: the search over everything, and the window beside it, which is a page of the site in
+    a frame (`FRAMED`, `self.$frame`; only the site itself can put a page in a frame). `site/office-page.js`: clicking on the page itself.
+  - **Words**: `t()` speaks in teacup's words (`SITE.words`). What comes with the data goes over the page as it arrives (`say`, `rewordOn` in
+    `site/app.js`): whole lines (`SITE.texts`, `{n}` stands for what's filled in) and names or words wherever they stand (`SITE.names`), in the
+    writing, placeholders, titles and aria-labels. What people wrote themselves carries `data-own` and is left alone.
+  - The list of all texts is made by `tools/words.mjs` during the build: what `t("…")` is given, what each one is (a button, the grey words of a
+    box...), where it stands, and what the server writes. So a new text only has to go through `t()`. Whatever isn't on the list is found
+    all the same: when you start to search, the office opens the pages out of sight and reads them.
+  - A new section on a page: give it a line in `PAGES`, then it can be moved and taken out. A new limit: a line in `RULES`.
   - The other colours of the house are copies of the styles with every winter blue turned (`THEMES` in `tools/build.mjs`).
   - The 936 sounds to choose from are the npm package uisfx (public domain), copied to `/a/lib/<style>/<cue>.mp3`.
   - What's set up on the test site stays there: `/admin/changes` saves everything to one file, and puts such a file back.
@@ -60,7 +70,7 @@ saved builds. The test site has its own, so nothing made there reaches the live 
 - `const SEASON` in `tools/build.mjs`: `"winter"` = the snowy look, `""` = the usual brown leather and paper. `style.css` and
   `ink.css` are shared; the build turns their browns blue and `site/winter.css` adds snow, lights and caps. `winter.css` is
   written by `python3 tools/winter.py` from `tools/winter.tpl.css`, so edit the template.
-- `const WINTER_EVENT` in `worker.js` (and `EVENT` in `site/app.js`): when the event starts and ends. Event
+- `const WINTER_EVENT` in `worker.js` (and `EVENT` in `site/app.js`): when the event starts and ends (the end can be moved in the office). Event
   memories can only be marked while it's on; the mark stays afterwards.
 - Hats: each of the five moves their own from their own page (`openHat` in `site/more.js`), teacup all of them there or on `/winter`, which
   also lifts a snowball ban. Saved in the lobby Durable Object (`/winter/settings`), by picture: `zes/Haze_card` is where zes put it on that

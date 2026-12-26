@@ -24,19 +24,27 @@ const $ = (s, el = document) => el.querySelector(s);
 const view = $("#view");
 const TIERS = ["legendary", "rare", "uncommon", "common"];
 const TIER_NAME = { legendary: "Legendary", rare: "Rare", uncommon: "Uncommon", common: "Common" };
-const TIER_COLOR = { legendary: "#B8862B", rare: "#A3262A", uncommon: "#2C4F8F", common: "#2F6B4A" };
-const TEAM_COLOR = { 0: "#C9A227", 1: "#2B6FA8" };
-const LANE_COLOR = { Yellow: "#C9A227", Blue: "#2B6FA8", Green: "#3D8B4F" };
+// colours that stand for something; teacup can mix his own in the office (PAINT in server/house.mjs), and then they are mixed again
+const TIER_COLOR = {}, TEAM_COLOR = {}, LANE_COLOR = {}, SLOT_COLOR = {}, VS_COLOR = [], inked = (k0, was) => self.$site?.paint?.[k0] || was;
+function inks() {
+  Object.assign(TIER_COLOR, { legendary: inked("legendary", "#B8862B"), rare: inked("rare", "#A3262A"), uncommon: inked("uncommon", "#2C4F8F"), common: inked("common", "#2F6B4A") });
+  Object.assign(TEAM_COLOR, { 0: inked("team0", "#C9A227"), 1: inked("team1", "#2B6FA8") }); Object.assign(LANE_COLOR, { Yellow: inked("yellow", "#C9A227"), Blue: inked("blue", "#2B6FA8"), Green: inked("green", "#3D8B4F") });
+  Object.assign(SLOT_COLOR, { weapon: inked("weapon", "#DE8A1F"), vitality: inked("vitality", "#4F9F3C"), spirit: inked("spirit", "#8F55D8") }); Object.assign(VS_COLOR, [inked("vs0", "#C9A227"), inked("vs1", "#2B6FA8")]);
+}
+inks();
 const LIGHT_SEALS = ["#A8A8A8", "#F2B705", "#18C8F0"];
 
 // ---------- language ----------
 const LANG = "en";
 // what teacup changed in the office (words, pictures, sounds, colours...); the server puts it in the page. See server/admin.mjs
-const SITE = self.$site || {};
+const SITE = self.$site || {}, FRAMED = self !== self.top;                          // FRAMED: this page is being looked at from inside the office
+if (FRAMED) SITE.rec = new Map();
+const rule = (key, was) => SITE.nums?.[key] ?? was;                                // one of the house rules, or how the site was built
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
 // interface text, or teacup's own words for it. While words are being changed on the page itself, every text says which one it came from
 const t = (s, v = {}) => { const r = fill(SITE.words?.[s] ?? s, v); SITE.rec?.set(r.trim(), s); return r; };
 const tx = s => s;                                                                 // words that come with the data
+const noAnswer = r => t("The server answered {n}. Try again in a minute.", { n: r.status });
 const medalSays = (id, f, was) => { const r = SITE.medals?.[id]?.[f] || was; SITE.rec?.set(String(r).trim(), { part: "medals", id, f, was }); return r; };
 const medalName = (id, en) => medalSays(id, "n", (typeof MEDAL_ITEM !== "undefined" && MEDAL_ITEM[id]) || en);
 const medalHow = (id, en) => medalSays(id, "d", en);
@@ -45,8 +53,8 @@ function applyLang() {
   document.documentElement.lang = LANG;
   document.documentElement.dir = "ltr";
   document.querySelectorAll("[data-t]").forEach(el => { el.textContent = t(el.dataset.t); });
-  $(".tabs").setAttribute("aria-label", t("Sections"));
-  $("#foot-src").innerHTML = `${esc(t("Match data from"))} <a href="https://deadlock-api.com" rel="noopener">deadlock-api.com</a>. ${esc(t("Ratings and medals are worked out by this ledger. A fan site, not affiliated with Valve."))}`;
+  document.querySelectorAll("[data-tl]").forEach(el => el.setAttribute(el.tagName === "IMG" ? "alt" : "aria-label", t(el.dataset.tl)));
+  $("#foot-src").innerHTML = `${esc(t("Match data from"))} <a href="https://deadlock-api.com" rel="noopener">${esc(t("deadlock-api.com"))}</a>. ${esc(t("Ratings and medals are worked out by this ledger. A fan site, not affiliated with Valve."))}`;
 }
 
 // ---------- helpers ----------
@@ -71,9 +79,9 @@ const ago = t0 => {
   if (!t0) return "";
   const s = Math.max(0, Date.now() / 1000 - t0);
   const m = Math.max(1, Math.round(s / 60)), h = Math.round(s / 3600), d = Math.round(s / 86400);
-  if (s < 3600) return `${m} min ago`;
-  if (s < 86400) return `${h} h ago`;
-  return d < 31 ? `${d} day${d === 1 ? "" : "s"} ago` : day(t0);
+  if (s < 3600) return t("{n} min ago", { n: m });
+  if (s < 86400) return t("{n} h ago", { n: h });
+  return d < 31 ? t(d === 1 ? "{n} day ago" : "{n} days ago", { n: d }) : day(t0);
 };
 const slug = name => encodeURIComponent(String(name).toLowerCase());
 const img = (src, alt, cls = "") => src ? `<img src="${esc(src)}" alt="${esc(alt)}" ${cls ? `class="${cls}"` : ""} loading="lazy" decoding="async" onload="this.classList.add('ready')" onerror="this.style.visibility='hidden'">` : `<span class="blank" aria-hidden="true"></span>`;
@@ -129,8 +137,8 @@ async function grab(q) {
     let res, text, body;
     try { res = await fetch(`/?${q}`); }
     catch (e) { throw new Error(t("The ledger couldn't be reached. Check your connection and try again.")); }
-    try { text = await res.text(); body = JSON.parse(text); } catch (e) { throw new Error(`HTTP ${res.status}`); }
-    if (!res.ok || body?.error) throw new Error(t(body?.error || `HTTP ${res.status}`));
+    try { text = await res.text(); body = JSON.parse(text); } catch (e) { throw new Error(noAnswer(res)); }
+    if (!res.ok || body?.error) throw new Error(t(body?.error || noAnswer(res)));
     const was = memo.get(q); memo.set(q, { t: Date.now(), data: body, text: KEEP.test(q) ? same(text) : null });
     if (q === "type=site_data") document.cookie = "ffx_k=1;path=/;max-age=1814400;samesite=lax";   // tells the server this browser already has something to show
     if (KEEP.test(q) && !(body.week_ready === false)) shelf.then(c => c?.put(shelfKey(q), new Response(text, { headers: { "X-T": String(Date.now()), "Content-Type": "application/json" } }))).catch(() => {});
@@ -276,13 +284,22 @@ const periodText = w => !w ? "" : w.start && w.end ? `${shortDay(w.start)} – $
 // covers everything since then (two weeks at most). A first visit gets the last 24 hours.
 const TIERS_BY = tier => -TIERS.indexOf(tier);   // bigger = rarer
 let weekTries = 0;
-// the parts of the front page, in the order teacup wants them
-const HOME_PARTS = { date: ".fp-date", legend: "#legend,#lg-here", head: ".fp-top", roster: "#live,.roster", snow: ".sb-row", front: "#front", chase: "#chase", pulse: "#pulse", book: "#alm-ribbon", latest: ".orn,.home-latest" };
-function homeOrder() {
-  const H = SITE.home; if (!H) return; const at = k => [...view.querySelectorAll(`:scope>${HOME_PARTS[k].split(",").join(",:scope>")}`)];
-  if (H.order) for (const k of [...H.order, ...Object.keys(HOME_PARTS).filter(x => !H.order.includes(x))]) for (const el of at(k)) view.append(el);
-  for (const k of H.off || []) for (const el of at(k)) el.remove();
+// ---------- pages the way teacup set them up in the office: their sections in his order, and boxes of his own ----------
+// (a section he took out is hidden by the styles the server puts in the page, server/admin.mjs)
+let AT = "home", atEye = null;
+const ownBox = b => `<section class="own-box n-${b.look} ${b.pic ? "pic" : ""}" data-box="${esc(b.id)}" data-own="box:${esc(b.id)}">${b.pic ? `<img src="/site/file/${esc(b.pic.slice(4))}" alt="">` : ""}<div>${b.h ? `<h2>${esc(b.h)}</h2>` : ""}${b.p ? `<p>${esc(b.p)}</p>` : ""}${b.link ? `<a class="btn" href="${esc(b.link)}" ${b.link.startsWith("/") ? "" : `target="_blank" rel="noopener"`}>${esc(b.label || t("Open"))}</a>` : ""}</div></section>`;
+function arrange() {
+  for (const G of SITE.pages?.[AT] || []) {
+    const by = new Map(); for (const el of G.flatMap(s => [...view.querySelectorAll(s)])) (by.get(el.parentNode) || by.set(el.parentNode, []).get(el.parentNode)).push(el);
+    for (const [box, want] of by) {
+      const now = [...want].sort((p, q) => p.compareDocumentPosition(q) & 4 ? -1 : 1); if (now.every((el, i) => el === want[i])) continue;
+      const pin = document.createComment(""); now[0].before(pin); for (const el of want) box.insertBefore(el, pin); pin.remove(); }
+  }
+  if (!view.firstElementChild) return;
+  for (const b of SITE.blocks || []) if (b.at === AT && !view.querySelector(`:scope>[data-box="${b.id}"]`)) { const head = !b.end && view.querySelector(":scope>.head"); head ? head.insertAdjacentHTML("afterend", ownBox(b)) : view.insertAdjacentHTML(b.end ? "beforeend" : "afterbegin", ownBox(b)); }
 }
+// it only watches when there is something to put in place; also called after a change in the office
+function arrangeOn() { atEye?.disconnect(); if (!SITE.pages && !SITE.blocks) return; atEye ||= new MutationObserver(arrange); atEye.observe(view, { childList: true, subtree: true }); arrange(); }
 async function viewHome(soft) {
   const mine = token, intro = `<div class="fp-date"><span>${esc(new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</span><a class="btn vs-btn" href="/vs">${esc(t("Head to head"))}</a></div>${soft && $("#legend") ? `<i id="lg-here"></i>` : legendWait()}
     <div class="fp-top"><div><h1 id="fp-head" class="${FP.head ? "" : "wait"}">${esc(FP.head || t("Setting the type"))}</h1><p class="lede" id="fp-sub">${esc(FP.sub)}</p><a class="fp-link" id="fp-go" href="/games" hidden></a></div><a class="fp-art" id="fp-art" href="/games" tabindex="-1" aria-hidden="true"></a></div>`;
@@ -310,10 +327,9 @@ async function viewHome(soft) {
     ${orn()}
     <section aria-labelledby="h-latest" class="home-latest">
       <div class="head" style="margin-bottom:14px"><h2 id="h-latest" style="margin:0">${esc(t("Latest squad games"))}</h2><a class="btn" href="/games">${esc(t("All {n} games", { n: d.games.length }))}</a></div>
-      <div class="slips">${d.games.length ? d.games.slice(0, 8).map(g => gameSlip(g)).join("") : `<div class="note">${esc(t("No squad games in the ledger yet. New games appear here within about ten minutes of ending."))}</div>`}</div>
+      <div class="slips">${d.games.length ? d.games.slice(0, rule("front_games", 8)).map(g => gameSlip(g)).join("") : `<div class="note">${esc(t("No squad games in the ledger yet. New games appear here within about ten minutes of ending."))}</div>`}</div>
     </section>`;
   if (stage) $("#lg-here")?.replaceWith(stage);
-  homeOrder();
   startLive();
   if (WINTER && $("#sb-go")) { $("#sb-go").addEventListener("click", sbToggle); sbTally(); sbButton(); if (!soft) sbLoad(); }
   // the week wasn't counted yet (the server had just woken up): ask again shortly, a few times at most
@@ -402,7 +418,6 @@ async function startLive() {
 // (soul lead with objectives on the line, then every squad kill and death) → the lobby side by side
 // → the lanes at 10:00. Everything with detail has a hover card (data-tip).
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-const SLOT_COLOR = { weapon: "#DE8A1F", vitality: "#4F9F3C", spirit: "#8F55D8" };
 const TIER_NUM = ["", "I", "II", "III", "IV", "V"];
 const MX_METRICS = [["dmg", "Hero damage"], ["souls", "Souls"], ["obj", "Objective damage"], ["heal", "Healing"], ["taken", "Damage taken"], ["ka", "Kills + assists"]];
 let mxMetric = "dmg";
@@ -576,7 +591,7 @@ function sbRow(m, p, focusId, lobby) {
   const pl = p.place ?? null;
   return `<tr class="lgr-r ${p.squad ? "squad" : ""} ${p.id === focusId ? "me" : ""} ${p.won ? "won" : "lost"}" style="--team:${TEAM_COLOR[p.team]}" data-pid="${esc(p.id + ":" + p.slot)}" tabindex="0" aria-expanded="false">
     <td class="c-pl"><div class="lgr-who"><span class="lgr-rk" ${tip(`<b>${esc(p.rank_name || t("Unranked"))}</b><br>${esc(t("current rank"))}`, rsrc)}>${rk}</span>${img(thumb(p.hero_image, 88, 88), p.hero, "lgr-hero")}
-      <div class="lgr-nm"><b title="${esc(pname(p))}">${p.squad && p.name ? `<a class="nmx" href="/p/${slug(p.name)}">${esc(p.name)}</a>` : `<span class="nmx">${esc(pname(p))}</span>`}${p.mvp ? `<span class="tag">MVP</span>` : ""}</b>
+      <div class="lgr-nm"><b title="${esc(pname(p))}">${p.squad && p.name ? `<a class="nmx" href="/p/${slug(p.name)}">${esc(p.name)}</a>` : `<span class="nmx">${esc(pname(p))}</span>`}${p.mvp ? `<span class="tag">${esc(t("MVP"))}</span>` : ""}</b>
       <span>${p.lane_name ? `<i class="lane-dot" style="background:${LANE_COLOR[p.lane_name] || "#9C8763"}" title="${esc(t("{lane} lane", { lane: p.lane_name }))}"></i>` : ""}${esc(p.hero)}</span></div></div></td>
     <td class="c-place"><span class="pc ${pl && pl <= 3 ? `p${pl}` : ""}" ${tip(`<b>${esc(t("#{n} in the lobby", { n: pl ?? "?" }))}</b><br>${esc(t("by rating"))}`)}>${pl ?? "–"}</span></td>
     <td class="c-rating">${p.rating != null ? `<span class="rt">${seal(p.grade, p.grade_color)}${Number(p.rating).toFixed(1)}</span>` : "—"}</td>
@@ -650,7 +665,7 @@ function squadCard(m, p, isFocus) {
   const nemP = p.nemesis?.hero ? m.players.find(q => q.hero === p.nemesis.hero && q.team !== p.team) : null;
   const fresh = p.new_badges || [];
   return `<article class="sq-card ${p.won ? "won" : "lost"} ${isFocus ? "me" : ""}" style="--team:${TEAM_COLOR[p.team]}" tabindex="0">
-    <div class="sq-art">${img(thumb(p.hero_image, 220, 280), p.hero)}<span class="sq-place">#${p.place ?? "–"}</span>${p.mvp ? `<span class="sq-mvp">MVP</span>` : ""}</div>
+    <div class="sq-art">${img(thumb(p.hero_image, 220, 280), p.hero)}<span class="sq-place">#${p.place ?? "–"}</span>${p.mvp ? `<span class="sq-mvp">${esc(t("MVP"))}</span>` : ""}</div>
     <div class="sq-main">
       <div class="sq-head"><div><a class="sq-name" href="/p/${slug(p.name)}">${esc(p.name)}</a><span class="sq-hero">${esc(p.hero)}${p.lane_name ? ` · ${esc(t("{lane} lane", { lane: p.lane_name }))}` : ""}</span></div>
         <span class="sq-grade">${seal(p.grade, p.grade_color)}<b>${p.rating != null ? Number(p.rating).toFixed(1) : "—"}</b></span></div>
@@ -901,7 +916,7 @@ async function viewPlayer(soft, name, tab = "file", arg) {
 // the last 12 games as a strip of hero tiles under the player's name
 // your own page has a button for your hat; teacup has one on everybody's
 function pfHat(p) {
-  const el = $(".pf-pic"), mine = me() === p.name; el?.querySelector(".pf-hat")?.remove(); if (!el || !WINTER || !(mine || AUTH.user?.admin)) return;
+  const el = $(".pf-pic"), mine = me() === p.name; el?.querySelector(".pf-hat")?.remove(); if (!el || !WINTER || !(mine && mayI("hats") || AUTH.user?.admin)) return;
   el.insertAdjacentHTML("beforeend", `<button type="button" class="btn pf-hat">${esc(t(hatSpec(p).off ? "Put a hat on" : mine ? "Move my hat" : "Move their hat"))}</button>`);
   el.querySelector(".pf-hat").addEventListener("click", () => openHat(p.name));
 }
@@ -959,7 +974,7 @@ function hxCards(rows, h, p) {
     const tag = href ? "a" : "div", rating = r.rating != null ? gradeOf(r.rating) : null;
     return `${head}<${tag} class="gc ${r.ns ? "ns" : r.won ? "won" : "lost"} ${brawl ? "brawl" : ""}" ${href ? `href="${href}"` : ""} style="--i:${i}" ${r.ns ? `title="${esc(t("Not scored: someone on the team left, so the game didn't count"))}"` : ""}>
       <div class="gc-art">${img(thumb(art, 300), hero[0] || "")}<span class="gc-res">${esc(resTxt(r))}</span></div>
-      <div class="gc-main"><div class="gc-hero"><b>${esc(hero[0] || "?")}</b>${r.mvp === 1 ? `<span class="tag">MVP</span>` : r.mvp === 2 ? `<span class="tag key">KEY</span>` : ""}</div>
+      <div class="gc-main"><div class="gc-hero"><b>${esc(hero[0] || "?")}</b>${r.mvp === 1 ? `<span class="tag">${esc(t("MVP"))}</span>` : r.mvp === 2 ? `<span class="tag key">${esc(t("KEY"))}</span>` : ""}</div>
         <div class="gc-meta">${hxModeTag(r)}<span>${esc(r.start ? ago(r.start) : "")}</span><span class="dot">·</span><span>${clock(r.dur)}</span></div></div>
       <div class="gc-kda"><div class="gc-line"><b>${r.k}</b><i>/</i><b class="d">${r.d}</b><i>/</i><b>${r.a}</b></div><small>${esc(t("KDA {x}", { x: kda.toFixed(1) }))}${r.souls != null ? ` · ${esc(t("{n} souls", { n: k(r.souls) }))}` : ""}</small></div>
       <div class="gc-rate">${rating ? `<span class="gc-seal" style="--g:${rating.color}">${esc(rating.grade)}</span><span><b>${r.rating.toFixed(1)}</b><small>${esc(t("rating"))}</small></span>` : `<span class="gc-seal none">–</span><span><b>—</b><small>${esc(t(brawl ? "not rated" : "no rating"))}</small></span>`}${r.rp != null && r.rp !== 0 ? `<em class="gc-rp ${r.rp > 0 ? "up" : "down"}">${r.rp > 0 ? "▲" : "▼"} ${Math.abs(r.rp)} ${esc(t("pts"))}</em>` : ""}</div>
@@ -1073,13 +1088,13 @@ async function tabHeroes(box, p) {
           <span class="hz-art">${img(thumb(art, 420), hero[0] || "")}</span>
           <span class="hz-rank">#${i + 1}</span>${m ? `<span class="hz-m" title="${esc(t("Mastery level {m}: {n} games", { m: m[1], n: e.n }))}"><small>${esc(t("Mastery"))}</small><b>${esc(t("Lv {m}", { m: m[1] }))}</b></span>` : ""}
           <span class="hz-body"><b class="hz-name">${esc(hero[0] || "?")}</b>
-            <span class="hz-stats"><span><b>${e.n}</b><small>${esc(t("games"))}</small></span><span><b class="${wr >= .55 ? "up" : wr <= .45 ? "down" : ""}">${Math.round(100 * wr)}%</b><small>${e.w}–${e.sc - e.w}</small></span><span><b>${((e.k + e.a) / Math.max(1, e.d)).toFixed(1)}</b><small>KDA</small></span><span><b>${e.rn ? Math.round(e.rs / e.rn) + "%" : "—"}</b><small>${esc(t("rating"))}</small></span></span>
+            <span class="hz-stats"><span><b>${e.n}</b><small>${esc(t("games"))}</small></span><span><b class="${wr >= .55 ? "up" : wr <= .45 ? "down" : ""}">${Math.round(100 * wr)}%</b><small>${e.w}–${e.sc - e.w}</small></span><span><b>${((e.k + e.a) / Math.max(1, e.d)).toFixed(1)}</b><small>${esc(t("KDA"))}</small></span><span><b>${e.rn ? Math.round(e.rs / e.rn) + "%" : "—"}</b><small>${esc(t("rating"))}</small></span></span>
             ${nx ? `<span class="hz-next"><i style="width:${Math.round(100 * e.n / nx)}%"></i><small>${esc(t("{n} more games to mastery level {m}", { n: nx - e.n, m: (mastery(nx) || [0, "1"])[1] }))}</small></span>` : `<span class="hz-next max"><small>${esc(t("Top mastery"))}</small></span>`}</span>
         </button>`; }).join("")}</div>
       ${rankedHeroes()}
       <p class="muted hz-note">${esc(t("Every hero {name} has played, Street Brawl included. Click a hero to see those games.", { name: p.name }))}</p>
       <div class="lgr-sheet"><div class="lgr-scroll"><table class="lgr hz m-flex"><thead><tr>${COLS.map(th).join("")}</tr></thead><tbody>${list.map(e => { const x = ext[e.id] || {}, hero = h.heroes[e.id] || [];
-        return `<tr class="lgr-r click" data-hero="${e.id}"><td class="c-pl"><div class="lgr-who">${img(thumb(hero[1], 88, 88), hero[0], "lgr-hero")}<div class="lgr-nm"><b><span class="nmx">${esc(hero[0] || "?")}</span>${e.mvp ? `<span class="tag">${e.mvp}× MVP</span>` : ""}</b></div></div></td>
+        return `<tr class="lgr-r click" data-hero="${e.id}"><td class="c-pl"><div class="lgr-who">${img(thumb(hero[1], 88, 88), hero[0], "lgr-hero")}<div class="lgr-nm"><b><span class="nmx">${esc(hero[0] || "?")}</span>${e.mvp ? `<span class="tag">${e.mvp}× ${esc(t("MVP"))}</span>` : ""}</b></div></div></td>
           <td class="num" data-l="${esc(t("Games"))}"><b>${e.n}</b><i class="hb" style="width:${(100 * e.n / maxN).toFixed(1)}%"></i></td>
           <td class="num ${(pts[e.id] || 0) >= HERO_PTS ? "good" : ""}" data-l="${esc(t("Ranked points"))}"><b>${pts[e.id] || 0}</b>${(pts[e.id] || 0) >= HERO_PTS ? `<small class="hz-rec">${esc(t("unlocked"))}</small>` : `<small class="hz-rec">${esc(t("{n} to go", { n: HERO_PTS - (pts[e.id] || 0) }))}</small>`}</td>
           <td class="num ${e.w / Math.max(1, e.sc) >= .55 ? "good" : e.w / Math.max(1, e.sc) <= .45 ? "bad" : ""}" data-l="${esc(t("Win rate"))}"><b>${e.sc ? Math.round(100 * e.w / e.sc) : 0}%</b><small class="hz-rec">${e.w}–${e.sc - e.w}</small></td>
@@ -1388,7 +1403,7 @@ function medalArt(tier, state, label = "", cat = "", id = "") {
     <rect x="8.5" y="8.5" width="43" height="41" class="s-pic"/>
     <path d="${STAMP_LINES}" class="s-eng"/>
     ${medalItem(id)?.image ? `<image href="${esc(medalItem(id).image)}" x="11" y="10.5" width="38" height="37" preserveAspectRatio="xMidYMid meet" class="s-item"/>` : `<g class="s-icon" transform="translate(18 17)">${icon}</g>`}
-    <text x="10" y="61.8" class="s-word">FAIRFAX</text><text x="50.5" y="62.6" text-anchor="end" class="s-val">${STAMP_VALUE[tier] ?? ""}</text>
+    <text x="10" y="61.8" class="s-word">${esc(t("FAIRFAX"))}</text><text x="50.5" y="62.6" text-anchor="end" class="s-val">${STAMP_VALUE[tier] ?? ""}</text>
     ${tier === "legendary" ? `<path d="M5 5h50L30 36z" class="s-foil"/>` : ""}
     ${post}</svg>`;
 }
@@ -1530,7 +1545,7 @@ async function viewMedalEdit() {
       try {
         const res = await fetch("/?type=medal_items", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: draft }) });
         const r = await res.json().catch(() => ({}));
-        if (!res.ok || r.error) throw new Error(r.error || `HTTP ${res.status}`);
+        if (!res.ok || r.error) throw new Error(r.error || noAnswer(res));
         syncMedalItems(r.items); Object.assign(saved, r.items); Object.assign(draft, r.items);
         forget("type=medal_case"); forget("type=site_data"); st.msg = "Saved. Everyone sees the new names now.";
       } catch (e) { st.msg = String(e.message || e); toast?.(st.msg); }
@@ -1576,7 +1591,7 @@ async function tabWeek(box, p, which, auto = false, fellBack = false) {
       <div class="stat"><small>${esc(t("Games"))}</small><b>${w.games}</b></div>
       <div class="stat"><small>${esc(t("Record"))}</small><b>${L(`${w.wins}–${w.losses}`)}</b></div>
       <div class="stat"><small>${esc(t("Avg rating"))}</small><b>${pct(w.avg_rating)}</b></div>
-      <div class="stat"><small>KDA</small><b>${w.kda == null ? "—" : Number(w.kda).toFixed(2)}</b></div>
+      <div class="stat"><small>${esc(t("KDA"))}</small><b>${w.kda == null ? "—" : Number(w.kda).toFixed(2)}</b></div>
       <div class="stat"><small>${esc(t("Kills / deaths / assists"))}</small><b>${L(`${w.kills}/${w.deaths}/${w.assists}`)}</b></div>
       <div class="stat"><small>${esc(t("Hours"))}</small><b>${w.hours}</b></div>
       <div class="stat"><small>${esc(t("Rank points"))}</small><b style="color:${w.rank_points > 0 ? "var(--win)" : w.rank_points < 0 ? "var(--loss)" : "inherit"}">${L(signed(w.rank_points || 0))}</b></div>
@@ -1943,7 +1958,7 @@ function tgRow(d, r, i, view) {
   const faces = view === "pairs"
     ? people.map(p => `<span class="tg-hero">${img(thumb(p.hero?.[1], 96, 96), p.hero?.[0] || "")}<em>${img(thumb(p.photo, 40, 40), p.name)}</em></span>`).join("")
     : people.map(p => img(thumb(p.photo, 88, 88), p.name)).join("");
-  const title = view === "pairs" ? people.map(p => `<span>${esc(p.name)} <i>on</i> ${esc(p.hero?.[0] || "?")}</span>`).join(`<span class="amp">&amp;</span>`) : people.map(p => esc(p.name)).join(" · ");
+  const title = view === "pairs" ? people.map(p => `<span>${esc(p.name)} <i>${esc(t("on"))}</i> ${esc(p.hero?.[0] || "?")}</span>`).join(`<span class="amp">&amp;</span>`) : people.map(p => esc(p.name)).join(" · ");
   return `<div class="tg-row ${i < 3 ? "p" + (i + 1) : ""}">
     <span class="lb-place">${i + 1}</span>
     <span class="tg-faces ${view}">${faces}</span>
@@ -2078,7 +2093,7 @@ function memBar(d, m, shown) {
     <div class="who-pick mem-who" role="group" aria-label="${esc(t("Who's in it"))}">${d.players.map(p => `<button type="button" data-mw="${esc(p.name)}" aria-pressed="${MEMV.who.includes(p.name)}" title="${esc(p.name)}">${img(thumb(p.photo, 56, 56), p.name)}<span>${esc(p.name)}</span></button>`).join("")}${MEMV.who.length > 1 ? `<button type="button" class="mem-any" data-many aria-pressed="false">${esc(t(MEMV.every ? "All of them in it" : "Any of them in it"))}</button>` : ""}${MEMV.who.length ? `<button type="button" class="mem-any" data-mclear>${esc(t("Clear"))}</button>` : ""}</div>
     <label class="mem-sort"><span>${esc(t("Sort"))}</span><select id="mem-sort">${MEM_SORTS.map(([v, l]) => `<option value="${v}" ${MEMV.sort === v ? "selected" : ""}>${esc(t(l))}</option>`).join("")}</select></label></div>`;
 }
-const mb = b => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`;
+const mb = b => t("{n} MB", { n: (b / 1048576).toFixed(b < 10485760 ? 1 : 0) });
 const clock = s => s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "";
 let memState = { list: null, open: false, admin: false };
 // after coming back from Discord: say how it went once, then tidy the address
@@ -2096,13 +2111,13 @@ const dcBtn = (card, params = {}, label = "Post to Discord", cls = "") => `<butt
 async function dcShare(btn) {
   if (btn.disabled) return;
   await authReady;
-  if (!AUTH.user && !await needSquad(t("The bot posts in our channel, so it only listens to the five of us."))) return;
+  if (!AUTH.user && !await needSquad(t("The bot posts in our channel, so it only listens to the five of us."))) return; if (!mayI("discord")) return toast(notYours());
   const label = btn.querySelector("span"), old = label.textContent;
   btn.disabled = true; btn.classList.add("busy"); label.textContent = t("Posting…");
   try {
     const r = await fetch("/?type=discord_post", { method: "POST", headers: { "Content-Type": "application/json" }, body: btn.dataset.share });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
+    if (!r.ok || j.error) throw new Error(j.error || noAnswer(r));
     btn.classList.add("done"); play("ok"); label.textContent = t("Posted"); toast(t("The bot posted it: {x}", { x: j.title || "" }));
   } catch (e) { label.textContent = old; btn.classList.remove("busy"); btn.disabled = false; play("error"); toast(e.message); return; }
   setTimeout(() => { btn.classList.remove("busy", "done"); label.textContent = old; btn.disabled = false; }, 15000);
@@ -2111,7 +2126,7 @@ document.addEventListener("click", e => { const b = e.target.closest("[data-shar
 async function memPost(q, body, headers) {
   const res = await fetch(`/?${q}`, { method: "POST", headers, body });
   let j = {}; try { j = await res.json(); } catch (e) {}
-  if (!res.ok || j.error) throw new Error(t(j.error || `HTTP ${res.status}`));
+  if (!res.ok || j.error) throw new Error(t(j.error || noAnswer(res)));
   return j;
 }
 // a still frame (videos) or a small copy (pictures) for the gallery grid, as a JPEG
@@ -2146,7 +2161,7 @@ function memUpload(file, meta, onProgress) {
     x.setRequestHeader("Content-Type", file.type);
     x.setRequestHeader("X-Memory-Meta", encodeURIComponent(JSON.stringify(meta)));
     x.upload.onprogress = e => e.lengthComputable && onProgress(e.loaded / e.total);
-    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} x.status < 300 && !j.error ? resolve(j) : reject(new Error(t(j.error || `HTTP ${x.status}`))); };
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} x.status < 300 && !j.error ? resolve(j) : reject(new Error(j.error ? t(j.error) : noAnswer(x))); };
     x.onerror = () => reject(new Error(t("The upload stopped. Check your connection and try again.")));
     x.send(file);
   });
@@ -2157,12 +2172,12 @@ function memCard(p, i) {
   const cover = memCoverSrc(p);
   const faces = p.with || [];
   return `<article class="mem ${p.kind} ${p.event ? "ev" : ""}" style="--tilt:${tilt}deg">${p.event ? `<span class="mem-ev" title="${esc(t("Winter event 2026"))}">${FLAKE}</span>` : ""}
-    <button class="mem-shot" type="button" data-mem="${esc(p.id)}" aria-label="${esc(p.title || t(p.kind === "video" ? "Play clip" : "Open picture"))}">
+    <button class="mem-shot" type="button" data-mem="${esc(p.id)}" ${p.title ? "data-own" : ""} aria-label="${esc(p.title || t(p.kind === "video" ? "Play clip" : "Open picture"))}">
       ${cover ? memPic(p) : `<span class="mem-none">${esc(t(p.kind === "video" ? "Clip" : "Picture"))}</span>`}
       ${p.kind === "video" ? `<span class="mem-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>${p.secs ? `<span class="mem-len">${L(clock(p.secs))}</span>` : ""}` : ""}
     </button>
     <div class="mem-cap">
-      <b>${esc(p.title || t(p.kind === "video" ? "Untitled clip" : "Untitled picture"))}</b>
+      <b ${p.title ? `data-own="mem:${esc(p.id)}"` : ""}>${esc(p.title || t(p.kind === "video" ? "Untitled clip" : "Untitled picture"))}</b>
       <span class="mem-meta">${faces.length ? `<span class="mem-faces">${faces.map(nm => img(thumb(photoOf(nm), 56, 56), nm)).join("")}</span>` : ""}<span>${esc(faces.join(", "))}${faces.length ? " · " : ""}${esc(day(p.when || p.at))}</span></span>
       ${p.by ? `<span class="mem-by">${esc(t("Posted by {name}", { name: p.by }))}</span>` : ""}
       ${p.match_id ? `<a class="mem-game" href="${matchHref(p.match_id)}">${esc(t("Open the game"))}</a>` : ""}
@@ -2200,7 +2215,7 @@ async function viewMemories(soft) {
   const [d, m] = await Promise.all([siteData(), api("type=memories", 15000)]);
   await authReady;
   if (mine !== token) return;
-  memState.admin = !!AUTH.user?.admin && m.can?.delete;
+  memState.admin = mayI("mem_del") && m.can?.delete;
   const used = m.bytes || 0, cap = m.limit_bytes || 10737418240;
   const grid = () => { const l = memList(m.posts); return l.length ? `<div class="mem-grid">${l.map(memCard).join("")}</div>` : `<div class="mem-empty"><b>${esc(t("Nothing here yet"))}</b><span>${esc(t(MEMV.kind === "event" ? "Tick “Winter event memory” when you add one and it lands here." : "Nobody caught that on film yet. Take someone off the list, or show everything."))}</span></div>`; };
   const redraw = () => { const el = $("#mem-list"); if (!el) return draw(); el.innerHTML = memBar(d, m) + grid(); wireCards(); };
@@ -2209,14 +2224,14 @@ async function viewMemories(soft) {
       ${!m.ready ? `<div class="note">${esc(t("The gallery's storage isn't connected yet. Once the R2 bucket is linked, uploads open here."))}</div>`
         : m.can?.demo ? `<div class="note">${esc(t("Test site: try the form and the event box. What you add shows only on this page and is never saved."))}</div>`
         : !m.can?.upload ? `<div class="note">${esc(t("Uploads aren't switched on yet."))}</div>` : ""}
-      ${memState.open ? (!AUTH.user ? `<div class="note">${esc(t("Memories are posted by the five of us."))} ${memberBtn()}</div>` : memForm(d, m)) : ""}
+      ${memState.open ? (!AUTH.user ? `<div class="note">${esc(t("Memories are posted by the five of us."))} ${memberBtn()}</div>` : mayI("mem_post") ? memForm(d, m) : `<div class="note">${esc(notYours())}</div>`) : ""}
       ${m.posts?.length ? `<div id="mem-list">${memBar(d, m)}${grid()}</div>`
         : m.ready ? `<div class="mem-empty"><b>${esc(t("Nothing here yet"))}</b><span>${esc(t("Post the first clip: a clutch, a team wipe, a disaster. It all counts."))}</span></div>` : ""}
       <div class="mem-foot"><span>${esc(t("{a} of {b} used", { a: mb(used), b: "10 GB" }))}</span><span class="mem-bar"><i style="width:${Math.min(100, 100 * used / cap).toFixed(1)}%"></i></span>
       </div>`;
     wire();
   };
-  const refresh = async () => { const fresh = await api("type=memories", 0); Object.assign(m, fresh); memState.admin = !!AUTH.user?.admin && m.can?.delete; draw(); };
+  const refresh = async () => { const fresh = await api("type=memories", 0); Object.assign(m, fresh); memState.admin = mayI("mem_del") && m.can?.delete; draw(); };
   const wire = () => {
     $("#mem-add")?.addEventListener("click", () => { memState.open = !memState.open; draw(); if (memState.open) $("#mem-form")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); });
     wireCards();
@@ -2348,7 +2363,7 @@ function wvConnect(room) {
 }
 // phones drop the connection when the browser goes to the background: reconnect the moment it's back
 // the table is in another tab: its title says it's up to you
-function wvTitle(on) { if (on && document.hidden && !WV.title) { WV.title = document.title; document.title = `${t("Your turn")} · ${t(GAMES[WV.game].name)}`; } else if (!on && WV.title) { document.title = WV.title; WV.title = ""; } }
+function wvTitle(on) { if (on && document.hidden && !WV.title) { WV.title = document.title; tabName(`${t("Your turn")} · ${t(GAMES[WV.game].name)}`); } else if (!on && WV.title) { document.title = WV.title; WV.title = ""; } }
 const wvAwake = () => { if (document.visibilityState !== "visible") return; wvTitle(false); if (!WV.room || !WV.who) return; if (!WV.ws || WV.ws.readyState > 1) { const room = WV.room; wvHang(); WV.retry = 0; wvConnect(room); } else wvPing(2500); };
 // @part party
 { document.addEventListener("visibilitychange", wvAwake); addEventListener("online", wvAwake); addEventListener("offline", () => { if (WV.room) wvStatus(t("Reconnecting…")); }); }
@@ -2479,7 +2494,7 @@ async function wvRef(box) {
             <span class="ri-art">${it.image ? `<img src="${esc(it.image)}" alt="" loading="lazy" onerror="this.remove()">` : `<b>${esc(it.name.slice(0, 2))}</b>`}</span>
             <span class="ri-txt"><b>${esc(it.name)}</b><span>${esc(t(it.slot ? it.slot[0].toUpperCase() + it.slot.slice(1) : "Item"))}${it.cost ? ` · ${n(it.cost)} ${esc(t("souls"))}` : ""}</span>${it.active ? `<em>${esc(t("Active"))}</em>` : ""}</span></div>`).join("")}</div>` : ""; }).join("") || `<p class="muted">${esc(t("No item matches."))}</p>`;
     box.innerHTML = `<div class="wv-ref-head"><h2>${esc(t("Need a hint idea?"))}</h2><p class="muted">${esc(t("Every hero you can pick and every item you can buy right now."))}</p></div>
-      <div class="wv-ref-bar"><div class="tg-tabs" role="tablist">${[["heroes", `Heroes (${d.heroes.length})`], ["items", `Items (${d.items.length})`]].map(([v, l]) => `<button type="button" role="tab" data-rt="${v}" aria-selected="${WVR.tab === v}">${esc(t(l))}</button>`).join("")}</div>
+      <div class="wv-ref-bar"><div class="tg-tabs" role="tablist">${[["heroes", `${t("Heroes")} (${d.heroes.length})`], ["items", `${t("Items")} (${d.items.length})`]].map(([v, l]) => `<button type="button" role="tab" data-rt="${v}" aria-selected="${WVR.tab === v}">${esc(t(l))}</button>`).join("")}</div>
         <input class="tg-q" type="search" id="wv-ref-q" placeholder="${esc(t("Search by name"))}" value="${esc(WVR.q)}">
         ${WVR.tab === "items" ? `<div class="seg tg-seg">${SLOTS.map(([v, l]) => `<button type="button" data-rs="${v}" aria-pressed="${WVR.slot === v}">${esc(t(l))}</button>`).join("")}</div>
           <div class="seg tg-seg">${[[0, "All tiers"], ...TIERS_ITEM.map(x => [x, TIER_NUM[x]])].map(([v, l]) => `<button type="button" data-rtier="${v}" aria-pressed="${WVR.tier === v}">${esc(t(String(l)))}</button>`).join("")}</div>` : ""}</div>
@@ -2507,8 +2522,8 @@ function viewQuestions() {
 async function wvCards(box) {
   if (!box) return;
   await authReady;
-  let data, shown = 12, q = "";
-  const canEdit = () => !!AUTH.user;
+  let data, shown = 12, q = "", at = "";
+  const canEdit = () => mayI("wave");
   const post = async body => {
     const r = await fetch("/wavelength/cards", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json(); if (!r.ok) throw new Error(j.error || "failed"); data = j; draw();
@@ -2517,18 +2532,19 @@ async function wvCards(box) {
     const list = data.cards.filter(c => !q || `${c.l} ${c.r}`.toLowerCase().includes(q.toLowerCase())).slice().reverse();
     box.innerHTML = `<p class="muted">${esc(t("{n} cards in the deck ({c} added by the squad). New ones are used from the next new deck at any table.", { n: data.cards.length, c: data.custom }))}</p>
       ${canEdit() ? `<form class="card-add" id="card-add"><input name="l" maxlength="60" placeholder="${esc(t("Left side, e.g. Item you'd want in real life"))}" required><span>↔</span><input name="r" maxlength="60" placeholder="${esc(t("Right side, e.g. Item you'd never want"))}" required><button class="btn wv-go" type="submit">${esc(t("Add question"))}</button></form>`
-        : `<div class="note">${esc(t("Only the five of us can add or remove questions."))} ${memberBtn()}</div>`}
+        : `<div class="note">${AUTH.user ? esc(notYours()) : `${esc(t("Only the five of us can add or remove questions."))} ${memberBtn()}`}</div>`}
       <input class="tg-q card-q" type="search" placeholder="${esc(t("Search the questions"))}" value="${esc(q)}">
-      <ul class="card-list">${list.slice(0, shown).map(c => `<li><span class="l">${esc(c.l)}</span><span class="r">${esc(c.r)}</span><small>${esc(c.builtin ? t("built in") : t("added by {name}", { name: c.by || "?" }))}</small>${canEdit() ? `<button type="button" data-rm="${esc(c.id)}" aria-label="${esc(t("Remove"))}">${esc(t("Remove"))}</button>` : ""}</li>`).join("")}</ul>
+      <ul class="card-list">${list.slice(0, shown).map(c => at === c.id && canEdit() ? `<li class="at"><form class="card-add" data-ed="${esc(c.id)}"><input name="l" maxlength="60" value="${esc(c.l)}" aria-label="${esc(t("Left side"))}" required><span>↔</span><input name="r" maxlength="60" value="${esc(c.r)}" aria-label="${esc(t("Right side"))}" required><button class="btn wv-go" type="submit">${esc(t("Save"))}</button><button class="btn" type="button" data-edno>${esc(t("Cancel"))}</button></form></li>` : `<li><span class="l">${esc(c.l)}</span><span class="r">${esc(c.r)}</span><small>${esc(c.builtin ? t("built in") : t("added by {name}", { name: c.by || "?" }))}</small>${canEdit() ? `<button type="button" data-ed="${esc(c.id)}">${esc(t("Change"))}</button><button type="button" data-rm="${esc(c.id)}" aria-label="${esc(t("Remove"))}">${esc(t("Remove"))}</button>` : ""}</li>`).join("")}</ul>
       ${list.length > shown ? `<button class="btn" type="button" data-more>${esc(t("Show more ({n} left)", { n: list.length - shown }))}</button>` : ""}
       ${data.hidden?.length ? `<details class="card-hidden"><summary>${esc(t("Removed built-in questions ({n})", { n: data.hidden.length }))}</summary><ul class="card-list">${data.hidden.map(c => `<li><span class="l">${esc(c.l)}</span><span class="r">${esc(c.r)}</span>${canEdit() ? `<button type="button" data-restore="${esc(c.id)}">${esc(t("Bring back"))}</button>` : ""}</li>`).join("")}</ul></details>` : ""}`;
   };
   try { data = await (await fetch("/wavelength/cards", { cache: "no-store" })).json(); if (!data?.cards) throw 0; } catch (e) { box.innerHTML = `<div class="note">${esc(t("Couldn't load the questions. Refresh the page to try again."))}</div>`; return; }
   draw();
-  box.addEventListener("submit", async e => { if (!e.target.matches("#card-add")) return; e.preventDefault(); const f = new FormData(e.target); try { await post({ action: "add", l: f.get("l"), r: f.get("r") }); toast(t("Question added.")); } catch (err) { toast(err.message); } });
+  box.addEventListener("submit", async e => { e.preventDefault(); const f = new FormData(e.target); if (e.target.dataset.ed) { const id = at; at = ""; try { await post({ action: "edit", id, l: f.get("l"), r: f.get("r") }); play("save"); } catch (err) { at = id; draw(); toast(err.message); } return; } if (!e.target.matches("#card-add")) return; try { await post({ action: "add", l: f.get("l"), r: f.get("r") }); toast(t("Question added.")); } catch (err) { toast(err.message); } });
   box.addEventListener("click", async e => {
     const rm = e.target.closest("[data-rm]"), rs = e.target.closest("[data-restore]");
     if (e.target.closest("[data-more]")) { shown += 60; draw(); }
+    const ed = e.target.closest("button[data-ed]"); if (ed) { at = ed.dataset.ed; draw(); return box.querySelector(".at input")?.focus(); } if (e.target.closest("[data-edno]")) { at = ""; return draw(); }
     if (rm) { if (rm.dataset.sure !== "1") { rm.dataset.sure = "1"; rm.textContent = t("Sure?"); return; } try { await post({ action: "remove", id: rm.dataset.rm }); } catch (err) { toast(err.message); } }
     if (rs) try { await post({ action: "restore", id: rs.dataset.restore }); } catch (err) { toast(err.message); }
   });
@@ -2545,9 +2561,9 @@ const noSeat = (game, room) => `<div class="head"><div><h1>${esc(t(GAMES[game].n
 // actually changes, so typing, animations and focus survive everyone else's moves.
 const IMP = { ref: null, q: "", pick: null, tab: "all", eye: null, queue: [], busy: false, lastTick: -1 };
 const impName = (st, id) => st.players.find(p => p.id === id)?.name || "?";
-const IMP_TURN_S = 45;
+const IMP_TURN_S = rule("imposter_secs", 45);
 const SLOT_INK = SLOT_COLOR;
-const SFX = { on: store.get("ffx-sound") !== "off" };   // the sounds themselves are in sound.js
+const SFX = { on: !FRAMED && store.get("ffx-sound") !== "off" };   // the sounds themselves are in sound.js
 // ---- art: hero cards and item tiles ----
 function impThing(name) {
   const h = IMP.ref?.heroes?.find(x => x.name === name); if (h) return { kind: "hero", name, img: h.card || h.image || h.small };
@@ -2804,7 +2820,7 @@ const medalsById = () => MEDALS_BY_ID ? Promise.resolve(MEDALS_BY_ID) : api("typ
 const itemIcon = (x, size = 64) => `<span class="ii s-${x.slot}" style="--sc:${SLOT_COLOR[x.slot] || "#8C7A5B"}">${x.image ? `<img src="${esc(x.image)}" alt="" loading="lazy">` : `<b>${esc(x.name.split(/\s+/).map(w => w[0]).join("").slice(0, 3))}</b>`}<i>${"◆".repeat(x.tier || 0)}</i></span>`;
 const costTxt = c => c == null ? "—" : n(c);
 // the winter event: Valve runs it from 10 December 2026 to 12 January 2027, 22:00 UTC
-const EVENT = { from: Date.UTC(2026, 11, 10) / 1000, to: Date.UTC(2027, 0, 12, 22) / 1000 };
+const EVENT = { from: Date.UTC(2026, 11, 10) / 1000, to: rule("event_to", Date.UTC(2027, 0, 12, 22) / 1000) };
 const eventLeft = () => { const s = EVENT.to - Date.now() / 1000, d = Math.floor(s / 86400), h = Math.floor(s / 3600);
   return s <= 0 ? "" : d >= 1 ? t(d === 1 ? "1 day left" : "{n} days left", { n: d }) : t(h === 1 ? "1 hour left" : "{n} hours left", { n: Math.max(1, h) }); };
 const eventEnds = () => new Date(EVENT.to * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
@@ -3049,7 +3065,7 @@ function wgCard(c, answered) {
   return `<div class="wg-card ${statsOn ? (r.won ? "won" : "lost") : "veiled"}">
     <div class="wg-art ${heroOn ? "" : "blank"}">${heroOn ? img(thumb(art, 360), hero[0] || "") : `<b class="wg-qm" aria-hidden="true">?</b>`}${statsOn ? `<span class="wg-res">${esc(t(r.won ? "Win" : "Loss"))}</span>` : ""}</div>
     <div class="wg-info">
-      <div class="wg-hero">${heroOn ? `<b>${esc(hero[0] || "?")}</b>` : `<b class="wg-mys">${esc(t("Mystery game"))}</b>`}${statsOn && r.mvp === 1 ? `<span class="tag">MVP</span>` : ""}${!answered ? `<span class="wg-worth">${esc(t(wgWorth(c) === 1 ? "Worth 1 point" : "Worth {n} points", { n: wgWorth(c) }))}</span>` : ""}</div>
+      <div class="wg-hero">${heroOn ? `<b>${esc(hero[0] || "?")}</b>` : `<b class="wg-mys">${esc(t("Mystery game"))}</b>`}${statsOn && r.mvp === 1 ? `<span class="tag">${esc(t("MVP"))}</span>` : ""}${!answered ? `<span class="wg-worth">${esc(t(wgWorth(c) === 1 ? "Worth 1 point" : "Worth {n} points", { n: wgWorth(c) }))}</span>` : ""}</div>
       ${c.items.length >= 6 ? clue(1, () => named(c.byCost.slice(0, 3))) + clue(2, () => named(c.byCost.slice(3, 6))) : ""}
       ${clue(3, () => `${c.items.length ? items(c.items) : ""}<div class="wg-stat"><div class="wg-kda"><b>${r.k}</b><i>/</i><b class="d">${r.d}</b><i>/</i><b>${r.a}</b></div>
         <div class="wg-row">${g ? `<span class="gc-seal" style="--g:${g.color}">${esc(g.grade)}</span><span><b>${r.rating.toFixed(1)}</b><small>${esc(t("rating"))}</small></span>` : ""}${r.souls != null ? `<span><b>${k(r.souls)}</b><small>${esc(t("souls"))}</small></span>` : ""}<span><b>${clock(r.dur)}</b><small>${esc(t("long"))}</small></span></div></div>`)}
@@ -3166,6 +3182,7 @@ async function homePulse(box, d) {
 }
 
 // ---------- the Yearbook (was "the Almanac"): the year in review ----------
+const almInks = A => { for (const p of A.players || []) p.color = SITE.squad?.c?.[p.name] || (p.was ||= p.color); };                 // everyone's colour, or the one teacup gave them
 // One answer from the worker (?type=almanac) feeds the squad's year (/yearbook) and each player's
 // (/yearbook/<name>), so the pages and the bot's pictures always say the same thing.
 // December and January: the home page carries the Almanac's ribbon (the year it covers)
@@ -3178,7 +3195,7 @@ const almPct = v => `${Math.round((v || 0) * 100)}%`;
 const almK = v => v >= 1000 ? `${(v / 1000).toFixed(1)}k` : n(v);
 const almDay = s => new Date((s + 10800) * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const almIsoDay = iso => new Date(iso + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-const almHour = h => `${h % 12 || 12} ${h < 12 ? "am" : "pm"}`;
+const almHour = h => t(h < 12 ? "{n} am" : "{n} pm", { n: h % 12 || 12 });
 const almFaces = nm => `<span class="alm-face" style="--c:${esc(ALM.color[nm] || "#9C8763")}">${img(thumb(photoOf(nm), 120, 120), nm)}</span>`;
 const ALM = { color: {} };
 // the picker: five faces in their own colours, the squad's year first
@@ -3221,7 +3238,7 @@ function almTogether(A) {
 async function viewAlmanac(soft, who, year = 0) {
   const mine = token; YB.given = year; if (!soft) YB.draft = null;
   if (!soft) waitWith(`<div class="head"><div><h1>${esc(t("The Fairfax Yearbook"))}</h1></div></div>${skeleton(5, 110)}`);
-  const [d, A] = await Promise.all([siteData(), api(`type=almanac${year ? `&year=${year}` : ""}`, 300000), authReady]); await ybSoon(A.year);
+  const [d, A] = await Promise.all([siteData(), api(`type=almanac${year ? `&year=${year}` : ""}`, 300000), authReady]); await ybSoon(A.year); almInks(A);
   if (mine !== token) return;
   A.players.forEach(p => { ALM.color[p.name] = p.color; });
   if (ybShut(A) && A.squad.games < 50) { view.innerHTML = `<div class="head"><div><h1>${esc(t("No yearbook of {y}", { y: A.year }))}</h1><p class="lede">${esc(t("The five of us hadn't played enough games that year to fill one."))}</p></div></div><div class="row"><a class="btn" href="/yearbook">${esc(t("To the yearbook"))}</a></div>`; return; }
@@ -3291,14 +3308,14 @@ function almPlayer(A, p, d) {
     </section>
     ${ybOnPage(p, A)}
     ${top3.length ? `<h2 class="wk-sec">${esc(t("Their heroes"))}</h2><div class="alm-podium">${top3.map((h, i) => `<div class="alm-hcard p${i + 1}"><span class="alm-hart">${img(thumb(h.gloat || h.card, 400), h.hero)}</span><span class="alm-hplace">${i + 1}</span>
-      <span class="alm-htxt"><b>${esc(h.hero)}</b><span>${h.games} ${esc(t("games"))} · ${almPct(h.wr)} ${esc(t("wins"))}</span><span>${h.rating != null ? `${h.rating.toFixed(1)}% ${esc(t("avg rating"))} · ` : ""}KDA ${h.kda.toFixed(2)}</span><span class="alm-wrbar"><i style="width:${(h.wr * 100).toFixed(1)}%"></i></span></span></div>`).join("")}</div>
+      <span class="alm-htxt"><b>${esc(h.hero)}</b><span>${h.games} ${esc(t("games"))} · ${almPct(h.wr)} ${esc(t("wins"))}</span><span>${h.rating != null ? `${h.rating.toFixed(1)}% ${esc(t("avg rating"))} · ` : ""}${esc(t("KDA {x}", { x: h.kda.toFixed(2) }))}</span><span class="alm-wrbar"><i style="width:${(h.wr * 100).toFixed(1)}%"></i></span></span></div>`).join("")}</div>
       ${pool.length ? `<div class="alm-pool">${pool.map(h => `<span ${tip(`<b>${esc(h.hero)}</b> · ${h.games} ${esc(t("games"))} · ${almPct(h.wr)} ${esc(t("wins"))}`)}>${img(thumb(h.card, 96, 96), h.hero)}<em>${h.games}</em></span>`).join("")}${p.heroes_played > p.heroes.length ? `<span class="alm-more">+${p.heroes_played - p.heroes.length}</span>` : ""}</div>` : ""}` : ""}
     <h2 class="wk-sec">${esc(t("The year, month by month"))}</h2>
     <section class="alm-card alm-chart">${almMonths(months)}<div class="alm-legend"><span><i style="background:var(--win)"></i>${esc(t("winning month"))}</span><span><i style="background:var(--brass)"></i>${esc(t("about even"))}</span><span><i style="background:var(--loss)"></i>${esc(t("losing month"))}</span></div></section>
     <div class="alm-two">
       <section class="alm-card"><h3>${esc(t("When they play"))}</h3>
         <div class="alm-clock">${p.clock.map((c, h) => `<span class="${h === p.fav_hour ? "fav" : h < 5 ? "night" : ""}" ${tip(`<b>${esc(almHour(h))}</b> · ${c} ${esc(t("games"))}`)}><i style="height:${(100 * c / maxClock).toFixed(1)}%"></i></span>`).join("")}</div>
-        <div class="alm-clockx"><span>12 am</span><span>6 am</span><span>12 pm</span><span>6 pm</span><span>11 pm</span></div>
+        <div class="alm-clockx">${[0, 6, 12, 18, 23].map(h => `<span>${esc(almHour(h))}</span>`).join("")}</div>
         <p class="alm-note">${p.fav_hour != null ? esc(t("Favourite hour: {h}.", { h: almHour(p.fav_hour) })) : ""} ${esc(t("{p} of games start after midnight.", { p: almPct(p.night) }))}</p>
         <div class="alm-week">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((dname, i) => `<span><i style="width:${(100 * p.week[i] / maxWeek).toFixed(1)}%"></i><b>${esc(t(dname))}</b><em>${p.week[i]}</em></span>`).join("")}</div></section>
       <section class="alm-card"><h3>${esc(t("Teammates"))}</h3><ul class="alm-duos">${mates.map(m => `<li><a href="/vs/${slug(p.name)}/${slug(m.name)}">${almFaces(m.name)}<span><b>${esc(m.name)}</b><span class="alm-sbar"><i style="width:${(100 * m.games / maxMate).toFixed(1)}%;background:${esc(ALM.color[m.name] || "var(--brass)")}"></i></span><small>${n(m.games)} ${esc(t("games together"))}</small></span><em class="${m.wr >= .5 ? "up" : "down"}">${m.games ? almPct(m.wr) : "—"}</em></a></li>`).join("")}</ul>
@@ -3317,7 +3334,6 @@ function almPlayer(A, p, d) {
 // ---------- head to head: any two of the five, face to face ----------
 // Built from both players' full match history (the same file the History tab uses), joined on match id.
 // Same result in a shared game = same team; different results = they were on opposite sides.
-const VS_COLOR = ["#C9A227", "#2B6FA8"];
 const HXA = new WeakMap();   // the rows of a history that is still in memory are only unpacked once
 // a history only changes when its player has played again, or when the last game's rating was still being worked out
 const hxGood = name => (h, age) => { const last = player(name)?.last_game?.match_id, g = h.games || [], at = last ? g.findIndex(x => String(x[0]) === String(last)) : 0; return age < 6 * 36e5 && at >= 0 && (!g[at] || g[at][10] != null || g[at][9] === 3); };
@@ -3386,7 +3402,7 @@ async function viewVs(soft, a, b) {
     return navigate(`/vs/${slug(A.name)}/${slug(B.name)}`, true);
   }
   const pickRow = (cur, other, side) => `<div class="vs-pick s${side}" role="group" aria-label="${esc(t(side ? "Right corner" : "Left corner"))}">${d.players.map(p => `<a href="/vs/${slug(side ? other.name : p.name)}/${slug(side ? p.name : other.name)}" class="${p === cur ? "on" : ""} ${p === other ? "off" : ""}" ${p === other ? 'aria-disabled="true" tabindex="-1"' : ""} title="${esc(p.name)}">${img(thumb(p.photo, 64, 64), p.name)}</a>`).join("")}</div>`;
-  const top = `<div class="vs-stage" style="--ca:${VS_COLOR[0]};--cb:${VS_COLOR[1]}">${vsFace(A, 0)}<div class="vs-badge"><span class="vs-word">VS</span><span class="vs-tape" id="vs-score"></span><a class="vs-swap" href="/vs/${slug(B.name)}/${slug(A.name)}" title="${esc(t("Swap corners"))}" aria-label="${esc(t("Swap corners"))}">⇄</a></div>${vsFace(B, 1)}</div>
+  const top = `<div class="vs-stage" style="--ca:${VS_COLOR[0]};--cb:${VS_COLOR[1]}">${vsFace(A, 0)}<div class="vs-badge"><span class="vs-word">${esc(t("VS"))}</span><span class="vs-tape" id="vs-score"></span><a class="vs-swap" href="/vs/${slug(B.name)}/${slug(A.name)}" title="${esc(t("Swap corners"))}" aria-label="${esc(t("Swap corners"))}">⇄</a></div>${vsFace(B, 1)}</div>
     <div class="vs-picks">${pickRow(A, B, 0)}${pickRow(B, A, 1)}</div>
     <div class="dc-row vs-dc"><button class="btn" type="button" data-pic="/?type=vs_image&a=${slug(A.name)}&b=${slug(B.name)}" data-cap="${esc(t("{a} vs {b} for Discord", { a: A.name, b: B.name }))}">${esc(t("Discord picture"))}</button>${dcBtn("vs", { a: A.name, b: B.name })}</div>`;
   if (!soft || !$("#vs-body")) view.innerHTML = `<div class="head vs-head"><div><h1>${esc(t("Head to head"))}</h1><p class="lede">${esc(t("Pick any two of the five. Every game on record, side by side."))}</p></div></div>${top}<div id="vs-body">${skeleton(5, 64)}</div>`;
@@ -3461,7 +3477,7 @@ async function tabRivals(box, p) {
   const sp = vsSummary(hp.rows);
   box.innerHTML = `<div class="rv-grid">${others.map((o, i) => { if (!ho[i]) return ""; const J = vsJoin(hp, ho[i]), so = vsSummary(ho[i].rows), tape = vsTape(p, o, sp, so), n2 = J.same.length;
     return `<a class="rv" href="/vs/${slug(p.name)}/${slug(o.name)}" style="--ca:${VS_COLOR[0]};--cb:${VS_COLOR[1]}">
-      <span class="rv-faces">${img(thumb(p.photo, 160, 160), p.name)}<i>VS</i>${img(thumb(o.photo, 160, 160), o.name)}</span>
+      <span class="rv-faces">${img(thumb(p.photo, 160, 160), p.name)}<i>${esc(t("VS"))}</i>${img(thumb(o.photo, 160, 160), o.name)}</span>
       <b class="rv-name">${esc(o.name)}</b>
       <span class="rv-tape ${tape.wa > tape.wb ? "up" : tape.wa < tape.wb ? "down" : ""}">${esc(t("Tape {a}–{b}", { a: tape.wa, b: tape.wb }))}</span>
       <span class="rv-stats"><span><small>${esc(t("Together"))}</small><b>${n2 ? L(`${J.wins}–${n2 - J.wins}`) : "—"}</b></span><span><small>${esc(t("Rating duel"))}</small><b>${J.duelN ? L(`${J.duelA}–${J.duelB}`) : "—"}</b></span><span><small>${esc(t("Opposite sides"))}</small><b>${J.opp.length ? L(`${J.oppA}–${J.opp.length - J.oppA}`) : "—"}</b></span></span>
@@ -3472,7 +3488,7 @@ let token = 0, lastSection = null;
 const sectionOf = parts => { const top = parts[0] || ""; return top === "p" ? `p:${(parts[1] || "").toLowerCase()}` : top === "match" ? `match:${parts[1]}` : top === "yearbook" ? `yearbook:${parts.slice(1, 3).join("/").toLowerCase()}` : top === "site" ? "" : top; };
 function navigate(href, replace, from) {
   try { history.replaceState({ ...(history.state || {}), y: scrollY }, ""); } catch (e) {}
-  if (replace) history.replaceState({ y: 0 }, "", href); else history.pushState({ y: 0 }, "", href);
+  if (replace || FRAMED) history.replaceState({ y: 0 }, "", href); else history.pushState({ y: 0 }, "", href);
   if (sectionOf(location.pathname.split("/").filter(Boolean).map(decodeURIComponent)) === lastSection) return route();
   from === false ? route() : turnTo(() => route(), from);   // false: something of its own moves already
 }
@@ -3483,6 +3499,7 @@ async function route(restoreY) {
   if (/^\/items\/build\/?$/.test(location.pathname) && /[?&](b|add|h)=/.test(location.search)) try { history.replaceState(history.state, "", `/items/build/edit${location.search}`); } catch (e) {}   // links from the old builder
   const parts = location.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const top = parts[0] === "site" ? "" : (parts[0] || "");
+  document.documentElement.dataset.at = AT = top || "home";       // what teacup changed on this page only goes by it
   const section = sectionOf(parts);
   const soft = section === lastSection;          // same page, different tab/filter: keep the scroll position
   lastSection = section;
@@ -3529,7 +3546,7 @@ async function route(restoreY) {
     else await viewHome(soft);
     if (!site) siteData().catch(() => {});   // the header's "newest squad game" and your name, on every page
     const titles = { admin: "The office", yearbook: "The Yearbook", vs: "Head to head", games: "History", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", codename: "Code Name", edit: "Code Name cards", winter: "Winter workshop", b: "Build", play: "Party games", test: "Test bench", items: "Items" };
-    document.title = `${(top === "p" || top === "yearbook") && parts[1] ? parts.slice(1, top === "p" ? 2 : 3).reverse().join(" ") + " · " : ""}${top !== "p" && Object.hasOwn(titles, top) ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
+    tabName(`${(top === "p" || top === "yearbook") && parts[1] ? parts.slice(1, top === "p" ? 2 : 3).reverse().join(" ") + " · " : ""}${top !== "p" && Object.hasOwn(titles, top) ? t(titles[top]) + " · " : ""}${t("Fairfax Squad Ledger")}`);
     if (restoreY != null && me === token) window.scrollTo({ top: restoreY });
   } catch (e) {
     if (me !== token) return;
@@ -3562,14 +3579,60 @@ if (location.hash.startsWith("#/")) history.replaceState({ y: 0 }, "", location.
 /*@MORE@*/
 applyLang();
 snowInit();
-// texts that don't come from the script's own words (names, headlines, what the server wrote) and pictures that aren't drawn by img():
-// changed as they arrive on the page, and only if teacup changed any
-const NOT_WORDS = "script,style,textarea,input,.office";
-function swapIn(root) {
-  if (SITE.texts) { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); for (let x = root.nodeType === 3 ? root : w.nextNode(); x; x = root.nodeType === 3 ? null : w.nextNode()) { const s = x.data.trim(), to = s && SITE.texts[s]; if (to != null && to !== s && !x.parentElement?.closest(NOT_WORDS)) { x.data = x.data.replace(s, () => to); x.was = s; } } }
-  if (SITE.pics && root.querySelectorAll) for (const im of root.matches?.("img") ? [root] : root.querySelectorAll("img")) { if (im.closest(".office")) continue; const to = swapped(picName(im.getAttribute("src"))); if (to && im.getAttribute("src") !== to) im.src = to; }
+// ---------- teacup's words, over everything else that's written ----------
+// t() already speaks in his words. What comes with the data (a hero, an award, an answer of the server) and any word he swapped everywhere
+// is changed as it arrives on the page: in the writing, the grey words of a box, what shows when you point at something, what is read aloud.
+//   SITE.texts  a whole line, or one part of a line that has " · " in it. {a} stands for whatever the site fills in there
+//   SITE.names  a word or a name wherever it stands. Written small, it changes the one with a capital too
+// What the five wrote themselves ([data-own]: notes, titles, builds) stays the way they wrote it.
+const NOT_WORDS = "script,style,.office,.ed-pop,.ed-bar,[data-own]", SAID_IN = ["placeholder", "title", "aria-label", "alt"];
+const RW = { on: false, lines: new Map(), holes: [], first: new Map(), done: new WeakMap(), eye: null }, A_WORD = /[\p{L}\p{N}]+/gu, LETTER = /[\p{L}\p{N}]/u, big = s => s.charAt(0).toUpperCase() + s.slice(1);
+function wordsSet() {
+  const X = Object.entries(SITE.texts || {}), N = Object.entries(SITE.names || {}), hole = /\{\w+\}/;
+  RW.lines = new Map(X.filter(([a]) => !hole.test(a)));
+  RW.holes = X.filter(([a]) => hole.test(a)).map(([a, b]) => { const ks = []; return [new RegExp("^" + a.split(/(\{\w+\})/).map(p => hole.test(p) ? (ks.push(p.slice(1, -1)), "(.+?)") : p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("") + "$", "s"), b, ks]; });
+  RW.first = new Map(); const add = (a, b) => { const w = a.match(A_WORD)?.[0].toLowerCase(); if (w) (RW.first.get(w) || RW.first.set(w, []).get(w)).push([a, b]); };
+  for (const [a, b] of N) { add(a, b); if (/^\p{Ll}/u.test(a)) add(big(a), big(b)); }
+  for (const [a, b] of N) { add(b, b); if (/^\p{Ll}/u.test(a)) add(big(b), big(b)); }     // what has been swapped already isn't swapped again
+  for (const l of RW.first.values()) l.sort((p, q) => q[0].length - p[0].length); RW.on = X.length + N.length > 0;
 }
-if (SITE.texts || SITE.pics) { swapIn(document.body); new MutationObserver(L => { for (const m of L) for (const x of m.addedNodes) swapIn(x); }).observe(document.body, { childList: true, subtree: true }); }
+function swapNames(s) {
+  let out = "", last = 0, m; A_WORD.lastIndex = 0;
+  while ((m = A_WORD.exec(s))) {
+    const hit = RW.first.get(m[0].toLowerCase())?.find(([a]) => s.startsWith(a, m.index) && !LETTER.test(s[m.index + a.length] || "")); if (!hit) continue;
+    out += s.slice(last, m.index) + hit[1]; last = A_WORD.lastIndex = m.index + hit[0].length;
+  }
+  return last ? out + s.slice(last) : s;
+}
+function say(s) {
+  if (!RW.on || !s || !/\p{L}/u.test(s)) return s; const core = s.trim(), known = RW.lines.size || RW.holes.length;
+  const one = x => { const hit = RW.lines.get(x); if (hit != null) return hit; for (const [re, to, ks] of RW.holes) { const m = re.exec(x); if (m) return to.replace(/\{(\w+)\}/g, (_, k0) => m[ks.indexOf(k0) + 1] ?? ""); } return null; };
+  let out = known ? one(core) : null; if (out == null && known && core.includes(" · ")) { const P = core.split(" · "), Q = P.map(p => one(p.trim()) ?? p); if (Q.some((q, i) => q !== P[i])) out = Q.join(" · "); }
+  if (out != null) s = s.replace(core, () => out); return RW.first.size ? swapNames(s) : s;
+}
+const tabName = s => { document.title = say(s); };
+const sayText = x => { const p = x.parentElement; if (!p || p.tagName === "TEXTAREA" || RW.done.get(x)?.now === x.data || p.closest(NOT_WORDS)) return; const was = x.data, now = say(was); if (now !== was) { RW.done.set(x, { was, now }); x.data = now; } };
+const sayAttr = el => { if (el.closest(NOT_WORDS)) return; for (const a of SAID_IN) { const v = el.getAttribute(a), D = RW.done.get(el) || {}; if (!v || D[a]?.now === v) continue; const now = say(v); if (now !== v) { RW.done.set(el, { ...D, [a]: { was: v, now } }); el.setAttribute(a, now); } } };
+function swapIn(root) {
+  if (RW.on) {
+    if (root.nodeType === 3) return sayText(root); if (root.nodeType !== 1) return;
+    for (let w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), x; (x = w.nextNode());) sayText(x);
+    const Q = SAID_IN.map(a => `[${a}]`).join(","); if (root.matches(Q)) sayAttr(root); root.querySelectorAll(Q).forEach(sayAttr);
+  }
+  if (SITE.pics && root.querySelectorAll) for (const im of root.matches?.("img,image") ? [root] : root.querySelectorAll("img,image")) { if (im.closest(".office")) continue; const at = im.tagName === "IMG" ? "src" : "href", was = im.getAttribute(at), to = swapped(picName(was)); if (to && was !== to) { RW.done.set(im, { ...RW.done.get(im), [at]: { was, now: to } }); im.setAttribute(at, to); } }
+}
+const unsay = root => { for (let w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT), x; (x = w.nextNode());) { const D = RW.done.get(x); if (!D) continue; RW.done.delete(x); if (x.nodeType === 3) { if (x.data === D.now) x.data = D.was; } else for (const a in D) if (x.getAttribute(a) === D[a].now) x.setAttribute(a, D[a].was); } };
+// at the start, and again after something was changed in the office
+function rewordOn() {
+  RW.eye?.disconnect(); if (RW.any) unsay(document.body); wordsSet(); if (!RW.on && !SITE.pics) return; RW.any = true; swapIn(document.body); document.title = say(document.title);
+  RW.eye ||= new MutationObserver(L => { for (const m of L) if (m.type === "childList") m.addedNodes.forEach(swapIn); else if (m.type === "characterData") sayText(m.target); else sayAttr(m.target); });
+  RW.eye.observe(document.body, { childList: true, subtree: true, characterData: RW.on, ...(RW.on ? { attributes: true, attributeFilter: SAID_IN } : {}) });
+}
+rewordOn(); arrangeOn();
+// a page shown inside the office listens to it: where to go, and what teacup is changing but hasn't saved yet
+if (FRAMED) self.$frame = { rec: SITE.rec, done: RW.done, pic: picName, go: u => navigate(u, true, false), dress(S, css) {
+  for (const k0 in SITE) if (k0 !== "rec") delete SITE[k0]; Object.assign(SITE, S); let el = $("#own-css"); if (!el) document.head.append(el = Object.assign(document.createElement("style"), { id: "own-css" })); el.textContent = css;
+  inks(); applyLang(); rewordOn(); arrangeOn(); lastSection = null; return route(scrollY); } };
 $("#notice button")?.addEventListener("click", e => { const x = e.target.closest("#notice"); document.cookie = `ffx_n=${x.dataset.id};path=/;max-age=31536000;samesite=lax`; x.classList.add("gone"); setTimeout(() => x.remove(), 320); });
 if (sessionStorage.getItem("ffx-edit")) wordsOn();
 // keep the status line honest while the page stays open

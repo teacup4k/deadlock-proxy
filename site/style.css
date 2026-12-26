@@ -1602,7 +1602,7 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
 .me-chip small{color:var(--brass-lt);font-weight:500}
 .me-chip:hover{border-color:var(--brass-lt)}
 
-.mem-saved{display:flex;align-items:center;gap:8px;font:600 15px var(--cond);color:var(--win);padding:8px 0}
+.mem-saved{display:inline-flex;align-items:center;gap:9px;width:max-content;padding:4px 15px 4px 4px;border:1.5px solid var(--line);border-radius:24px;background:var(--paper-hi);font:600 16px var(--cond);color:var(--ink-2)}.mem-saved b{font-weight:600}.mem-saved img{width:34px;height:34px;border-radius:50%;object-fit:cover;object-position:top}
 @media (max-width:560px){.me-chip span{max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 .wv-top .btn{white-space:nowrap}
 .wv-players em.none{background:none;padding:0}

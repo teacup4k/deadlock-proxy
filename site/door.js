@@ -10,6 +10,10 @@ const authTake = a => { AUTH = { ...AUTH, ...a, ready: true }; store.set(ME_KEY,
 const authReady = fetch("/auth/me", { cache: "no-store" }).then(r => r.json()).then(authTake).catch(() => { AUTH.ready = true; meChip(); return AUTH; });
 // your name on the site, if you're one of the five. Before the server has answered: whoever was signed in last time here
 const me = () => AUTH.ready ? AUTH.user?.name || "" : store.get(ME_KEY);
+// who of the five may do what, as teacup set it in the office. This only decides what the page offers; the server checks it again
+const MAY0 = { cards: ["zes"], mem_del: [] };
+const mayI = k0 => !!AUTH.user && (AUTH.user.admin || (SITE.may?.[k0] || MAY0[k0] || [AUTH.user.name]).includes(AUTH.user.name));
+const notYours = () => t("teacup keeps that one for some of us. Ask him.");
 const signInHref = () => `/auth/discord?return=${encodeURIComponent(location.pathname + location.search.replace(/[?&]signin=\w+/, ""))}`;
 const memberBtn = (label = "Sign in with Discord") => AUTH.test ? `<button type="button" class="btn discord-btn" data-door="squad">${DC_ICON}<span>${esc(t(label))}</span></button>` : `<a class="btn discord-btn" href="${esc(signInHref())}">${DC_ICON}<span>${esc(t(label))}</span></a>`;
 async function signOut() { try { await fetch("/auth/logout", { method: "POST" }); } catch (e) {} authTake({ user: null, guest: null }); SB.on && sbSet(false); wvClose(); lastSection = null; route(); }
@@ -27,13 +31,13 @@ function meChip() {
 }
 const ARTS = [["card", "Normal"], ["gloat", "Gloat"], ["critical", "Critical"]];
 const passNo = id => { let h = 7; for (const c of String(id || "guest")) h = (h * 31 + c.charCodeAt(0)) % 9973; return String(h).padStart(4, "0"); };
-const passCard = (g, hero) => `<div class="pass"><span class="pass-pic">${g.pic ? `<img src="${esc(thumb(g.pic, 300, 400))}" alt="${esc(hero || "")}">` : ""}</span><span class="pass-txt"><small>${esc(t("Guest pass"))}</small><b>${esc(g.name || t("Your name"))}</b><i>${esc(hero ? t("in the likeness of {h}", { h: hero }) : t("pick a face"))}</i></span><span class="pass-no" aria-hidden="true">No. ${passNo(g.id)}</span></div>`;
+const passCard = (g, hero) => `<div class="pass"><span class="pass-pic">${g.pic ? `<img src="${esc(thumb(g.pic, 300, 400))}" alt="${esc(hero || "")}">` : ""}</span><span class="pass-txt"><small>${esc(t("Guest pass"))}</small><b>${esc(g.name || t("Your name"))}</b><i>${esc(hero ? t("in the likeness of {h}", { h: hero }) : t("pick a face"))}</i></span><span class="pass-no" aria-hidden="true">${esc(t("No. {n}", { n: passNo(g.id) }))}</span></div>`;
 
 let doorOpen = null;
 // only: "squad" hides the guests' half. why: one line on what brought them here
 function openDoor({ only = "", why = "" } = {}) {
   return doorOpen ||= new Promise(async resolve => {
-    await authReady;
+    await authReady; if (AUTH.guests === false) only = "squad";   // teacup closed the party games for guests (the office)
     const [d, ref] = await Promise.all([siteData().catch(() => ({ players: [] })), only ? null : api("type=wave_ref", 3600000).catch(() => ({ heroes: [] }))]);
     document.querySelector("dialog.door-dlg")?.remove();
     const dlg = document.createElement("dialog"); dlg.className = `door-dlg ${only ? "one" : ""}`;
@@ -70,7 +74,7 @@ function openDoor({ only = "", why = "" } = {}) {
     dlg.querySelector(".door-q")?.addEventListener("input", e => { S.q = e.target.value; wall(); });
     dlg.querySelector("#door-form")?.addEventListener("submit", async e => {
       e.preventDefault(); const msg = dlg.querySelector(".door-go .mem-msg"), btn = dlg.querySelector(".door-go .btn"); btn.disabled = true; msg.textContent = "";
-      try { const r = await fetch("/auth/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: S.name, hero: S.hero?.id, art: S.art }) }), j = await r.json(); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); authTake({ guest: { ...j.guest, pic: j.guest.pic || pic() } }); play("door"); toast(t("Welcome, {n}. The party games are open.", { n: j.guest.name })); dlg.close("in"); }
+      try { const r = await fetch("/auth/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: S.name, hero: S.hero?.id, art: S.art }) }), j = await r.json(); if (!r.ok) throw new Error(j.error || noAnswer(r)); authTake({ guest: { ...j.guest, pic: j.guest.pic || pic() } }); play("door"); toast(t("Welcome, {n}. The party games are open.", { n: j.guest.name })); dlg.close("in"); }
       catch (err) { msg.textContent = err.message; btn.disabled = false; play("error"); }
     });
     dlg.addEventListener("close", () => { const came = dlg.returnValue === "in"; dlg.remove(); doorOpen = null; if (came) doorAfter(); resolve(came); });
@@ -97,15 +101,15 @@ async function openAccount() {
     const q = ACCT.q.trim().toLowerCase(), list = ref.heroes.filter(h => !q || h.name.toLowerCase().includes(q)), hero = ref.heroes.find(h => h.id === ACCT.hero);
     dlg.innerHTML = `<div class="acct">
       <header class="acct-top">${img(thumb(p.photo, 200, 260), p.name, "acct-me")}<div><small>${esc(t(AUTH.test ? "Test site: standing in for" : "Signed in with Discord as"))}</small><h2>${esc(p.name)}</h2>
-        <div class="row"><a class="btn wv-go" href="/p/${slug(p.name)}" data-close>${esc(t("Open my profile"))}</a>${AUTH.user.admin ? `<a class="btn" href="/admin" data-close>${esc(t("The office"))}</a>` : ""}${AUTH.user.name === "zes" ? `<a class="btn" href="/edit" data-close>${esc(t("Code Name cards"))}</a>` : ""}${WSET.can_edit ? `<a class="btn" href="/winter" data-close>${esc(t("Everyone's hats"))}</a>` : ""}${AUTH.test ? `<button class="btn" type="button" data-switch>${esc(t("Stand in for someone else"))}</button>` : ""}<button class="btn" type="button" data-signout>${esc(t("Sign out"))}</button></div></div>
+        <div class="row"><a class="btn wv-go" href="/p/${slug(p.name)}" data-close>${esc(t("Open my profile"))}</a>${AUTH.user.admin ? `<a class="btn" href="/admin" data-close>${esc(t("The office"))}</a>` : ""}${!AUTH.user.admin && mayI("cards") ? `<a class="btn" href="/edit" data-close>${esc(t("Code Name cards"))}</a>` : ""}${WSET.can_edit ? `<a class="btn" href="/winter" data-close>${esc(t("Everyone's hats"))}</a>` : ""}${AUTH.test ? `<button class="btn" type="button" data-switch>${esc(t("Stand in for someone else"))}</button>` : ""}<button class="btn" type="button" data-signout>${esc(t("Sign out"))}</button></div></div>
         <button class="acct-x" type="button" data-close aria-label="${esc(t("Close"))}">×</button></header>
-      <h3>${esc(t("Change your picture"))}</h3>
+      ${!mayI("icon") ? "" : `<h3>${esc(t("Change your picture"))}</h3>
       <p class="muted">${esc(t("Pick a hero, then its normal, gloat or critical art. Everyone sees it: on the site and in the bot's pictures."))}</p>
       ${hero ? `<div class="acct-arts">${ARTS.map(([a, l]) => `<button type="button" data-art="${a}" aria-pressed="${ACCT.art === a}" ${hero[a] ? "" : "disabled"}>${hero[a] ? `<img src="${esc(thumb(hero[a], 240, 320))}" alt="">` : `<span class="na">${esc(t("not available"))}</span>`}<b>${esc(t(l))}</b></button>`).join("")}</div>
         <div class="row acct-save"><button class="btn wv-go" type="button" data-save ${hero[ACCT.art] ? "" : "disabled"}>${esc(t("Use {hero} as my picture", { hero: hero.name }))}</button><button class="btn link" type="button" data-unpick>${esc(t("Pick another hero"))}</button><span class="acct-msg" role="status"></span></div>`
       : `<input class="tg-q acct-q" type="search" placeholder="${esc(t("Search heroes"))}" value="${esc(ACCT.q)}">
         <div class="acct-heroes">${list.map(h => `<button type="button" data-hero="${h.id}">${img(thumb(h.card || h.image, 120, 120), h.name)}<span>${esc(h.name)}</span></button>`).join("")}</div>
-        <div class="row acct-save"><button class="btn link" type="button" data-reset>${esc(t("Go back to my original picture"))}</button><span class="acct-msg" role="status"></span></div>`}
+        <div class="row acct-save"><button class="btn link" type="button" data-reset>${esc(t("Go back to my original picture"))}</button><span class="acct-msg" role="status"></span></div>`}`}
     </div>`;
   };
   const save = async body => {
