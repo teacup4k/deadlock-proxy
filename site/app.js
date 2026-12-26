@@ -1284,17 +1284,17 @@ async function tabStats(box, p) {
     </table></div></div>` : `<div class="note">${esc(t("deadlock-api didn't send the per-game numbers just now. Try again in a minute."))}</div>`}`;
 }
 
-// Stamp album: every medal as a stamp mounted on an album page, with the date it was first earned
+// Stamp album: every medal as a stamp mounted on an album page, with the date it was first earned. A stamp opens the game it came from.
 async function tabAlbum(box, p) {
   const m = await api("type=medal_case", 120000);
   const owned = m.badges.filter(b => b.players[p.name]?.times).length;
   box.innerHTML = `<div class="album-head"><b>${L(`${owned} / ${m.total}`)}</b><span>${esc(t("stamps in {name}'s album", { name: p.name }))}</span><i class="album-bar"><s style="width:${(100 * owned / m.total).toFixed(1)}%"></s></i></div>
     ${TIERS.map(tier => { const list = m.badges.filter(b => b.tier === tier), have = list.filter(b => b.players[p.name]?.times).length;
       return `<section class="album-page ${tier}" style="--ink:${STAMP_INK[tier]}"><header><h3>${esc(t(TIER_NAME[tier]))}</h3><span>${esc(t("{a} of {b} · worth {v} points each", { a: have, b: list.length, v: STAMP_VALUE[tier] }))}</span></header>
-        <div class="album-grid">${list.map((b, i) => { const me = b.players[p.name] || {}, got = me.times > 0;
+        <div class="album-grid">${list.map((b, i) => { const me = b.players[p.name] || {}, got = me.times > 0, game = got && me.first_match ? matchHref(me.first_match, p.name) : "", M = game ? `a href="${game}" tabindex="-1" aria-hidden="true"` : "div";
           return `<figure class="slot ${got ? "got" : "empty"} ${b.tier}" style="--tilt:${[-2, 1.5, -1, 2.2, -1.6, .8][i % 6]}deg">
-            <div class="mount">${got ? (b.tier === "legendary" ? holo(medalArt(b.tier, "have", me.times > 1 ? `×${me.times}` : "", b.cat, b.id)) : medalArt(b.tier, "have", me.times > 1 ? `×${me.times}` : "", b.cat, b.id)) : `<span class="ghost">${medalArt(b.tier, "have", "", b.cat, b.id)}</span>`}</div>
-            <figcaption><b>${esc(medalName(b.id, b.name))}</b><span>${esc(medalHow(b.id, b.how))}</span>${got ? `<span class="slot-first">${esc(me.first_time ? t("First on {d}", { d: day(me.first_time) }) : t("Earned"))}${me.times > 1 ? ` · ${esc(t("{n} times", { n: me.times }))}` : ""}</span>` : ""}
+            <${M} class="mount">${got ? (b.tier === "legendary" ? holo(medalArt(b.tier, "have", me.times > 1 ? `×${me.times}` : "", b.cat, b.id)) : medalArt(b.tier, "have", me.times > 1 ? `×${me.times}` : "", b.cat, b.id)) : `<span class="ghost">${medalArt(b.tier, "have", "", b.cat, b.id)}</span>`}</${game ? "a" : "div"}>
+            <figcaption>${game ? `<a href="${game}" title="${esc(t("Open the game"))}">` : ""}<b>${esc(medalName(b.id, b.name))}</b><span>${esc(medalHow(b.id, b.how))}</span>${got ? `<span class="slot-first"><u>${esc(me.first_time ? t("First on {d}", { d: day(me.first_time) }) : t("Earned"))}</u>${me.times > 1 ? ` · ${esc(t("{n} times", { n: me.times }))}` : ""}</span>` : ""}${game ? "</a>" : ""}
               ${!got && me.goal ? `<span class="slot-best">${L(esc(t("Best {a} of {b}", { a: me.best, b: me.goal })))}</span>` : ""}</figcaption></figure>`; }).join("")}</div></section>`; }).join("")}`;
 }
 
