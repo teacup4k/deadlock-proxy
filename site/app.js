@@ -2776,7 +2776,8 @@ function stage(c, kind, tell = () => ({})) {
 // The letters of an element, cut out of nothing: every word where the page itself has put it. draw.js lets colours run through them.
 // The element's own text stays underneath (it can be read, copied and found, and it's there before the colours are)
 function lettersOf(el, c) {
-  const box = c.getBoundingClientRect(), w = c.clientWidth, h = c.clientHeight, k = box.width / w || 1, q = Math.min(3, devicePixelRatio || 1), s = getComputedStyle(el), m = document.createElement("canvas"); m.width = Math.ceil(w * q); m.height = Math.ceil(h * q);
+  const box = c.getBoundingClientRect(), w = c.clientWidth, h = c.clientHeight; if (!w || !h) return Promise.resolve(null);   // out of sight: they get cut once they can be seen
+  const k = box.width / w || 1, q = Math.min(3, devicePixelRatio || 1), s = getComputedStyle(el), m = document.createElement("canvas"); m.width = Math.ceil(w * q); m.height = Math.ceil(h * q);
   const g = m.getContext("2d"), r = document.createRange(), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); g.scale(q, q); g.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`; if (s.letterSpacing !== "normal" && "letterSpacing" in g) g.letterSpacing = s.letterSpacing;
   const up = g.measureText("Mg").fontBoundingBoxAscent, put = (n, a, b) => { r.setStart(n, a); r.setEnd(n, b); const at = [...r.getClientRects()].filter(x => x.width); if (at.length > 1 && b - a > 1) { for (let i = a; i < b; i++) put(n, i, i + 1); return; } if (at[0]) g.fillText(n.data.slice(a, b), (at[0].left - box.left) / k, (at[0].top - box.top) / k + up); };
   for (let n; (n = walk.nextNode());) for (const x of n.data.matchAll(/\S+/g)) put(n, x.index, x.index + x[0].length);
@@ -2785,8 +2786,8 @@ function lettersOf(el, c) {
 // colours that run through a name (gold on the legendary stage)
 async function runColours(el, o) {
   if (!el || el.querySelector(".run")) return; await document.fonts?.ready; if (!el.isConnected) return;
-  const c = document.createElement("canvas"); c.className = "run"; c.setAttribute("aria-hidden", "true"); el.append(c); let cut = await lettersOf(el, c), was = c.clientWidth;
-  return stage(c, "run", () => { if (c.clientWidth !== was) { was = c.clientWidth; lettersOf(el, c).then(b => { cut = b; c.fit?.(); }); } return { ...o, cut }; });
+  const c = document.createElement("canvas"); c.className = "run"; c.setAttribute("aria-hidden", "true"); el.append(c); let cut = await lettersOf(el, c), was = cut ? c.clientWidth : 0;
+  return stage(c, "run", () => { if (c.clientWidth && c.clientWidth !== was) { was = c.clientWidth; lettersOf(el, c).then(b => { if (b) { cut = b; c.fit?.(); } }); } return { ...o, cut }; });
 }
 // each player's own winter colours: their hat, their present
 const WCOLOR = { teacup: ["#C9932B", "#FFF3D2"], zes: ["#2B6FA8", "#E8F3FB"], SamaBv: ["#B0302F", "#FBEDEA"], ali: ["#2F7A52", "#EAF6EE"], elyas: ["#7A4AA6", "#F3EAFB"] };

@@ -121,7 +121,7 @@ async function viewOffice(soft, room = "") {
       <div class="of-two"><div id="of-body"></div><aside class="of-view" id="of-view" hidden></aside></div><div class="of-bar" role="status" hidden><b></b>${ofBtn("save", "Save", "solid")}${ofBtn("never", "Never mind")}</div></div>`; ofWire();
   }
   const box = $("#of-q"); if (box.value !== OF.q) box.value = OF.q;
-  ofBody(came === OF.room && soft); ofBar(); if (soft && came !== OF.room) ofTop();   // another drawer opens at its top
+  ofBody(came === OF.room && soft); ofBar(); if (soft && came !== OF.room && !ofLand()) ofTop();   // another drawer opens at its top
 }
 const ofRef = () => OF.ref ? 0 : api("type=wave_ref", 3600000).then(x => { OF.ref = x; }).catch(() => {}), ofMems = () => OF.mem ? 0 : api("type=memories", 15000).then(x => { OF.mem = x.posts || []; }).catch(() => {});
 // what's under the search bar: what was found, a drawer, or all the drawers
@@ -334,7 +334,7 @@ const OF_ACTS = {
   // the log, a copy, starting over
   undo: (b, [id]) => ofRun(b, async () => { await ofAsk({ a: "undo", id }); await ofAsk(); applyLang(); ofPaint(OF.d.book.look); play("remove"); toast("Taken back."); ofAgain(); }), clear: b => ofRun(b, async () => { await ofAsk({ a: "clear" }); OF.whole = {}; OF.sets = {}; await ofAsk(); applyLang(); ofPaint({}); play("remove"); ofAgain(); }),
   copy: b => ofRun(b, ofCopy), uncopy: b => ofRun(b, async () => { const f = await ofChoose(".json,application/json"); if (f) { await ofUncopy(f); ofAgain(); } }),
-  try: (b, a, v) => { const q = $("#of-q"); q.value = OF.q = v; play("tap"); q.focus({ preventScroll: true }); ofAsked(); }, kind: (b, a, v) => { OF.only = v; OF.n = 60; play("tap"); ofFoundDraw(); }, clearq: () => { OF.q = ""; $("#of-q").value = ""; ofAsked(); $("#of-q").focus(); }, reread: () => ofRead(true)
+  land: (b, [i]) => { OF.land = OF.lands[i]; if (OF.land?.at) OF.at = OF.land.at; }, try: (b, a, v) => { const q = $("#of-q"); q.value = OF.q = v; play("tap"); q.focus({ preventScroll: true }); ofAsked(); }, kind: (b, a, v) => { OF.only = v; OF.n = 60; play("tap"); ofFoundDraw(); }, clearq: () => { OF.q = ""; $("#of-q").value = ""; ofAsked(); $("#of-q").focus(); }, reread: () => ofRead(true)
 };
 // @part admin
 OF_ACTS.back1 = b => ofRun(b, async () => { const f = await ofOwn("image/*"); if (f) { ofW("look").back = f; ofAgain(); } });
