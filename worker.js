@@ -3945,9 +3945,9 @@ async function buildBentoMatchSvg(result, viewer, env, ctx, maxFetchBudget = 28,
   svg += T(TX, BY + 112, cut(focus?.label ?? "", 16), { size: 30, font: SANS });
   svg += T(TX, BY + 140, isViewer ? `${focus?.hero ?? ""}  ·  Lvl ${focus?.hero_level ?? "?"}` : `${focus?.official_mvp_rank === 1 ? "MATCH MVP" : "TOP PLAYER"}  ·  ${focus?.hero ?? ""}`, { fill: C.muted, size: 18, font: SANS });
   // Fairfax paperwork stamp, in the free space right of the player name
-  const stamp = won ? "CONTRACT FULFILLED" : "CONTRACT DEFAULTED";
+  const out = OFF_MEM.v.set.has(String(result.match_id)), stamp = out ? "DOESN'T COUNT" : won ? "CONTRACT FULFILLED" : "CONTRACT DEFAULTED", INK = out ? C.loss : RESULT;   // teacup took it off the books
   const nameW = Math.min(16, String(focus?.label ?? "").length) * 19;
-  svg += `<g transform="translate(${TX + Math.max(150, nameW + 24)},${BY + 112}) rotate(-7)" opacity="0.85"><rect x="0" y="-19" width="${stamp.length * 8.4 + 18}" height="27" rx="3" fill="none" stroke="${RESULT}" stroke-width="2.5"/>${T(9, 0, stamp, { fill: RESULT, size: 14, ls: 0.5 })}</g>`;
+  svg += `<g transform="translate(${TX + Math.max(150, nameW + 24)},${BY + 112}) rotate(-7)" opacity="0.85"><rect x="0" y="-19" width="${stamp.length * 8.4 + 18}" height="27" rx="3" fill="none" stroke="${INK}" stroke-width="2.5"/>${T(9, 0, stamp, { fill: INK, size: 14, ls: 0.5 })}</g>`;
   // badge row
   const badges = [];
   // (rating rank among the 12 is only used for the tile subtitle)
@@ -4344,9 +4344,9 @@ function buildLedgerSvg(o) {
     svg += T(TX, BY + 122, cut(focus?.label ?? "", 15), { font: SERIF, size: 36 });
     svg += T(TX, BY + 150, isViewer ? (focus?.label === focus?.hero ? `Level ${focus?.hero_level ?? "?"}` : `${focus?.hero ?? ""}, level ${focus?.hero_level ?? "?"}`) : `${focus?.official_mvp_rank === 1 ? "Match MVP" : "Top player"} on ${focus?.hero ?? ""}`, { font: SERIF, size: 18, italic: true, weight: "normal", fill: K.muted });
     // contract stamp
-    const stamp = won ? "CONTRACT FULFILLED" : "CONTRACT DEFAULTED";
+    const out = OFF_MEM.v.set.has(String(result.match_id)), stamp = out ? "DOESN'T COUNT" : won ? "CONTRACT FULFILLED" : "CONTRACT DEFAULTED", INK = out ? K.loss : RES;   // teacup took it off the books
     const nameW = Math.min(15, String(focus?.label ?? "").length) * 26;
-    svg += `<g transform="translate(${TX + Math.max(150, nameW + 26)},${BY + 118}) rotate(-8)" opacity="0.8"><rect x="0" y="-21" width="${stamp.length * 8.6 + 22}" height="30" rx="2" fill="none" stroke="${RES}" stroke-width="2.5"/><rect x="4" y="-17" width="${stamp.length * 8.6 + 14}" height="22" fill="none" stroke="${RES}" stroke-width="0.8"/>${T(11, 0, stamp, { fill: RES, size: 14, font: MONO, ls: 0.5 })}</g>`;
+    svg += `<g transform="translate(${TX + Math.max(150, nameW + 26)},${BY + 118}) rotate(-8)" opacity="0.8"><rect x="0" y="-21" width="${stamp.length * 8.6 + 22}" height="30" rx="2" fill="none" stroke="${INK}" stroke-width="2.5"/><rect x="4" y="-17" width="${stamp.length * 8.6 + 14}" height="22" fill="none" stroke="${INK}" stroke-width="0.8"/>${T(11, 0, stamp, { fill: INK, size: 14, font: MONO, ls: 0.5 })}</g>`;
     // ribbons
     const rib = [];
     if (focus?.official_mvp_rank === 1) rib.push(["★ MVP", K.brass, K.ink]);
@@ -9936,7 +9936,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "123";
+const SITE_BUILD = "124";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -11099,7 +11099,7 @@ export default {
       const themeReq = (url.searchParams.get("theme") || "").toLowerCase();
       const theme = ["classic", "paper", "leather", "sunburst", "night", "ledger", "deadlock", "felt", "cards"].includes(themeReq) ? themeReq : null;
       const layoutParam = (layout === "wide" ? "" : `&layout=${layout}`) + (theme ? `&theme=${theme}` : "");
-      const svgCacheKey = `svg_handoff:${resolvedMatchId}:${viewerAccountId || "none"}:${layout}:${CONFIG.CACHE_VERSION}`;
+      const svgCacheKey = `svg_handoff:${resolvedMatchId}:${viewerAccountId || "none"}:${layout}:${CONFIG.CACHE_VERSION}${(await offGames(env)).set.has(String(resolvedMatchId)) ? ":out" : ""}`;
       const kvBinding = env.DEADLOCK_KV || env.KV;
 
       if (mode === "bento_svg" && passNum === 1) {

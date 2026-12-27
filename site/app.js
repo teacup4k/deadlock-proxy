@@ -806,7 +806,7 @@ async function offSet(id, v, label) {   // v: { r: why }, or null: it counts aga
   document.cookie = `ffx_rev=${j.book.rev};path=/;max-age=240;samesite=lax`; offNews(j.book.off);
 }
 function offButton(m, fresh) {
-  const row = $(".mx-topbar .dc-row"), id = String(m.match_id), off = isOff(id); if (!row || !AUTH.user?.admin || !m.players.some(p => p.squad)) return;
+  const row = $(".mx-topbar .dc-row"), id = String(m.match_id), off = isOff(id); if (!row || !AUTH.user?.admin || !m.players.some(p => p.squad) || (!off && ["private", "other"].includes(modeOf(m.mode)))) return;
   row.querySelector(".mx-offb")?.remove(); row.insertAdjacentHTML("beforeend", `<button type="button" class="btn mx-offb">${esc(t(off ? "Count this game again" : "Don't count this game"))}</button>`);
   const label = `${m.start ? day(m.start) : `Game ${id}`}, ${m.players.filter(p => p.squad).map(p => p.name).join(" & ")}`;
   // the stamp comes down (or off) at once; the numbers on the page follow when the server has worked them out
@@ -1037,7 +1037,7 @@ async function playerHistory(p) {
 // "All" is every game on record, like the career numbers; custom lobbies have their own chip
 const hxModeOk = r => r.void ? false : HS.mode === "ranked" ? r.mode === 1 : HS.mode === "unranked" ? r.mode === 0 : HS.mode === "brawl" ? r.mode === 3 : HS.mode === "custom" ? r.mode === 2 : onRecord(r);
 function hxFilter(h, modeOnly = false) {
-  return h.rows.filter(r => hxModeOk(r) && (modeOnly || ((HS.result === "all" || (HS.result === "win" ? r.won && !r.ns : HS.result === "ns" ? r.ns : !r.won && !r.ns)) && (!HS.hero || r.hero === HS.hero))));
+  return h.rows.filter(r => hxModeOk(r) && (modeOnly || ((HS.result === "all" || (HS.result === "win" ? r.won && !r.ns : HS.result === "ns" ? r.ns : HS.result === "off" ? r.off : !r.won && !r.ns)) && (!HS.hero || r.hero === HS.hero))));
 }
 const hxVal = (r, k) => k === "date" ? r.start : k === "hero" ? 0 : k === "kda" ? (r.k + r.a) / Math.max(1, r.d) : k === "rating" ? (r.rating ?? -1) : k === "rp" ? (r.rp ?? -1e9) : k === "dur" ? r.dur : (r[k] ?? -1);
 function hxSummary(list) {
@@ -1068,7 +1068,7 @@ async function tabHistory(box, p, page) {
     const seg = (k, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-hs="${k}" data-v="${v}" aria-pressed="${HS[k] === v}">${esc(t(l))}</button>`).join("")}</div>`;
     const th = ([k, l]) => `<th class="h-${k} ${HS.sort === k ? "on" : ""}" aria-sort="${HS.sort === k ? (HS.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-sort="${k}">${esc(t(l))}${HS.sort === k ? `<i class="${HS.dir > 0 ? "up" : "dn"}"></i>` : ""}</button></th>`;
     const go = num => `/p/${slug(p.name)}/history/${num}`, off = 'disabled aria-disabled="true" tabindex="-1"';
-    box.innerHTML = `<div class="hx-bar">${seg("mode", [["all", "All"], ["ranked", "Ranked"], ["unranked", "Unranked"], ["custom", "Custom"], ["brawl", "Street Brawl"]])}${seg("result", [["all", "All"], ["win", "Wins"], ["loss", "Losses"], ...(h.rows.some(r => r.ns) ? [["ns", "Not scored"]] : [])])}
+    box.innerHTML = `<div class="hx-bar">${seg("mode", [["all", "All"], ["ranked", "Ranked"], ["unranked", "Unranked"], ["custom", "Custom"], ["brawl", "Street Brawl"]])}${seg("result", [["all", "All"], ["win", "Wins"], ["loss", "Losses"], ...(h.rows.some(r => r.ns) ? [["ns", "Not scored"]] : []), ...(h.rows.some(r => r.off) ? [["off", "Doesn't count"]] : [])])}
         <select data-hs="hero" aria-label="${esc(t("Hero"))}"><option value="0">${esc(t("Every hero"))}</option>${Object.keys(heroCounts).sort((a, b) => heroCounts[b] - heroCounts[a]).map(id => `<option value="${id}" ${HS.hero === Number(id) ? "selected" : ""}>${esc(h.heroes[id]?.[0] || id)} (${heroCounts[id]})</option>`).join("")}</select>
         <div class="hx-sort"><label><span>${esc(t("Sort"))}</span><select data-sortsel aria-label="${esc(t("Sort by"))}">${HX_SORTS.map(([k2, l]) => `<option value="${k2}" ${HS.sort === k2 ? "selected" : ""}>${esc(t(l))}</option>`).join("")}</select></label>
           <button type="button" class="btn" data-sortdir aria-label="${esc(t("Flip the order"))}">${esc(HS.sort === "date" ? t(HS.dir < 0 ? "Newest first" : "Oldest first") : HS.sort === "hero" ? t(HS.dir > 0 ? "A to Z" : "Z to A") : t(HS.dir < 0 ? "Highest first" : "Lowest first"))}</button></div></div>
