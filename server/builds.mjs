@@ -36,7 +36,7 @@ export class Builds {
     if (m.action === "save") {
       const x = cleanBuild(m.build); if (!x.hero) return bad("Pick a hero first."); if (!x.name) return bad("Give the build a name."); if (!countItems(x)) return bad("Add at least one item.");
       if (old && old.by !== who) return bad(`That one is ${old.by}'s. Save it as your own copy.`, 403);
-      if (!old && this.list({ by: who }).length >= MAX_PER_PLAYER) return bad(`That's ${MAX_PER_PLAYER} builds. Delete an old one first.`, 409);
+      const max = Number(m.max) || MAX_PER_PLAYER; if (!old && this.list({ by: who }).length >= max) return bad(`That's ${max} builds. Delete an old one first.`, 409);
       let id = old?.id; if (!id) do id = uid(); while (this.b.has(id));
       const b = { ...(old || { id, by: who, at: now, likes: {}, copies: 0, from: /^[a-z0-9]{3,12}$/.test(m.from || "") ? m.from : undefined }), ...x, upd: now, v: (old?.v || 0) + 1 };
       await put(b); return { ok: true, id: b.id, build: this.pub(b) };

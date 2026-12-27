@@ -3,8 +3,13 @@ import { PAGE, FILES, APP, PARTS, ART, FONT, DYED, OFFICE } from "./dist/site.mj
 // what the Durable Object does for the builds and the word game
 import { Builds, fromGame, countItems } from "./server/builds.mjs";
 import { notesOf, noteWrite, noteDrop, closesAt, BOOK_CLOSES } from "./server/yearbook.mjs";
-import { Office, EMPTY as NO_BOOK, POSTS as POST_KINDS, dressPage, dressPost, shutGames } from "./server/admin.mjs";
-import { cnInit, cnView, cnMessage, cnMissing, cnDeal, cnSeat, cnTimeUp, cardsOf, cardsEdit, cardsFirst, cardsPublic, cardPicPut, cardPicGet, CARD_EDITORS } from "./server/codename.mjs";
+import { Office, EMPTY as NO_BOOK, cleanPosts, dressPage, dressManifest } from "./server/admin.mjs";
+import { shutGames, ruleOf, mayDo, ownCss, offKey } from "./server/house.mjs";
+import { WIRE, WIRE_FROM, wirePost, wirePlain } from "./server/wire.mjs";
+import { Wire, packHook, unpackHook } from "./server/post.mjs";
+import { Visitors } from "./server/visitors.mjs";
+import { Ledger, withoutGames, lostWith } from "./server/ledger.mjs";
+import { cnInit, cnView, cnResult, cnMessage, cnMissing, cnDeal, cnSeat, cnTimeUp, cardsOf, cardsEdit, cardsFirst, cardsPublic, cardPicPut, cardPicGet } from "./server/codename.mjs";
 // ============================================================
 // GLOBAL CONFIGURATION & TUNING
 // Optimized for Cache-First Architecture (~10 players)
@@ -474,11 +479,10 @@ function slimHeroAssets(raw) {
   return out;
 }
 
-let heroArtInFlight = null;
+// Every request loads it for itself (getEndpointData already shares a lookup, with a time limit). Sharing the promise here
+// broke pages now and then: when the request that started it ended first, everybody else waiting on it got an error.
 async function ensureOfficialHeroArt(env, ctx) {
-  if (OFFICIAL_HERO_ART) return OFFICIAL_HERO_ART;
-  if (!heroArtInFlight) heroArtInFlight = loadOfficialHeroArt(env, ctx).finally(() => { heroArtInFlight = null; });
-  return heroArtInFlight;
+  return OFFICIAL_HERO_ART || loadOfficialHeroArt(env, ctx);
 }
 async function loadOfficialHeroArt(env, ctx) {
   try {
@@ -1433,94 +1437,6 @@ async function appendRankHistorySnapshot(id, normalized, env) {
   return history;
 }
 
-// ============================================================
-// NEW: RANK-UP / DERANK ALERTS (posts to a Discord webhook from the cron)
-// ============================================================
-// The cron already snapshots everyone's rank every ~10 min (see
-// appendRankHistorySnapshot above). This announces an actual TIER change
-// (rank up or derank) to a Discord webhook - your "spam room". Set the
-// webhook URL as a Worker environment variable / secret named
-// RANK_ALERT_WEBHOOK_URL (Cloudflare dashboard -> your Worker -> Settings ->
-// Variables). If it's not set, this is a silent no-op, so nothing breaks
-// before you configure it.
-//
-// Design choices (all deliberate):
-//   - Only announces when rank or SUBRANK changed, NOT a pure rank_points
-//     wiggle (points move every game; that's not a "rank up").
-//   - DEDUP: stores the last-announced change timestamp per player in KV
-//     (rank_announce_last:${id}). A change is announced once, never re-posted
-//     on the next 10-min tick while the same two snapshots stay newest.
-//   - BASELINE on first run: the very first time this sees a player (no
-//     stored timestamp yet), it records the current change silently WITHOUT
-//     posting - so deploying this doesn't dump a burst of old, already-
-//     happened rank changes into the channel. Only changes AFTER that
-//     baseline get announced.
-//   - The webhook POST is awaited (fire-and-forget network calls in a CF
-//     cron can be dropped when the execution context ends - same lesson as
-//     the KV writes).
-async function maybeAnnounceRankChange(id, history, env) {
-  const webhook = env.RANK_ALERT_WEBHOOK_URL;
-  if (!webhook) return; // feature off until the secret is set
-  if (!Array.isArray(history) || history.length < 2) return;
-
-  const kvBinding = env.DEADLOCK_KV || env.KV;
-  if (!kvBinding) return;
-
-  const curr = history[history.length - 1];
-  const prev = history[history.length - 2];
-
-  // Only a real tier change - ignore point-only movements.
-  const rankChanged = curr.rank !== prev.rank || curr.subrank !== prev.subrank;
-  if (!rankChanged) return;
-
-  const dedupKey = `rank_announce_last:${id}`;
-  let lastAnnouncedTs = null;
-  try {
-    const raw = await kvBinding.get(dedupKey);
-    if (raw != null) lastAnnouncedTs = Number(raw);
-  } catch (e) { /* treat as unset */ }
-
-  // First time we've ever looked at this player: record a baseline and do
-  // NOT announce (avoids spamming historical changes on first deploy).
-  if (lastAnnouncedTs == null) {
-    try { await kvBinding.put(dedupKey, String(curr.ts)); } catch (e) { /* ignore */ }
-    return;
-  }
-
-  // Already announced this exact change (or an older one)? Skip.
-  if (curr.ts <= lastAnnouncedTs) return;
-
-  const up = curr.rank > prev.rank || (curr.rank === prev.rank && curr.subrank > prev.subrank);
-  const nickname = SQUAD_MAP[id] || `Player ${id}`;
-  const mention = discordMention(id);
-
-  const embed = {
-    title: `${up ? "📈" : "📉"} ${nickname} ${up ? "ranked up" : "deranked"}!`,
-    description: `${prev.rank_name} → **${curr.rank_name}**`,
-    color: up ? 3908957 : 10038562, // green / red
-    thumbnail: { url: RANK_BADGE_IMAGES[curr.rank] || undefined }
-  };
-  const payload = { embeds: [embed] };
-  if (mention) payload.content = mention; // ping them in the spam room
-
-  try {
-    const resp = await fetch(webhook, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    // Only advance the dedup marker if Discord actually accepted the post
-    // (2xx). If it failed, leave the marker so the next cron tick retries.
-    if (resp.ok) {
-      await kvBinding.put(dedupKey, String(curr.ts));
-    } else {
-      log("RANK ALERT ERR", `webhook returned ${resp.status} for ${id}`);
-    }
-  } catch (e) {
-    log("RANK ALERT ERR", `webhook post failed for ${id}: ${e.message}`);
-  }
-}
-
 // NEW: shared rank sort-score formula, matching normalizeRankData's more
 // robust approach - prefer the real cumulative rank_points directly when
 // present (it alone is already a perfect monotonic sort key, since
@@ -1715,7 +1631,8 @@ function rankNameAt(history, tsMs) {
 // weekly_recap / weekly_stats templates already use.
 async function buildWindowBoard(env, ctx, startS, endS, ttlMs) {
   const kvBinding = env.DEADLOCK_KV || env.KV;
-  const [{ totals, error }, histories, rankHistories] = await Promise.all([
+  const offR = await offRows(env, ctx).catch(() => ({}));
+  const [{ totals: whole, error }, histories, rankHistories] = await Promise.all([
     getSquadWindowTotals(env, ctx, startS, endS, ttlMs),
     Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, historyUrl(id), CONFIG.TTL.HISTORY, env, ctx, false))),
     Promise.all(squadIds.map(async id => {
@@ -1724,14 +1641,14 @@ async function buildWindowBoard(env, ctx, startS, endS, ttlMs) {
       catch (e) { return []; }
     }))
   ]);
-  const endBound = endS ?? Math.floor(Date.now() / 1000);
+  const endBound = endS ?? Math.floor(Date.now() / 1000), totals = lessRows(whole, offR, startS, endBound);
 
   const board = squadIds.map((id, idx) => {
     const base = { account_id: id, nickname: SQUAD_MAP[id], mention: discordMention(id), photo_url: SQUAD_PHOTOS[id] || DEFAULT_PHOTO_URL };
     if (!totals) return { ...base, has_data: false, error_code: error };
     const t = totals[id] ?? emptyAccountTotals();
 
-    // Ranked points come from each ranked match's own ranked_delta.
+    // Ranked points come from each ranked match's own ranked_delta. They're Valve's: a game off the books moved the rank all the same
     let rankDelta = 0, rankedGames = 0;
     for (const m of extractMatchList(histories[idx].data)) {
       const st = num(m.start_time);
@@ -1838,6 +1755,7 @@ function getLastFridayCheckpointSeconds() {
 // without real per-match Valve data, and uses the exact same data source as
 // every other match-history-based feature already in use.
 async function buildSingleMatchRecordLeaderboard(env, ctx, rawField, resultKey) {
+  const off = await offGames(env);
   const historyResults = await Promise.all(
     squadIds.map(id => getEndpointData(
       `history:${id}`,
@@ -1848,7 +1766,7 @@ async function buildSingleMatchRecordLeaderboard(env, ctx, rawField, resultKey) 
 
   const board = squadIds.map((id, idx) => {
     const raw = historyResults[idx].data;
-    const matches = extractMatchList(raw);
+    const matches = counted(raw, off);
 
     let best = null;
     for (const m of matches) {
@@ -1915,7 +1833,7 @@ async function statsBoardInOrder(env, ctx) {
 // Badges 2.0 points ("reputation"): rarer badges count for more.
 const BADGE_POINTS = { legendary: 50, rare: 15, uncommon: 5, common: 1 };
 async function buildBadgesLeaderboard(env, ctx) {
-  const idx = await updateBadgeIndex(env, ctx, -1);
+  const idx = await medalIndex(env, ctx);
   const board = squadIds.map(id => {
     const mine = idx?.firsts?.[id] || {};
     const owned = BADGES_V2.filter(b => mine[b.id]);
@@ -1949,6 +1867,7 @@ async function buildBadgesLeaderboard(env, ctx) {
 // Reuses the same cached match-history data everything else already pulls
 // - zero extra API calls.
 async function fetchAllTimeSharedMatches(env, ctx) {
+  const off = await offGames(env);
   const historyResults = await Promise.all(
     squadIds.map(id => getEndpointData(
       `history:${id}`,
@@ -1960,7 +1879,7 @@ async function fetchAllTimeSharedMatches(env, ctx) {
   const matchRecords = {}; // match_id -> { participants: [{nickname, account_id, hero_id, hero, won}] }
   squadIds.forEach((id, idx) => {
     const raw = historyResults[idx].data;
-    const matches = extractMatchList(raw);
+    const matches = counted(raw, off);
     const nickname = SQUAD_MAP[id];
     for (const m of matches) {
       // custom lobbies aren't on record, and a game Valve didn't score is neither a win nor a loss
@@ -2003,12 +1922,12 @@ const LINEUP_MIN_GAMES = 3; // filters out noise from a single lucky/unlucky gam
 // histories as the lineup/pair leaderboards, kept in memory for 10 minutes.
 // games: [start, mode (1 ranked, 0 unranked, 2 other, 3 street brawl), won (1/0), [squad index...], [hero id...], match_id]
 async function buildTogetherData(env, ctx) {
-  const key = "site:together:v2", hit = memoryCache.get(key);
+  const off = await offGames(env), key = `site:together:v2:${off.key}`, hit = memoryCache.get(key);
   if (hit && hit.at > Date.now() - 600000) return hit.data;
   const hist = await Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, `https://api.deadlock-api.com/v1/players/${id}/match-history`, CONFIG.TTL.HISTORY, env, ctx, false).catch(() => ({ data: null }))));
   const byMatch = new Map();
   squadIds.forEach((id, i) => {
-    for (const m of extractMatchList(hist[i]?.data)) {
+    for (const m of counted(hist[i]?.data, off)) {
       if (notScored(m.player_match_outcome)) continue;   // forgiven: neither a win nor a loss together
       const k = `${m.match_id}:${m.player_team}`;
       let e = byMatch.get(k);
@@ -2164,6 +2083,7 @@ async function findTopSynergiesForPlayerHero(env, ctx, playerId, heroId) {
 }
 
 async function buildSquadCarryLeaderboard(env, ctx) {
+  const off = await offGames(env);
   const historyResults = await Promise.all(
     squadIds.map(id => getEndpointData(
       `history:${id}`,
@@ -2183,7 +2103,7 @@ async function buildSquadCarryLeaderboard(env, ctx) {
   const matchMap = {};
   squadIds.forEach((id, idx) => {
     const raw = historyResults[idx].data;
-    const matches = extractMatchList(raw);
+    const matches = counted(raw, off);
     for (const m of matches) {
       if ((m.start_time ?? 0) < cutoffSeconds) continue;
       const matchId = m.match_id;
@@ -2252,6 +2172,7 @@ async function buildSquadCarryLeaderboard(env, ctx) {
 // live message. Wrapped in try/catch as a whole so one unexpected data
 // shape can't take down the entire leaderboard compile.
 async function buildWeeklyMomentsLeaderboard(env, ctx) {
+  const off = await offGames(env);
   try {
     const historyResults = await Promise.all(
       squadIds.map(id => getEndpointData(
@@ -2281,7 +2202,7 @@ async function buildWeeklyMomentsLeaderboard(env, ctx) {
 
     squadIds.forEach((id, idx) => {
       const raw = historyResults[idx].data;
-      const matches = extractMatchList(raw);
+      const matches = counted(raw, off);
       const nickname = SQUAD_MAP[id];
       const photoUrl = SQUAD_PHOTOS[id] || DEFAULT_PHOTO_URL;
       const heroCounts = {};
@@ -3036,7 +2957,7 @@ async function getEndpointData(key, url, baseTtlMs, env, ctx, forceRefresh = fal
   if (pend && Date.now() - pend.t < 8000) {
     log("DEDUPE", `Awaiting existing promise for ${key}`);
     const SKIP = {};
-    const r = await Promise.race([pend.p, new Promise(res => setTimeout(() => res(SKIP), 4000))]);
+    const r = await Promise.race([(async () => { try { return await pend.p; } catch (_) { return SKIP; } })(), new Promise(res => setTimeout(() => res(SKIP), 4000))]);
     if (r !== SKIP) return r;
   }
 
@@ -3938,9 +3859,9 @@ async function buildBentoMatchSvg(result, viewer, env, ctx, maxFetchBudget = 28,
   svg += T(TX, BY + 112, cut(focus?.label ?? "", 16), { size: 30, font: SANS });
   svg += T(TX, BY + 140, isViewer ? `${focus?.hero ?? ""}  ·  Lvl ${focus?.hero_level ?? "?"}` : `${focus?.official_mvp_rank === 1 ? "MATCH MVP" : "TOP PLAYER"}  ·  ${focus?.hero ?? ""}`, { fill: C.muted, size: 18, font: SANS });
   // Fairfax paperwork stamp, in the free space right of the player name
-  const stamp = won ? "CONTRACT FULFILLED" : "CONTRACT DEFAULTED";
+  const out = OFF_MEM.v.set.has(String(result.match_id)), stamp = out ? "DOESN'T COUNT" : won ? "CONTRACT FULFILLED" : "CONTRACT DEFAULTED", INK = out ? C.loss : RESULT;   // teacup took it off the books
   const nameW = Math.min(16, String(focus?.label ?? "").length) * 19;
-  svg += `<g transform="translate(${TX + Math.max(150, nameW + 24)},${BY + 112}) rotate(-7)" opacity="0.85"><rect x="0" y="-19" width="${stamp.length * 8.4 + 18}" height="27" rx="3" fill="none" stroke="${RESULT}" stroke-width="2.5"/>${T(9, 0, stamp, { fill: RESULT, size: 14, ls: 0.5 })}</g>`;
+  svg += `<g transform="translate(${TX + Math.max(150, nameW + 24)},${BY + 112}) rotate(-7)" opacity="0.85"><rect x="0" y="-19" width="${stamp.length * 8.4 + 18}" height="27" rx="3" fill="none" stroke="${INK}" stroke-width="2.5"/>${T(9, 0, stamp, { fill: INK, size: 14, ls: 0.5 })}</g>`;
   // badge row
   const badges = [];
   // (rating rank among the 12 is only used for the tile subtitle)
@@ -4337,9 +4258,9 @@ function buildLedgerSvg(o) {
     svg += T(TX, BY + 122, cut(focus?.label ?? "", 15), { font: SERIF, size: 36 });
     svg += T(TX, BY + 150, isViewer ? (focus?.label === focus?.hero ? `Level ${focus?.hero_level ?? "?"}` : `${focus?.hero ?? ""}, level ${focus?.hero_level ?? "?"}`) : `${focus?.official_mvp_rank === 1 ? "Match MVP" : "Top player"} on ${focus?.hero ?? ""}`, { font: SERIF, size: 18, italic: true, weight: "normal", fill: K.muted });
     // contract stamp
-    const stamp = won ? "CONTRACT FULFILLED" : "CONTRACT DEFAULTED";
+    const out = OFF_MEM.v.set.has(String(result.match_id)), stamp = out ? "DOESN'T COUNT" : won ? "CONTRACT FULFILLED" : "CONTRACT DEFAULTED", INK = out ? K.loss : RES;   // teacup took it off the books
     const nameW = Math.min(15, String(focus?.label ?? "").length) * 26;
-    svg += `<g transform="translate(${TX + Math.max(150, nameW + 26)},${BY + 118}) rotate(-8)" opacity="0.8"><rect x="0" y="-21" width="${stamp.length * 8.6 + 22}" height="30" rx="2" fill="none" stroke="${RES}" stroke-width="2.5"/><rect x="4" y="-17" width="${stamp.length * 8.6 + 14}" height="22" fill="none" stroke="${RES}" stroke-width="0.8"/>${T(11, 0, stamp, { fill: RES, size: 14, font: MONO, ls: 0.5 })}</g>`;
+    svg += `<g transform="translate(${TX + Math.max(150, nameW + 26)},${BY + 118}) rotate(-8)" opacity="0.8"><rect x="0" y="-21" width="${stamp.length * 8.6 + 22}" height="30" rx="2" fill="none" stroke="${INK}" stroke-width="2.5"/><rect x="4" y="-17" width="${stamp.length * 8.6 + 14}" height="22" fill="none" stroke="${INK}" stroke-width="0.8"/>${T(11, 0, stamp, { fill: INK, size: 14, font: MONO, ls: 0.5 })}</g>`;
     // ribbons
     const rib = [];
     if (focus?.official_mvp_rank === 1) rib.push(["★ MVP", K.brass, K.ink]);
@@ -5582,11 +5503,12 @@ async function buildMatchScoreboard(matchId, env, ctx, skipAccolades = false) {
     const sb = squadBadgesForMatch(matchInfo, itemAssetMap);
     // Only badges unlocked for the FIRST time in this match go on the image.
     const idx = Object.keys(sb).some(k => sb[k].all.length) ? await updateBadgeIndex(env, ctx, matchId) : null;
+    const shown = idx ? await medalIndex(env, ctx).catch(() => idx) : null;
     for (const sp of scored) {
       const got = sp.is_squad_member ? sb[sp.account_id] : null;
       sp.badges_earned = got?.stamped ?? [];  // everything earned this game (highest rung per ladder)
       sp.badges_all = got?.all ?? [];         // every badge the game qualified for
-      sp.badges = idx && got ? firstTimeBadges(idx, sp.account_id, matchId, got.all) : []; // NEW unlocks only - what the image shows
+      sp.badges = shown && got ? firstTimeBadges(shown, sp.account_id, matchId, got.all) : []; // NEW unlocks only - what the image shows
       sp.badges_text = sp.badges.map(x => `${x.emoji} ${x.name}`).join(" · ");
     }
     if (idx) await rememberPendingBadges(env, idx, matchId, Object.fromEntries(Object.entries(sb).map(([id, v]) => [id, v.all.map(b => b.id)])));
@@ -5823,7 +5745,7 @@ const BEST_STATS_COLS = ["time_stamp_s", "net_worth", "deaths", "player_damage",
 async function readBestGames(env) {
   const kv = env.DEADLOCK_KV || env.KV;
   if (!kv) return null;
-  const idx = await updateBadgeIndex(env, null, -1).catch(() => null);
+  const idx = await medalIndex(env, null).catch(() => null);
   if (idx?.top && idx.rules === MEDAL_RULES_HASH) {
     const players = Object.fromEntries(squadIds.map(id => [id, { games: num(idx.stats?.[id]?.games), rating_sum: num(idx.stats?.[id]?.rsum), top: idx.top[id] || [] }]));
     return { complete: true, cursor: num(idx.cursor), matches_seen: Object.values(players).reduce((t, p) => t + p.games, 0), updated_at: Date.now(), players, source: "badge_index" };
@@ -6216,16 +6138,66 @@ for (const b of BADGES_V2) { b.orig_name = b.name; b.orig_desc = b.desc; if (MED
 // It's in the lobby object. Each copy of the worker remembers it for half a minute and leaves it in the data centre's own cache for the next
 // copy, so a page hardly ever waits for it: what's there is used, and a newer one is fetched behind the visitor's back.
 const BOOK_MEM = { v: null, at: 0, busy: 0 };
-const bookTake = v => { if (v?.words && (v.rev || 0) >= (BOOK_MEM.v?.rev || 0)) BOOK_MEM.v = v; BOOK_MEM.at = Date.now(); return BOOK_MEM.v || NO_BOOK; };
-async function siteBook(env, want = 0) {
+const bookTake = v => { if (v?.words && (v.rev || 0) >= (BOOK_MEM.v?.rev || 0)) BOOK_MEM.v = v; BOOK_MEM.at = Date.now(); if (BOOK_MEM.v) BOOK_CLOSES.set(BOOK_MEM.v.book?.closes, BOOK_MEM.v.nums?.note_max); return BOOK_MEM.v || NO_BOOK; };
+async function siteBook(env, want = 0, hurry = false) {
   if (!env?.WAVE) return NO_BOOK; const near = `office:${isTestSite(env) ? "test" : "site"}`;
   if (!BOOK_MEM.v) { const v = await edgeGet(near); if (v?.words && !BOOK_MEM.v) BOOK_MEM.v = v; }
-  const v = BOOK_MEM.v, now = Date.now(), behind = want > (v?.rev || 0) && want < now / 1000 + 600 && now - BOOK_MEM.at > 1500;   // teacup just changed something (a cookie says so)
+  const v = BOOK_MEM.v, now = Date.now(), behind = want > (v?.rev || 0) && want < now / 1000 + 600 && now - BOOK_MEM.at > (hurry ? 250 : 1500);   // teacup just changed something (a cookie says so)
   if (v && !behind && (now - BOOK_MEM.at < 30000 || now - BOOK_MEM.busy < 5000)) return v;
   BOOK_MEM.busy = now;
   const ask = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/book").then(r => r.json()).then(b => edgePut(near, bookTake(b))).catch(() => {});
   if (v && !behind && env.CTX) env.CTX.waitUntil(ask); else await siteTimeout(ask, 1200, null);
   return BOOK_MEM.v || NO_BOOK;
+}
+// the house rules and who may do what, as teacup set them in the office. houseRule reads the copy this worker has at hand: ask siteBook() first where
+// it matters. Whoever asks is always read from the signed cookie, never from what the page says
+const houseRule = k => ruleOf(BOOK_MEM.v, k), allowed = async (env, what, u) => mayDo(await siteBook(env), what, u), NOT_YOURS = "teacup keeps that one for some of us. Ask him.";
+// ---- GAMES OFF THE BOOKS ----
+// A game teacup took out (his "off" list in the office: somebody threw it, say) stays in the match histories and in everyone's totals, just as
+// Valve counts it. But it gives no medals and counts on no board, in no record, award, average or yearbook. Rank is Valve's, so that stays too.
+//   offGames(env)      which ones: { set of match ids, key }. The key goes into everything that's remembered, so a change shows at once
+//   counted(raw, off)  a match list without them
+//   medalIndex(env)    the medal index without them (server/ledger.mjs). For whoever SHOWS medals; what's saved to KV is always the whole one
+//   offRows(env)       their rows, to take them out of totals that come added up from deadlock-api
+const OFF_MEM = { of: null, v: { set: new Set(), key: "" } };
+const offIn = B => { const o = B?.off || NO_BOOK.off; if (OFF_MEM.of !== o) { OFF_MEM.of = o; OFF_MEM.v = { set: new Set(Object.keys(o)), key: offKey(o) }; } return OFF_MEM.v; };
+const offGames = async env => offIn(await siteBook(env).catch(() => null));
+const counted = (raw, off) => off.set.size ? extractMatchList(raw).filter(m => !off.set.has(String(m.match_id))) : extractMatchList(raw);
+// The site's pages say which games are off the books as far as they know (&off=). If this copy of the worker knows otherwise, one of the two is
+// behind, so it's looked up before anything is answered. OFF_DATA: the answers it makes a difference to (the same list is in site/app.js)
+const OFF_DATA = /^type=(site_data|medal_case|weekly_report|site_board|almanac|match_data|off_games)\b/;
+const offAgree = async (env, say) => { if (say != null && say !== ((await offGames(env)).key || "0")) await siteBook(env, (BOOK_MEM.v?.rev || 0) + 1, true).catch(() => {}); };
+const LEDGER = "__ledger__";
+const ledgerAsk = async (env, what, body) => { const r = await env.WAVE.get(env.WAVE.idFromName(LEDGER)).fetch(`https://wave/ledger/${what}`, { method: "POST", body: JSON.stringify(body) }); if (!r.ok) throw new Error(`the ledger answered ${r.status}`); return r.json(); };
+const ledgerNeed = raw => ({ cursor: num(raw.cursor), mark: num(raw.recounted_at), games: Object.fromEntries(squadIds.map(id => [id, num(raw.stats?.[id]?.games)])) });
+const medalOrder = ids => { const at = new Map(BADGES_V2.map(b => [b.id, b])); return ids.filter(id => at.has(id)).sort((a, b) => at.get(b).order - at.get(a).order || at.get(a).i - at.get(b).i); };
+const OFF_IDX = { stamp: "", at: 0, idx: null, rows: {}, sure: false, busy: null };
+async function medalIndex(env, ctx, want = -1) {
+  const raw = await updateBadgeIndex(env, ctx, want), off = await offGames(env); if (!raw?.firsts || !off.set.size || !env.WAVE) return raw;
+  const stamp = `${num(raw.cursor)}:${num(raw.gap_filled)}:${num(raw.recounted_at)}:${off.key}`, M = OFF_IDX;
+  if (M.stamp === stamp && (M.sure || Date.now() - M.at < 60000)) return M.idx;
+  if (M.busy?.stamp !== stamp) M.busy = { stamp, p: ledgerAsk(env, "without", { off: [...off.set], want: lostWith(raw, off.set), ...ledgerNeed(raw) }).then(L => { Object.assign(M, { stamp, at: Date.now(), sure: L.sure, rows: Object.fromEntries(Object.entries(L.players).map(([id, P]) => [id, P.x.map(([mid, row]) => ({ match_id: String(mid), ...labRowObject(row) }))])), idx: Object.assign(withoutGames(raw, L, off.set, { rowObject: labRowObject, order: medalOrder }), { off: off.key }) }); return M.idx; }).finally(() => { M.busy = null; }) };
+  return siteTimeout(M.busy.p, 9000, M.stamp.endsWith(`:${off.key}`) && M.idx ? M.idx : raw);
+}
+// the 10-minute run keeps the rows complete, so they are there on the day a game is taken off the books
+const ledgerFill = async (env, raw) => { try { if (raw?.stats && env.WAVE) { const r = await siteTimeout(ledgerAsk(env, "fill", ledgerNeed(raw)), 20000, null); if (r?.short?.length) log("LEDGER", `rows still missing for ${r.short.map(id => SQUAD_MAP[id]).join(", ")}`); } } catch (e) { log("LEDGER ERR", e.message); } };
+const offRows = async (env, ctx) => { const off = await offGames(env); if (!off.set.size) return {}; await medalIndex(env, ctx); return OFF_IDX.stamp.endsWith(`:${off.key}`) ? OFF_IDX.rows : {}; };
+// is everything there to do without the games that are off right now? If the ledger didn't answer, what was worked out is good for a minute and is never saved
+const offSure = key => !key || (OFF_IDX.sure && OFF_IDX.stamp.endsWith(`:${key}`));
+// the newest game and which games are off the books: goes into the address of a picture, so a new one is drawn when either changes
+const picStamp = idx => idx?.off ? `${num(idx.cursor)}x${idx.off}` : num(idx?.cursor);
+// totals that come added up, without those games ([from, to): only what was played then)
+function lessRows(totals, rows, from = 0, to = Infinity) {
+  if (!totals || !Object.keys(rows).length) return totals; const out = { ...totals };
+  for (const [id, L] of Object.entries(rows)) {
+    const mine = L.filter(r => num(r.start) >= from && num(r.start) < to); if (!mine.length || !out[id]) continue; const t = out[id] = { ...out[id], heroes: out[id].heroes.map(h => ({ ...h })) }, cut = (k, v) => { if (t[k] != null) t[k] = Math.max(0, t[k] - num(v)); };
+    for (const r of mine) {
+      cut("kills", r.kills); cut("deaths", r.deaths); cut("assists", r.assists); cut("hero_damage", r.dmg); cut("obj_damage", r.obj); cut("last_hits", r.lh); cut("denies", r.denies); cut("souls_collected", r.nw); cut("games_won", r.won); cut("matches_played", 1); cut("time_played_s", r.dur_s); cut("mvp_count", r.mvp); cut("top3_count", r.mvp || r.key ? 1 : 0);
+      const h = t.heroes.find(x => x.hero_id === num(r.hero_id)); if (h) { h.matches = Math.max(0, h.matches - 1); h.wins = Math.max(0, h.wins - num(r.won)); h.kills -= num(r.kills); h.deaths -= num(r.deaths); h.assists -= num(r.assists); }
+    }
+    t.win_rate = t.matches_played > 0 ? ((t.games_won / t.matches_played) * 100).toFixed(2) : "0.00"; t.kda = Number(((t.kills + t.assists) / Math.max(1, t.deaths)).toFixed(2)); t.heroes.sort((a, b) => b.matches - a.matches || b.wins - a.wins);
+  }
+  return out;
 }
 async function applyMedalItems(env, force) {
   let o = memoryCache.get(MEDAL_ITEMS_KEY);
@@ -6952,6 +6924,7 @@ const BADGE_SHORT = {
   lane_won: "+3k lane at 10:00", careful: "win, ≤3 deaths", big_spender: "30k in one item type", rejuv_run: "every Rejuv, 2+ bosses",
   squad_night: "win with 3+ squad", first_blood: "first kill", pickpocket: "steal a Rejuv"
 };
+const medalText = b => b.orig_desc != null && b.desc !== b.orig_desc ? b.desc : BADGE_SHORT[b.id] || b.desc;   // teacup's own words for it come first (the office)
 // Hard safety cap per tier string (an embed description allows 4,096; all 4 embeds together 6,000).
 const ARCHIVE_TIER_CAP = 2400; // each tier goes in its own embed (4,096 max); all 4 together stay under Discord's 6,000
 function badgeHoldersFromIndex(idx, badgeId) {
@@ -6990,7 +6963,7 @@ function buildBadgeArchiveAll(idx) {
       const missing = squadIds.filter(id => !holders.some(h => h.account_id === id));
       const closest = holders.length ? null : closestToBadge(idx, b.id);
       badges.push({ id: b.id, name: b.name, tier, emoji: b.emoji, desc: b.desc, holder_count: holders.length, holders, closest });
-      const head = `${b.emoji} **${b.name}** ${BADGE_SHORT[b.id] || b.desc}`;
+      const head = `${b.emoji} **${b.name}** ${medalText(b)}`;
       if (holders.length === squadN) { everyone.push(b.name); continue; }
       // unclaimed: the closest player goes underneath in Discord's small grey subtext (-#),
       // by name not emote, so nobody mistakes it for having the badge
@@ -7065,7 +7038,7 @@ function buildBadgeArchivePlayer(idx, accountId) {
 }
 
 async function handleBadgeArchive(url, env, ctx, headers) {
-  const idx = await updateBadgeIndex(env, ctx, 0);
+  const idx = await medalIndex(env, ctx, 0);
   if (!idx?.cursor) return new Response(JSON.stringify({ error: "The badge record isn't built yet - open ?type=badge_lab once first." }), { status: 503, headers });
   const who = url.searchParams.get("player");
   if (who) {
@@ -7084,28 +7057,23 @@ function evenThumb(u) {
 
 
 // ============================================================
-// AUTOMATIC GAME POSTS (cron -> Discord webhook)
+// NEWS FOR DISCORD: what there is to tell (the cron and the site -> server/post.mjs -> the squad's channel)
 // ============================================================
-// Every cron run, new squad games (found by the badge-index scan) are checked:
-//   - an S-tier game (any squad member rated 90+, grade S- or better)  -> posted
-//   - a new Rare badge     -> posted, pings the player(s) who unlocked it
-//   - a new Legendary badge -> posted, pings @everyone
-// Webhook: Worker secret GAME_POST_WEBHOOK_URL (falls back to RANK_ALERT_WEBHOOK_URL).
-// First run only records a baseline (no backlog dump); games older than 12 h are skipped.
-// Max 3 posts per run so the cron stays inside the free plan's subrequest budget.
+// What a message says is written in server/wire.mjs, and teacup can put his own words in its place in the office. How it gets to Discord, and
+// that nothing is said twice, is server/post.mjs. This part finds the news and fills in the numbers. Every kind is off until teacup switches it
+// on, and only what happens after that is told:
+//   after a game    legendary, rare, great, low or game: one message, the first of them that's on and fits (gameNews)
+//   the cron        rank, milestone, weekly (Fridays, an hour after the week is closed), yearbook (New Year), memory (if its cover never came)
+//   right away      memory, table (the lobby object, when one of the five sits down), share (the five's own "Post to Discord" buttons)
 const PUBLIC_ORIGIN = "https://api.fairfaxstats.com";
-const GAME_POST_KEY = "game_posts:v1";
-const S_TIER_RATING = 90;
-const GAME_POST_MAX_AGE_S = 12 * 3600;
-
-function gamePostQualifies(entry) {
-  const s = entry.rows.some(r => r.rating >= S_TIER_RATING);
-  const tiers = entry.rows.flatMap(r => r.new.map(id => BADGES_V2.find(b => b.id === id)?.tier)).filter(Boolean);
-  return { s_tier: s, legendary: tiers.includes("legendary"), rare: tiers.includes("rare"), any: s || tiers.includes("legendary") || tiers.includes("rare") };
-}
+const NEWS_GAMES = ["legendary", "rare", "great", "low", "game"], NEWS_OLD = 12 * 3600;   // a game that turns up later than this isn't news any more
+const wireAsk = async (env, body) => { const r = await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/wire", { method: "POST", body: JSON.stringify(body) }); return r.json().catch(() => ({ error: "The post room didn't answer. Try again." })); };
+// since when teacup wants to hear about this (0: he doesn't): since he switched it on, and not from before he pasted the webhook
+const newsSince = (B, kind) => B?.hooked && B.posts?.[kind]?.on ? Math.max(num(B.posts[kind].on), num(B.hooked)) : 0;
 
 function gameImageUrls(matchId, accountId, origin = PUBLIC_ORIGIN) {
-  const svgUrl = `${origin}/?type=bento_svg&match_id=${matchId}${accountId ? `&highlight=${accountId}` : ""}&v=${CONFIG.CACHE_VERSION}`;
+  // (off the books: a picture of its own, without the medals. The image service keeps what it has seen once)
+  const svgUrl = `${origin}/?type=bento_svg&match_id=${matchId}${accountId ? `&highlight=${accountId}` : ""}&v=${CONFIG.CACHE_VERSION}${OFF_MEM.v.set.has(String(matchId)) ? "&out=1" : ""}`;
   return {
     image: `https://wsrv.nl/?url=${encodeURIComponent(svgUrl)}&w=2400&dpr=1&output=jpg&q=86`,
     page: `${origin}/?type=match_page&match_id=${matchId}${accountId ? `&player=${encodeURIComponent(SQUAD_MAP[accountId] || accountId)}` : ""}`
@@ -7125,215 +7093,61 @@ function squadTogether(entry) {
   return { names, short: joinNames(names), line: `**${joinNames(names)}** played together` };
 }
 
-// Every new squad game: a plain message, nobody pinged.
-// (S-tier / Rare / Legendary games get the special post from buildGamePost instead.)
-function buildNewGamePost(entry, idx, origin = PUBLIC_ORIGIN) {
-  const rows = [...entry.rows].sort((a, b) => b.rating - a.rating);
-  const name = id => SQUAD_MAP[id] || id;
-  const tg = squadTogether(entry);
-  const allWon = entry.rows.every(r => r.won === 1), allLost = entry.rows.every(r => r.won !== 1);
-  // Valve forgave it (someone on their team left): say so instead of "Defeat"
-  const result = entry.rows.every(r => r.ns) ? "Not scored (loss forgiven)" : allWon ? "Victory" : allLost ? "Defeat" : "Squad vs squad";
-  const emotes = rows.map(r => heroEmojiTag(r.hero_id)).filter(Boolean).join(" ");
-  const lines = [`${emotes ? emotes + " " : ""}**${result}** · ${fmtTime(entry.dur_s)}${entry.start ? ` · <t:${entry.start}:R>` : ""}`, tg.line, ""];
-  for (const r of rows) {
-    const gr = gradeFor(r.rating);
-    lines.push(`${heroEmojiTag(r.hero_id) ? heroEmojiTag(r.hero_id) + " " : ""}**${name(r.id)}** · ${heroName(r.hero_id)} · ${r.k}/${r.d}/${r.a} · **${Number(r.rating).toFixed(1)}%** ${gr.grade}`);
-  }
-  const n = entry.rows.reduce((c, r) => c + r.new.length, 0);
-  if (n) lines.push(`-# ${n} new badge${n > 1 ? "s" : ""} unlocked in this game`);
-  const { image, page } = gameImageUrls(entry.match_id, rows[0].id, origin);
-  return {
-    allowed_mentions: { parse: [] },
-    embeds: [{
-      title: `New game · ${tg.short}`, url: page,
-      description: lines.join("\n"),
-      color: allWon ? 3908957 : allLost ? 10038562 : 9807270,
-      image: { url: image },
-      footer: { text: `Match ${entry.match_id} · Fairfax Industries` },
-      timestamp: entry.start ? new Date(entry.start * 1000).toISOString() : undefined
-    }]
-  };
+// ---- a game ----
+// which messages a game is good for, the best news first
+function gameNews(entry) {
+  const tiers = new Set(entry.rows.flatMap(r => (r.new || []).map(id => BADGES_V2.find(b => b.id === id)?.tier))), rated = entry.rows.filter(r => r.rating != null);
+  const fits = { legendary: tiers.has("legendary"), rare: tiers.has("rare"), great: rated.some(r => r.rating >= houseRule("s_tier")), low: rated.some(r => !r.ns && r.rating <= houseRule("low_tier")), game: true }; return NEWS_GAMES.filter(k => fits[k]);
+}
+const NTH = ["First", "Second", "Third", "Fourth", "Fifth"], wirePct = v => Number(v).toFixed(1), wireWeek = (a, b) => { const d = s => new Date((s + LOCAL_TZ_OFFSET_S) * 1000), [x, y] = [d(a), d(b)], m = q => q.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" }); return m(x) === m(y) ? `${x.getUTCDate()} to ${y.getUTCDate()} ${m(y)}` : `${x.getUTCDate()} ${m(x)} to ${y.getUTCDate()} ${m(y)}`; };
+const wireDay = s => new Date((s + LOCAL_TZ_OFFSET_S) * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+const wireLine = r => `**${wkName(r.id)}** as ${heroName(r.hero_id)}, ${num(r.k)}/${num(r.d)}/${num(r.a)}${r.rating != null ? `, ${wirePct(r.rating)}% (${gradeFor(num(r.rating)).grade})` : ""}`;
+const wireResult = r => r.ns ? "game that wasn't scored" : r.won === 1 || r.won === true ? "win" : "loss";
+function wireGame(entry, idx, kind, origin = PUBLIC_ORIGIN) {
+  const rows = [...entry.rows].sort((a, b) => num(b.rating) - num(a.rating)), got = rows.flatMap(r => (r.new || []).map(id => ({ r, b: BADGES_V2.find(b => b.id === id) }))).filter(x => x.b).sort((x, y) => y.b.order - x.b.order);
+  const big = got.filter(x => x.b.tier === kind), who = [...new Set(big.map(x => x.r.id))], focus = big[0]?.r || (kind === "low" ? rows.filter(r => r.rating != null && !r.ns).at(-1) : null) || rows[0], first = x => Object.entries(idx?.firsts || {}).filter(([id, f]) => id !== String(x.r.id) && f[x.b.id] && num(f[x.b.id][0]) < num(entry.match_id)).length;
+  const medal = x => `${who.length > 1 ? `${wkName(x.r.id)}: ` : ""}**${x.b.name}** (${medalText(x.b)}). ${NTH[first(x)] || "Another"} of us to get it.`, rest = got.filter(x => !big.includes(x)), more = [...new Set(rest.map(x => x.r.id))].map(id => `${wkName(id)} got ${joinNames(rest.filter(x => x.r.id === id).map(x => `${x.b.name} (${medalText(x.b)})`))}`);
+  const won = entry.rows.filter(r => r.won === 1 && !r.ns).length, lost = entry.rows.filter(r => r.won !== 1 && !r.ns).length, how = !won && !lost ? ["Not scored", "#6A5E4C"] : won && lost ? ["Us against us", "#D4A62A"] : won ? ["Won", "#2F6B3F"] : ["Lost", "#9A2B22"], tg = squadTogether(entry), n = big.length, count = ["", "a", "two", "three", "four", "five", "six"][n] || n;
+  return { v: { player: joinNames((who.length ? who : [focus.id]).map(wkName)), hero: heroName(focus.hero_id), kda: `${num(focus.k)}/${num(focus.d)}/${num(focus.a)}`, rating: focus.rating != null ? wirePct(focus.rating) : "", grade: focus.rating != null ? gradeFor(num(focus.rating)).grade : "", result: wireResult(focus), length: fmtTime(num(entry.dur_s)), match: String(entry.match_id),
+      lines: rows.map(wireLine).join("\n"), others: rows.filter(r => r !== focus).map(wireLine).join("\n"), players: won && lost ? tg.short : joinNames(tg.names), outcome: how[0], what: n ? `${count} ${kind} medal${n > 1 ? "s" : ""}` : "", medal: joinNames(big.map(x => x.b.name)), medals: [...big.map(medal), ...(more.length ? [`${big.length ? "Also new" : "New medals"}: ${more.join("; ")}.`] : [])].join("\n") },
+    url: `${SITE_ORIGIN}/match/${entry.match_id}/${encodeURIComponent(wkName(focus.id).toLowerCase())}`, pic: [gameImageUrls(entry.match_id, focus.id, origin).image], c: kind === "game" ? how[1] : "", at: entry.start || undefined, who: (kind === "game" ? entry.rows.map(r => r.id) : who.length ? who : [focus.id]).map(id => SQUAD_DISCORD_IDS[id]).filter(Boolean) };
+}
+// new squad games, oldest first, three at most each time: the rest go out with the next run
+async function newsGames(env, idx) {
+  const B = await siteBook(env), now = Date.now() / 1000, on = k => newsSince(B, k); if (!idx || !NEWS_GAMES.some(on)) return;
+  const L = [...(idx.recent || [])].filter(e => e.start && !e.off).sort((a, b) => a.match_id - b.match_id).map(e => ({ e, end: e.start + num(e.dur_s) })).filter(x => x.end > now - NEWS_OLD).map(x => ({ ...x, key: `game:${x.e.match_id}`, kind: gameNews(x.e).find(k => on(k) && x.end > on(k)) })).filter(x => x.kind); if (!L.length) return;
+  const { keys = [] } = await wireAsk(env, { a: "fresh", keys: L.map(x => x.key) }); for (const x of L.filter(x => keys.includes(x.key)).slice(0, 3)) { const r = await wireAsk(env, { a: "send", kind: x.kind, key: x.key, x: wireGame(x.e, idx, x.kind) }); if (r.error) { log("NEWS", `${x.key}: ${r.error}`); if (r.later) break; } }
 }
 
-// The post a game gets: the special one (S-tier / Rare / Legendary, with pings) or the plain new-game one.
-function postForGame(entry, idx, env) {
-  const q = gamePostQualifies(entry);
-  if (q.any) return { kind: "special", payload: buildGamePost(entry, idx), hook: env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL };
-  if (env.NEW_GAME_POSTS === "off") return null;
-  return { kind: "new_game", payload: buildNewGamePost(entry, idx), hook: env.NEW_GAME_WEBHOOK_URL || env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL };
+// ---- a rank ----
+function wireRank(id, prev, curr, idx, origin = PUBLIC_ORIGIN) {
+  const up = curr.rank > prev.rank || (curr.rank === prev.rank && curr.subrank > prev.subrank);
+  return { v: { player: wkName(id), moved: !num(prev.rank) ? "got placed at" : up ? "climbed to" : "fell to", rank: curr.rank_name, before: prev.rank_name, points: curr.rank_points != null ? num(curr.rank_points).toLocaleString("en-US") : "" },
+    url: `${SITE_ORIGIN}/boards/rank`, pic: [posterImageUrl(origin, "type=leaderboard_svg&board=rank", picStamp(idx), { bucketMs: 1800000 })], thumb: rankPicture(curr.rank), c: up ? "#2F6B3F" : "#9A2B22", at: Math.floor(num(curr.ts) / 1000), who: [SQUAD_DISCORD_IDS[id]].filter(Boolean) };
+}
+// our own copy of the badge (deadlock.wiki doesn't show its pictures anywhere else); the lowest one we don't have comes through the picture service
+const rankPicture = r => RANK_NAMES[r] ? RANK_NAMES[r] === "Initiate" ? `https://wsrv.nl/?url=${encodeURIComponent(RANK_BADGE_IMAGES[r])}&w=120&output=png` : `${BASE_URL}${RANK_NAMES[r]}.png` : undefined;
+const rankMoved = (a, b) => !!a && !!b && num(b.rank) > 0 && (a.rank !== b.rank || a.subrank !== b.subrank);       // (a season that starts over takes everybody's rank away: that's no news)
+async function newsRank(env, id, history, idx) {
+  const on = newsSince(await siteBook(env), "rank"), [prev, curr] = (Array.isArray(history) ? history : []).slice(-2); if (!on || !rankMoved(prev, curr) || curr.ts / 1000 < Math.max(on, Date.now() / 1000 - NEWS_OLD)) return;
+  const r = await wireAsk(env, { a: "send", kind: "rank", key: `rank:${id}:${curr.ts}`, x: wireRank(id, prev, curr, idx) }); if (r.error) log("NEWS", `rank ${id}: ${r.error}`);
 }
 
-function buildGamePost(entry, idx, origin = PUBLIC_ORIGIN) {
-  const q = gamePostQualifies(entry);
-  const byId = id => BADGES_V2.find(b => b.id === id);
-  const rows = [...entry.rows].sort((a, b) => b.rating - a.rating);
-  const unlocks = rows.flatMap(r => r.new.map(id => ({ r, b: byId(id) }))).filter(x => x.b)
-    .sort((x, y) => y.b.order - x.b.order);
-  const big = unlocks.filter(x => x.b.tier === "legendary" || x.b.tier === "rare");
-  const focus = big[0]?.r || rows[0];
-  const name = id => SQUAD_MAP[id] || id;
-  const won = focus.won === 1;
-  const g = gradeFor(focus.rating);
-
-  const title = q.legendary ? `🟡 LEGENDARY UNLOCKED · ${name(big[0].r.id)} — ${big[0].b.name}`
-    : q.rare ? `🔴 RARE UNLOCKED · ${name(big[0].r.id)} — ${big[0].b.name}${big.length > 1 ? ` +${big.length - 1}` : ""}`
-    : `⭐ S-TIER GAME · ${name(focus.id)} — ${Number(focus.rating).toFixed(1)} ${g.grade}`;
-
-  const lines = [`**${focus.ns ? "Not scored" : won ? "Victory" : "Defeat"}** · ${fmtTime(entry.dur_s)}`, squadTogether(entry).line];
-  for (const r of rows) {
-    const gr = gradeFor(r.rating);
-    lines.push(`${heroEmojiTag(r.hero_id) ? heroEmojiTag(r.hero_id) + " " : ""}**${name(r.id)}** · ${heroName(r.hero_id)} · ${r.k}/${r.d}/${r.a} · **${Number(r.rating).toFixed(1)}** ${gr.grade}${r.rating >= S_TIER_RATING ? " ⭐" : ""}`);
-  }
-  if (big.length) {
-    lines.push("");
-    for (const { r, b } of big) {
-      const earlier = Object.entries(idx?.firsts || {}).filter(([id, f]) => id !== r.id && f[b.id] && f[b.id][0] < entry.match_id).length;
-      lines.push(`${b.emoji} **${b.name}** — ${BADGE_SHORT[b.id] || b.desc} · ${name(r.id)} · ${earlier === 0 ? "🥇 first in the squad" : `${ordinal(earlier + 1)} in the squad`}`);
-    }
-  }
-  const small = unlocks.length - big.length;
-  if (small > 0) {
-    const c = t => unlocks.filter(x => x.b.tier === t).length;
-    lines.push(`-# +${small} more new badge${small > 1 ? "s" : ""}${c("uncommon") ? ` · 🔵 ${c("uncommon")}` : ""}${c("common") ? ` · 🟢 ${c("common")}` : ""}`);
-  }
-
-  const rarePeople = [...new Set(big.filter(x => x.b.tier === "rare").map(x => x.r.id))].map(discordMention).filter(Boolean);
-  const content = q.legendary ? "@everyone" : q.rare ? rarePeople.join(" ") : "";
-  const { image, page } = gameImageUrls(entry.match_id, focus.id, origin);
-  return {
-    content: content || undefined,
-    allowed_mentions: { parse: q.legendary ? ["everyone", "users"] : ["users"] },
-    embeds: [{
-      title, url: page,
-      description: lines.join("\n"),
-      color: q.legendary ? BADGE_TIER_INT.legendary : q.rare ? BADGE_TIER_INT.rare : 0x18C8F0,
-      image: { url: image },
-      footer: { text: `Match ${entry.match_id} · Fairfax Industries` },
-      timestamp: entry.start ? new Date(entry.start * 1000).toISOString() : undefined
-    }]
-  };
+// Every line of the report without its little pictures, and with commas instead of dots: that's how the messages are written
+const wireWords = s => String(s ?? "").replace(/<a?:\w+:\d+> ?/g, "").replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\uFE0F\u200D]+ ?/gu, "").replace(/\*\* — /g, "**: ").replace(/ — /g, ", ").replace(/ · /g, ", ").replace(/ - /g, ", ").replace(/^-# /gm, "").replace(/[ \t]+$/gm, "");
+function wireWeekly(rep, origin = PUBLIC_ORIGIN, stamp = 0) {
+  const T = rep.summary || {}, line = a => a ? `${wireWords(a.line)}.`.replace(/([.!?])\.$/, "$1") : "", imgs = weeklyImageUrls(rep.week, origin, stamp);
+  return { v: { week: wireWeek(rep.start, rep.end - 1), games: String(num(T.games)), won: String(num(T.wins)), lost: String(num(T.losses)), hours: String(Math.round(num(T.secs) / 3600)), best: line(rep.awards?.[0]), worst: line(rep.funny_awards?.[0]), awards: (rep.awards || []).map(line).join("\n"), shame: (rep.funny_awards || []).map(line).join("\n"), squad: wireWords(rep.players_text) },
+    url: `${SITE_ORIGIN}/weekly${rep.week === "current" ? "/current" : ""}`, pic: [imgs.report, imgs.funny], at: rep.end };
 }
 
-// ---- BotGhost route ----------------------------------------------------------
-// When the Worker secrets BOTGHOST_WEBHOOK_URL + BOTGHOST_API_KEY are set, game posts go to a
-// BotGhost webhook event instead of a Discord webhook, so the BOT itself sends the message
-// (its hero emotes work, and it looks like every other bot message). The post is handed over
-// as BotGhost variables that the custom event's "send message" action uses:
-//   {post_content} pings (empty for plain posts)   {post_title}   {post_description}
-//   {post_color} embed colour (number)   {post_color_hex}   {post_image} match image link
-//   {post_url} match page link   {post_footer}   {post_kind} new_game / special / weekly   {post_match_id}
-//   {post_image_2} second image (weekly only: the Hall of Fame & Shame)
-const viaBotGhost = env => !!(env.BOTGHOST_WEBHOOK_URL && env.BOTGHOST_API_KEY);
-function botGhostVariables(kind, payload) {
-  const e = payload.embeds?.[0] || {};
-  const v = {
-    post_kind: kind, post_content: payload.content || "", post_title: e.title || "", post_description: e.description || "",
-    post_color: String(e.color ?? ""), post_color_hex: e.color != null ? "#" + Number(e.color).toString(16).padStart(6, "0").toUpperCase() : "",
-    post_image: e.image?.url || "", post_image_2: payload.embeds?.[1]?.image?.url || "", post_url: e.url || "", post_footer: e.footer?.text || "",
-    post_match_id: String((e.footer?.text || "").match(/Match (\d+)/)?.[1] || "")
-  };
-  return Object.entries(v).map(([k, val]) => ({ name: k, variable: `{${k}}`, value: val }));
-}
-async function sendGamePost(env, kind, hook, payload, as = kind) {
-  const mine = (await siteBook(env)).posts[as]; if (mine?.off) return true;   // switched off in the office: counts as sent, so it isn't sent later either
-  payload = dressPost(mine, payload);
-  const warm = payload.embeds?.[0]?.image?.url;
-  if (!viaBotGhost(env)) return postToWebhook(hook, payload, warm);
-  if (warm) { try { await fetch(warm, { cf: { cacheTtl: 3600 } }); } catch (e) {} }
-  // the Friday report can have its own BotGhost event (two images): BOTGHOST_WEEKLY_WEBHOOK_URL
-  const target = kind === "weekly" && env.BOTGHOST_WEEKLY_WEBHOOK_URL ? env.BOTGHOST_WEEKLY_WEBHOOK_URL : env.BOTGHOST_WEBHOOK_URL;
-  const res = await fetch(target, { method: "POST", headers: { "Content-Type": "application/json", "Authorization": env.BOTGHOST_API_KEY },
-    body: JSON.stringify({ variables: botGhostVariables(kind, payload) }) });
-  return res.ok;
-}
-
-async function postToWebhook(hook, payload, warmImage) {
-  // warm the image first, so Discord finds it ready instead of timing out on the first render
-  if (warmImage) { try { await fetch(warmImage, { cf: { cacheTtl: 3600 } }); } catch (e) {} }
-  const res = await fetch(hook, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-  return res.ok;
-}
-
-async function runGamePosts(env, ctx, idx) {
-  const hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL || env.NEW_GAME_WEBHOOK_URL;
-  const kv = env.DEADLOCK_KV || env.KV;
-  if ((!hook && !viaBotGhost(env)) || !kv || !idx) return { skipped: !hook && !viaBotGhost(env) ? "no webhook set" : "no index" };
-  let state = null;
-  try { state = JSON.parse((await kv.get(GAME_POST_KEY)) || "null"); } catch (e) {}
-  const recent = [...(idx.recent || [])].sort((a, b) => a.match_id - b.match_id);
-  if (!state) {
-    // first run: baseline only, so the channel doesn't get a pile of old games
-    state = { last: recent.at(-1)?.match_id || idx.cursor || 0, posted: [] };
-    await kv.put(GAME_POST_KEY, JSON.stringify(state));
-    return { baseline: state.last };
-  }
-  const now = Date.now() / 1000;
-  let posted = 0, changed = false;
-  for (const e of recent.filter(x => x.match_id > state.last)) {
-    const post = postForGame(e, idx, env);
-    if (post && (post.hook || viaBotGhost(env)) && (!e.start || now - e.start < GAME_POST_MAX_AGE_S)) {
-      if (posted >= 3) break; // the rest go out next run
-      const ok = await sendGamePost(env, post.kind, post.hook, post.payload);
-      if (!ok) break; // retry next run
-      posted++;
-      state.posted = [...(state.posted || []), e.match_id].slice(-30);
-    }
-    state.last = e.match_id; changed = true;
-  }
-  if (changed) await kv.put(GAME_POST_KEY, JSON.stringify(state));
-  return { posted, last: state.last };
-}
-
-// ?type=game_posts                     - status: webhook set?, last posted, the recent games and which qualify
-// ?type=game_posts&preview=<match_id>  - the exact message that game would post (nothing is sent)
-// ?type=game_posts&test=1              - sends the newest qualifying game to the webhook now, marked TEST (once per 10 min)
+// ?type=game_posts                 which message each of the last games is good for, and which of them are switched on. Nothing is sent from here
+// ?type=game_posts&preview=<id>    the message a game would get, as Discord gets it (or &preview=latest)
 async function handleGamePosts(url, env, ctx, headers) {
-  const kv = env.DEADLOCK_KV || env.KV;
-  const idx = await updateBadgeIndex(env, ctx, 0);
-  const hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL || env.NEW_GAME_WEBHOOK_URL;
-  const recent = [...(idx?.recent || [])].sort((a, b) => b.match_id - a.match_id);
-  const pv = url.searchParams.get("preview");
-  const wantPlain = url.searchParams.get("kind") === "new_game"; // &kind=new_game forces the plain new-game message
-  const pick = e => wantPlain ? { kind: "new_game", payload: buildNewGamePost(e, idx) } : (postForGame(e, idx, env) || { kind: "new_game", payload: buildNewGamePost(e, idx) });
-  if (pv) {
-    const e = pv === "latest" ? recent[0] : recent.find(x => String(x.match_id) === pv);
-    if (!e) return new Response(JSON.stringify({ error: `Match ${pv} isn't in the recent games list (it keeps the last 25 squad games).` }), { status: 404, headers });
-    const p = pick(e);
-    return new Response(JSON.stringify({ kind: p.kind, ...p.payload, botghost_variables: Object.fromEntries(botGhostVariables(p.kind, p.payload).map(x => [x.variable, x.value])) }), { headers });
-  }
-  if (url.searchParams.get("test") === "1") {
-    if (!hook && !viaBotGhost(env)) return new Response(JSON.stringify({ error: "No webhook yet - add BOTGHOST_WEBHOOK_URL + BOTGHOST_API_KEY (or GAME_POST_WEBHOOK_URL) as Worker secrets first." }), { status: 400, headers });
-    const last = Number((kv && await kv.get("game_posts:last_test")) || 0);
-    if (Date.now() - last < 10 * 60 * 1000) return new Response(JSON.stringify({ error: "A test was sent in the last 10 minutes - try again shortly." }), { status: 429, headers });
-    const e = wantPlain ? recent[0] : (recent.find(x => gamePostQualifies(x).any) || recent[0]);
-    if (!e) return new Response(JSON.stringify({ error: "No recent squad games to test with yet." }), { status: 404, headers });
-    const p = pick(e), payload = p.payload;
-    payload.content = "🧪 **TEST POST** (nobody was pinged)";
-    payload.allowed_mentions = { parse: [] };
-    const testHook = p.kind === "new_game" ? (env.NEW_GAME_WEBHOOK_URL || hook) : hook;
-    const ok = await sendGamePost(env, p.kind, testHook, payload);
-    if (kv) await kv.put("game_posts:last_test", String(Date.now()));
-    return new Response(JSON.stringify({ sent: ok, match_id: e.match_id }), { headers });
-  }
-  let state = null;
-  try { state = JSON.parse((kv && await kv.get(GAME_POST_KEY)) || "null"); } catch (e) {}
-  return new Response(JSON.stringify({
-    webhook_set: !!hook || viaBotGhost(env),
-    sending_via: viaBotGhost(env) ? "BotGhost webhook event (BOTGHOST_WEBHOOK_URL)" : hook ? "Discord channel webhook" : "nothing yet - no webhook secret set",
-    webhook_secret_used: env.GAME_POST_WEBHOOK_URL ? "GAME_POST_WEBHOOK_URL" : env.RANK_ALERT_WEBHOOK_URL ? "RANK_ALERT_WEBHOOK_URL (fallback)" : env.NEW_GAME_WEBHOOK_URL ? "NEW_GAME_WEBHOOK_URL" : null,
-    new_game_posts: env.NEW_GAME_POSTS === "off" ? "off (NEW_GAME_POSTS = off)" : `on${env.NEW_GAME_WEBHOOK_URL ? " - own channel (NEW_GAME_WEBHOOK_URL)" : ""}`,
-    rules: `Every new squad game (Street Brawl not included) gets one post. A plain "new game" message (who played, who with, nobody pinged) - or, if someone rates ${S_TIER_RATING}+ (S- or better) or unlocks a Rare / Legendary, the special post instead (Rare pings the player, Legendary pings @everyone). Checked every cron run (~10 min).`,
-    last_checked_match: state?.last ?? null,
-    recently_posted: state?.posted ?? [],
-    recent_games: recent.slice(0, 10).map(e => {
-      const q = gamePostQualifies(e);
-      return { match_id: e.match_id, when: e.start ? new Date(e.start * 1000).toUTCString() : null,
-        players: e.rows.map(r => `${SQUAD_MAP[r.id]} ${Number(r.rating).toFixed(1)}`).join(", "),
-        together: squadTogether(e).short,
-        post: q.any ? `special (${[q.legendary && "Legendary", q.rare && "Rare", q.s_tier && "S-tier"].filter(Boolean).join(" + ")})` : env.NEW_GAME_POSTS === "off" ? "none" : "new game" };
-    })
-  }), { headers: { ...headers, "Cache-Control": "no-store" } });
+  const [idx, B] = await Promise.all([medalIndex(env, ctx, 0), siteBook(env)]), recent = [...(idx?.recent || [])].sort((a, b) => b.match_id - a.match_id), pv = url.searchParams.get("preview"), out = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...headers, "Cache-Control": "no-store" } });
+  if (pv) { const e = pv === "latest" ? recent[0] : recent.find(x => String(x.match_id) === pv); if (!e) return out({ error: `Match ${pv} isn't in the recent games list (it keeps the last 25 squad games).` }, 404); const kind = gameNews(e)[0]; return out({ kind, ...wirePost(kind, B.posts?.[kind], wireGame(e, idx, kind)) }); }
+  return out({ sending: !!B.hooked, switched_on: Object.keys(WIRE).filter(k => newsSince(B, k)), rules: `One message a game, the first of these that's switched on in the office and fits: a legendary medal, a rare medal, a rating of ${houseRule("s_tier")}% or more, a rating of ${houseRule("low_tier")}% or less, any other game. Looked at every ten minutes.`,
+    recent_games: recent.slice(0, 10).map(e => ({ match_id: e.match_id, when: e.start ? new Date(e.start * 1000).toUTCString() : null, players: e.rows.map(r => `${wkName(r.id)} ${wirePct(num(r.rating))}`).join(", "), together: squadTogether(e).short, good_for: gameNews(e)[0], would_send: gameNews(e).find(k => newsSince(B, k)) || null })) });
 }
 
 
@@ -7854,10 +7668,10 @@ async function buildPosterSvg(board, env, ctx, opts = {}) {
     title = "THE SQUAD";
     sub = "Rank · average rating · badges · best game this week";
     for (const r of rankLb) want[`r:${r.account_id}`] = { url: r.rank_image, w: 128 };
-    const [st, badgesLb, idx] = await Promise.all([readBestGames(env), buildBadgesLeaderboard(env, ctx), updateBadgeIndex(env, ctx, -1)]);
+    const [st, badgesLb, idx] = await Promise.all([readBestGames(env), buildBadgesLeaderboard(env, ctx), medalIndex(env, ctx)]);
     const weekAgo = Date.now() / 1000 - 7 * 86400;
     const weekBest = {};
-    for (const e of idx?.recent || []) if (!e.start || e.start >= weekAgo) for (const r of e.rows) if (!weekBest[r.id] || r.rating > weekBest[r.id].rating) weekBest[r.id] = { ...r, match_id: e.match_id };
+    for (const e of idx?.recent || []) if (!e.off && (!e.start || e.start >= weekAgo)) for (const r of e.rows) if (!weekBest[r.id] || r.rating > weekBest[r.id].rating) weekBest[r.id] = { ...r, match_id: e.match_id };
     const order = rankLb.length ? rankLb.map(r => r.account_id) : squadIds;
     rows = order.map(id => {
       const rk = rankLb.find(r => r.account_id === id) || {};
@@ -7882,7 +7696,7 @@ async function buildPlayerCardSvg(accountId, env, ctx) {
   const kit = posterKit();
   const { K, T, cut, pic, seal, rays, bar, badgeTag, SERIF } = kit;
   const [rankLb, totalsRes, st, idx, histRes, hx] = await Promise.all([
-    getCachedLeaderboard("rank", env, ctx).catch(() => []), getSquadLifetimeTotals(env, ctx).catch(() => ({})), readBestGames(env), updateBadgeIndex(env, ctx, -1),
+    getCachedLeaderboard("rank", env, ctx).catch(() => []), getSquadLifetimeTotals(env, ctx).catch(() => ({})), readBestGames(env), medalIndex(env, ctx),
     freshHistory(accountId, env, ctx).catch(() => ({})), hxRowsFor(accountId, env, ctx).catch(() => null)
   ]);
   // games / win rate / KDA: the career numbers the profile shows (on record, forgiven games neither won nor lost)
@@ -7983,7 +7797,7 @@ async function buildPlayerCardSvg(accountId, env, ctx) {
   flexes.forEach((f, i) => {
     const ty = y + 34 + i * 56;
     const tg = badgeTag(fx, ty, { ...f.b, text: BADGE_TIERS[f.b.tier].text }, 44, 23, rx + rw - fx - 260);
-    s += tg.s + T(fx + tg.w + 16, ty + 21, BADGE_SHORT[f.b.id] || f.b.desc, { size: 20, fill: K.ink })
+    s += tg.s + T(fx + tg.w + 16, ty + 21, medalText(f.b), { size: 20, fill: K.ink })
       + T(fx + tg.w + 16, ty + 42, f.holders === 1 ? "only you have it" : `${f.holders} of ${squadIds.length} have it`, { font: SERIF, italic: true, weight: "normal", size: 19, fill: K.muted });
   });
   if (!flexes.length) s += T(fx, y + 60, "No badges yet.", { font: SERIF, italic: true, weight: "normal", size: 26, fill: K.muted });
@@ -8196,19 +8010,19 @@ const wkNames = ids => joinNames(ids.map(wkName));
 // The post text and both images all need the same report, so it's worked out once and kept:
 // 10 minutes for the week in progress, an hour for a finished week.
 async function buildWeeklyReport(env, ctx, which = "last") {
-  const memoKey = `weekly_report_memo:${which}:${getLastFridayCheckpointSeconds()}`;
+  const offs = (await offGames(env)).key, memoKey = `weekly_report_memo:${which}:${getLastFridayCheckpointSeconds()}:${offs}`;
   const memo = memoryCache.get(memoKey);
   const stamp = `${num(BADGE_INDEX_MEM?.cursor)}:${num(BADGE_INDEX_MEM?.gap_filled)}`; // a gap-filled game changes the week too
   if (memo && Date.now() - memo.t < (which === "current" ? 600000 : 3600000) && memo.cursor === stamp) return memo.rep;
   const rep = await computeWeeklyReport(env, ctx, which);
-  if (rep.log_complete) memoryCache.set(memoKey, { t: Date.now(), cursor: stamp, rep });
+  if (rep.log_complete && offSure(offs)) memoryCache.set(memoKey, { t: Date.now(), cursor: stamp, rep });
   return rep;
 }
 async function computeWeeklyReport(env, ctx, which = "last") {
   const kv = env.DEADLOCK_KV || env.KV;
   const lastFri = getLastFridayCheckpointSeconds(), nowS = Math.floor(Date.now() / 1000);
   const [S, E] = which === "current" ? [lastFri, nowS] : [lastFri - WEEK_S, lastFri];
-  const idx = await updateBadgeIndex(env, ctx, -1);
+  const idx = await medalIndex(env, ctx), off = await offGames(env);
   const [log, hist, postState] = await Promise.all([
     seedWeekLog(env, ctx, idx),
     Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, historyUrl(id), CONFIG.TTL.HISTORY, env, ctx, false).catch(() => ({})))),
@@ -8224,7 +8038,7 @@ async function computeWeeklyReport(env, ctx, which = "last") {
       startOf.set(String(m.match_id), st);
       if (notScored(m.player_match_outcome)) nsRows.add(`${id}:${m.match_id}`);
       if (st < S || st >= E) continue;
-      if (isStreetBrawlMatch(m)) { brawls[id] = (brawls[id] || 0) + 1; brawlIds.add(String(m.match_id)); }
+      if (isStreetBrawlMatch(m) && !off.set.has(String(m.match_id))) { brawls[id] = (brawls[id] || 0) + 1; brawlIds.add(String(m.match_id)); }
       if (isRankedMatch(m) && !notScored(m.player_match_outcome)) { rankedN[id] = (rankedN[id] || 0) + 1; if (Number.isFinite(m.ranked_delta)) rp[id] = (rp[id] || 0) + m.ranked_delta; }
     }
   });
@@ -8232,7 +8046,7 @@ async function computeWeeklyReport(env, ctx, which = "last") {
   // in the week: not in the record, the ratings, the awards or the hours. It's counted on its own.
   let notScoredGames = 0;
   const games = Object.values(log.games).map(g => ({ ...g, s: g.s || startOf.get(String(g.id)) || 0 }))
-    .filter(g => g.s >= S && g.s < E).sort((a, b) => a.id - b.id)
+    .filter(g => g.s >= S && g.s < E && !off.set.has(String(g.id))).sort((a, b) => a.id - b.id)
     .map(g => ({ ...g, rows: g.r.map(([id, row]) => ({ id: String(id), ...labRowObject(row) })).filter(r => !r.ns && !nsRows.has(`${r.id}:${g.id}`)) }))
     .filter(g => g.rows.length || (notScoredGames++, false));
   const weekIds = new Set(games.map(g => g.id));
@@ -8417,28 +8231,20 @@ function buildWeeklyPost(rep, origin = PUBLIC_ORIGIN, stamp = 0) {
   };
 }
 
-// cron: posts last week's report once, an hour after the Friday checkpoint (late games get scanned first)
-async function runWeeklyPost(env, ctx, idx) {
-  const kv = env.DEADLOCK_KV || env.KV;
-  const hook = env.WEEKLY_WEBHOOK_URL || env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL;
-  if (!kv || (!hook && !viaBotGhost(env)) || env.WEEKLY_POSTS === "off") return { skipped: true };
-  const lastFri = getLastFridayCheckpointSeconds(), now = Date.now() / 1000;
-  if (now - lastFri < 3600 || now - lastFri > 36 * 3600) return { waiting: true };
-  let state = null;
-  try { state = JSON.parse((await kv.get(WEEKLY_POST_KEY)) || "null"); } catch (e) {}
-  if (state?.posted_for === lastFri) return { already: true };
-  const log = await seedWeekLog(env, ctx, idx);
-  if (!log.seed?.done) return { seeding: log.seed };
-  const rep = await buildWeeklyReport(env, ctx, "last");
-  const ok = await sendGamePost(env, "weekly", hook, buildWeeklyPost(rep, PUBLIC_ORIGIN, lastFri));
-  if (ok) await kv.put(WEEKLY_POST_KEY, JSON.stringify({ posted_for: lastFri, summary: rep.summary, prev_summary: state?.posted_for === lastFri - WEEK_S ? state.summary : (state?.summary ?? null) }));
-  return { posted: ok };
+// cron: an hour after the Friday checkpoint, when the late games are in. The week's totals are written down once, so the next report can compare
+// itself with them, and the paper goes out to Discord (when teacup switched it on before it was due)
+async function newsWeekly(env, ctx, idx) {
+  const kv = env.DEADLOCK_KV || env.KV, lastFri = getLastFridayCheckpointSeconds(), now = Date.now() / 1000; if (!kv || now - lastFri < 3600 || now - lastFri > 36 * 3600) return;
+  let state = null; try { state = JSON.parse((await kv.get(WEEKLY_POST_KEY)) || "null"); } catch (e) {}
+  const on = newsSince(await siteBook(env), "weekly"), key = `weekly:${lastFri}`, due = on && on <= lastFri + 3600 && (await wireAsk(env, { a: "fresh", keys: [key] })).keys?.length; if (state?.posted_for === lastFri && !due) return;
+  if (!(await seedWeekLog(env, ctx, idx)).seed?.done) return; const rep = await buildWeeklyReport(env, ctx, "last");
+  if (state?.posted_for !== lastFri) await kv.put(WEEKLY_POST_KEY, JSON.stringify({ posted_for: lastFri, summary: rep.summary, prev_summary: state?.summary ?? null }));
+  if (due) { const r = await wireAsk(env, { a: "send", kind: "weekly", key, x: wireWeekly(rep, PUBLIC_ORIGIN, lastFri) }); if (r.error) log("NEWS", `weekly: ${r.error}`); }
 }
 
 // ?type=weekly_report                    - last week's report (text for the bot + image links)
 // ?type=weekly_report&week=current       - this week so far
 // ?type=weekly_report&player=zes         - one player's week
-// ?type=weekly_report&test=1             - send last week's report to the channel now, marked TEST (once per 10 min)
 async function handleWeeklyReport(url, env, ctx, headers) {
   const which = url.searchParams.get("week") === "current" ? "current" : "last";
   const rep = await buildWeeklyReport(env, ctx, which);
@@ -8450,17 +8256,6 @@ async function handleWeeklyReport(url, env, ctx, headers) {
     return new Response(JSON.stringify(weeklyPlayerView(rep, id, url.origin)), { headers: { ...headers, "Cache-Control": "no-store" } });
   }
   const post = buildWeeklyPost(rep, url.origin, stamp);
-  if (url.searchParams.get("test") === "1") {
-    const kv = env.DEADLOCK_KV || env.KV;
-    const hook = env.WEEKLY_WEBHOOK_URL || env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL;
-    if (!hook && !viaBotGhost(env)) return new Response(JSON.stringify({ error: "No webhook set yet." }), { status: 400, headers });
-    const last = Number((kv && await kv.get("weekly_post:last_test")) || 0);
-    if (Date.now() - last < 10 * 60 * 1000) return new Response(JSON.stringify({ error: "A test was sent in the last 10 minutes - try again shortly." }), { status: 429, headers });
-    post.content = "🧪 **TEST POST**";
-    const ok = await sendGamePost(env, "weekly", hook, post);
-    if (kv) await kv.put("weekly_post:last_test", String(Date.now()));
-    return new Response(JSON.stringify({ sent: ok }), { headers });
-  }
   const { players, awards, funny_awards, ...rest } = rep;
   const imgs = weeklyImageUrls(which, url.origin, stamp);
   return new Response(JSON.stringify({
@@ -8892,7 +8687,7 @@ async function buildBadgeImageSvg(accountId, env, ctx, page = 1) {
   const kit = posterKit();
   const { K, T, cut, seal, SERIF } = kit;
   const tiers = MEDAL_PAGES[page] || MEDAL_PAGES[1];
-  const idx = await updateBadgeIndex(env, ctx, -1);
+  const idx = await medalIndex(env, ctx);
   const mine = idx?.firsts?.[accountId] || {};
   const imgs = await posterImages(env, { p: { url: SQUAD_PHOTOS[accountId], w: 256 } });
   const owned = BADGES_V2.filter(b => mine[b.id]);
@@ -8904,7 +8699,7 @@ async function buildBadgeImageSvg(accountId, env, ctx, page = 1) {
     return { b, stat, goal, best, pct: Math.max(0, Math.min(0.999, best / goal)) };
   }).sort((x, y) => y.pct - x.pct || y.b.order - x.b.order);
   const pctOf = b => goals.find(x => x.b.id === b.id)?.pct ?? null;
-  const how = b => BADGE_SHORT[b.id] || b.desc;
+  const how = medalText;
   const fitText = (txt, size, maxW, bold = true) => { let t = String(txt); const wOf = v => bold ? boldTextWidth(v, size) : v.length * size * 0.55; while (t.length > 3 && wOf(t) > maxW) t = t.slice(0, -2) + "…"; return t; };
   const spark = (x, y, r, op = 0.9) => `<path d="M${x} ${y - r} Q${x} ${y} ${x + r} ${y} Q${x} ${y} ${x} ${y + r} Q${x} ${y} ${x - r} ${y} Q${x} ${y} ${x} ${y - r}Z" fill="#FFFDF2" opacity="${op}"/>`;
   kit.addDefs(`<linearGradient id="mcGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE7A0"/><stop offset="0.45" stop-color="#F2B83C"/><stop offset="1" stop-color="#B9701C"/></linearGradient>`
@@ -9102,7 +8897,7 @@ async function handlePlayerImages(mode, url, env, ctx) {
   const week = url.searchParams.get("week") === "current" ? "current" : "last";
   const mpage = url.searchParams.get("page") === "2" ? 2 : 1;
   if (mode === "badge_image" || mode === "week_image") {
-    const stamp = num((await updateBadgeIndex(env, ctx, -1).catch(() => null))?.cursor);
+    const stamp = picStamp(await medalIndex(env, ctx).catch(() => null));
     const path = mode === "badge_image" ? `type=badge_svg&player=${nick}&page=${mpage}` : `type=week_svg&player=${nick}${week === "current" ? "&week=current" : ""}`;
     return new Response(null, { status: 302, headers: { ...CORS_HEADERS, Location: posterImageUrl(url.origin, path, stamp), "Cache-Control": "no-store" } });
   }
@@ -9134,7 +8929,7 @@ async function handlePosters(mode, url, env, ctx, headers) {
     const id = who ? resolveSquadIdentifier(who) : null;
     if (!id) return new Response(JSON.stringify({ error: `Pass player=<${Object.values(SQUAD_MAP).join("|")}>` }), { status: 400, headers });
     if (mode === "player_card") {
-      const stamp = num((await updateBadgeIndex(env, ctx, -1).catch(() => null))?.cursor);
+      const stamp = picStamp(await medalIndex(env, ctx).catch(() => null));
       return new Response(null, { status: 302, headers: { ...CORS_HEADERS, Location: posterImageUrl(url.origin, `type=player_card_svg&player=${encodeURIComponent(SQUAD_MAP[id])}`, stamp), "Cache-Control": "no-store" } });
     }
     try { return new Response(await buildPlayerCardSvg(id, env, ctx), { headers: svgHeaders }); } catch (e) { return errSvg(`Player card failed: ${e.message}`); }
@@ -9143,7 +8938,7 @@ async function handlePosters(mode, url, env, ctx, headers) {
   if (!POSTER_BOARDS[board]) return new Response(JSON.stringify({ error: `Unknown board "${board}".`, boards: POSTER_BOARDS }), { status: 400, headers });
   const week = url.searchParams.get("week") === "current" ? "current" : null;
   if (mode === "leaderboard_image") {
-    const stamp = num((await updateBadgeIndex(env, ctx, -1).catch(() => null))?.cursor);
+    const stamp = picStamp(await medalIndex(env, ctx).catch(() => null));
     return new Response(null, { status: 302, headers: { ...CORS_HEADERS, Location: posterImageUrl(url.origin, `type=leaderboard_svg&board=${board}${week ? "&week=current" : ""}`, stamp), "Cache-Control": "no-store" } });
   }
   try { return new Response(await buildPosterSvg(board, env, ctx, { week }), { headers: svgHeaders }); } catch (e) { return errSvg(`Leaderboard image failed: ${e.message}`); }
@@ -9410,11 +9205,12 @@ async function buildWeeklyStatsLeaderboard(env, ctx) {
 // single-match records. `metrics` keeps its old shape so BotGhost templates
 // keep working; healing/commends are null (no longer exposed upstream).
 async function buildAccountStatsLeaderboard(env, ctx, sortFn) {
-  const [{ totals, error }, histories, careers] = await Promise.all([
+  const off = await offGames(env), offR = await offRows(env, ctx).catch(() => ({}));
+  const [{ totals: whole, error }, histories, careers] = await Promise.all([
     getSquadLifetimeTotals(env, ctx),
     Promise.all(squadIds.map(id => getEndpointData(`history:${id}`, historyUrl(id), CONFIG.TTL.HISTORY, env, ctx, false))),
-    careersOf(env, ctx).catch(() => ({}))
-  ]);
+    careersOf(env, ctx, true).catch(() => ({}))
+  ]), totals = lessRows(whole, offR);
 
   const board = squadIds.map((id, idx) => {
     const t = totals?.[id] ?? emptyAccountTotals();
@@ -9434,7 +9230,7 @@ async function buildAccountStatsLeaderboard(env, ctx, sortFn) {
       error_code: error,
       top_hero: heroes[0]?.hero ?? null,
       top_hero_emoji: heroes[0] ? heroEmojiTag(heroes[0].hero_id) : "",
-      metrics: { ...metrics, records: computeMatchRecords(extractMatchList(histories[idx].data)) }
+      metrics: { ...metrics, records: computeMatchRecords(counted(histories[idx].data, off)) }
     };
   });
 
@@ -9455,9 +9251,12 @@ function buildCommendsLeaderboard(env, ctx) {
 }
 
 // Master function to compile and store leaderboards
-async function rebuildAndStoreLeaderboard(type, env, ctx) {
-  const key = `leaderboard_compiled:${type}:${CONFIG.CACHE_VERSION}`;
-  log("LB REBUILD", `Pre-compiling ${key}...`);
+// A saved board says which games were off the books when it was worked out (`off`). When that has changed since, it's worked out again on the
+// spot, for whoever asks first; the 10-minute run saves it to KV, once for however many games were switched meanwhile. Rank doesn't care.
+const OFF_BOARD = type => !["rank", "peak", "movement"].includes(type);
+async function rebuildAndStoreLeaderboard(type, env, ctx, save = true) {
+  const key = `leaderboard_compiled:${type}:${CONFIG.CACHE_VERSION}`, off = OFF_BOARD(type) ? (await offGames(env)).key : "";
+  log("LB REBUILD", `Pre-compiling ${key}...`); if (off) await medalIndex(env, ctx).catch(() => null);
 
   const data = type === 'rank' ? await buildRankLeaderboard(env, ctx)
   : type === 'commends' ? await buildCommendsLeaderboard(env, ctx)
@@ -9469,28 +9268,29 @@ async function rebuildAndStoreLeaderboard(type, env, ctx) {
   : type === 'kill_record' ? await buildKillRecordLeaderboard(env, ctx) // NEW: true all-time highest kills in any single match
   : type === 'assist_record' ? await buildAssistRecordLeaderboard(env, ctx) // NEW: true all-time highest assists in any single match
   : type === 'badges' ? await buildBadgesLeaderboard(env, ctx) // NEW: achievement/badge counts
-  : type === 'badge_directory' ? await (async () => { const a = buildBadgeArchiveAll(await updateBadgeIndex(env, ctx, -1)); return { ...a, compact_by_tier: a.tiers }; })() // Badges 2.0 (compact_by_tier kept for old BotGhost variables)
+  : type === 'badge_directory' ? await (async () => { const a = buildBadgeArchiveAll(await medalIndex(env, ctx)); return { ...a, compact_by_tier: a.tiers }; })() // Badges 2.0 (compact_by_tier kept for old BotGhost variables)
   : type === 'lineup' ? await buildLineupLeaderboard(env, ctx) // NEW: best 3/4/5/6-stack combos
   : type === 'synergy' ? await buildHeroSynergyLeaderboard(env, ctx) // NEW: best hero-pairing combos
   : type === 'weekly_moments' ? await buildWeeklyMomentsLeaderboard(env, ctx) // NEW: Bloodbath/Marathon/Speedrun/One Trick/Explorer/Power Duo
   : await buildStatsLeaderboard(env, ctx);
-  const payload = { data, expiresAt: Date.now() + getJitteredTTL(CONFIG.TTL.LEADERBOARD) };
+  const sure = offSure(off), payload = { data, ...(off ? { off: sure ? off : `${off}~` } : {}), expiresAt: Date.now() + (sure ? getJitteredTTL(CONFIG.TTL.LEADERBOARD) : 60000) };
 
   // Write to KV only when the board actually changed. Isolates are often
   // fresh on each cron run, so compare against the stored copy (a KV read is
   // cheap - 100k/day - a write is not - 1k/day on the free plan).
   const dataJson = JSON.stringify(data);
   const kvBinding = env.DEADLOCK_KV || env.KV;
-  let unchanged = memoryCache.get(key)?._json === dataJson;
+  save &&= sure; let unchanged = !save || (memoryCache.get(key)?._json === dataJson && memoryCache.get(key).kept === off), kept = null;
   if (!unchanged && kvBinding) {
-    try { const prev = await kvBinding.get(key); unchanged = !!prev && JSON.stringify(JSON.parse(prev).data) === dataJson; } catch (e) {}
+    try { const prev = JSON.parse((await kvBinding.get(key)) || "null"); unchanged = !!prev && (prev.off || "") === off && JSON.stringify(prev.data) === dataJson; } catch (e) {}
   }
+  if (save && unchanged) kept = off;
   if (kvBinding && !unchanged) {
     try {
-      await kvBinding.put(key, JSON.stringify(payload), { expirationTtl: 7 * 86400 });
+      await kvBinding.put(key, JSON.stringify(payload), { expirationTtl: 7 * 86400 }); kept = off;
     } catch (e) { log("KV LB ERR", e.message); }
   }
-  payload._json = dataJson;
+  payload._json = dataJson; payload.kept = kept;   // the games that were off in the copy KV has by now (null: don't know)
   memoryCache.set(key, payload);
   return data;
 }
@@ -9512,6 +9312,10 @@ async function getCachedLeaderboard(type, env, ctx) {
       }
     } catch (e) {}
   }
+
+  // worked out with other games off the books than now: never show that one
+  const off = OFF_BOARD(type) ? (await offGames(env)).key : "", was = cachedPayload?.off || "";
+  if (cachedPayload && was !== off && !(was === `${off}~` && Date.now() < cachedPayload.expiresAt)) return await rebuildAndStoreLeaderboard(type, env, ctx, false).catch(() => cachedPayload.data);
 
   // Cache First Architecture: If we have ANY compiled data, return it instantly.
   if (cachedPayload) {
@@ -9721,6 +9525,7 @@ async function handleHealthRequest(env, RESPONSE_HEADERS) {
 // One page served by this worker. It reads the same data the bot uses:
 //   ?type=site_data              - squad, latest squad games, this week (one call for the home page)
 //   ?type=medal_case             - every badge: who has it, how many times, and each player's progress
+//   ?type=off_games              - the games teacup took off the books, why, and the medals that had come from them
 //   ?type=history_page&warm=0    - match history pages (warm=0: no Discord picture is made or saved)
 //   ?type=weekly_report          - the weekly report and its awards
 // ============================================================
@@ -9800,7 +9605,7 @@ function siteGameEntry(e, modes = {}, ns = new Set()) {
 const siteTimeout = (p, ms, fallback) => Promise.race([Promise.resolve(p).catch(() => fallback), new Promise(r => setTimeout(() => r(fallback), ms))]);
 async function buildSiteData(env, ctx) {
   const [idx, rankLb, week] = await Promise.all([
-    updateBadgeIndex(env, ctx, -1).catch(() => null),
+    medalIndex(env, ctx).catch(() => null),
     siteTimeout(getCachedLeaderboard("rank", env, ctx), 4000, []),
     siteTimeout(buildWeeklyReport(env, ctx, "current"), 4000, null) // the home page never waits long on the week
   ]);
@@ -9830,8 +9635,22 @@ async function buildSiteData(env, ctx) {
     week_ready: !!week,
     week: week ? { period: week.period, start: week.start, end: week.end, summary: week.summary, potw: week.player_of_the_week, awards: (week.awards || []).length } : null,
     boards: POSTER_BOARDS,
-    medal_items: await applyMedalItems(env)
+    medal_items: await applyMedalItems(env),
+    off: (await siteBook(env)).off || {}   // the games that don't count (site/app.js, isOff)
   };
+}
+
+// ?type=off_games: the games teacup took off the books, newest first. Who played, how it went, why, and the medals that had come from them
+// (kept: the medal is still theirs, from another game)
+async function buildOffGames(env, ctx) {
+  const off = (await siteBook(env)).off || {}, ids = Object.keys(off); if (!ids.length) return { games: [] };
+  const [hs, raw, idx] = await Promise.all([Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx, false).catch(() => null))), updateBadgeIndex(env, ctx, -1).catch(() => null), medalIndex(env, ctx).catch(() => null)]), B = new Map(BADGES_V2.map(b => [b.id, b]));
+  return { games: ids.map(mid => {
+    const L = squadIds.map((id, i) => { const r = hs[i]?.rows.find(x => String(x.id) === mid); return r && { id, r, h: hs[i].heroes[r.hero] || [] }; }).filter(Boolean), one = L[0]?.r;
+    return { match_id: mid, why: off[mid].r || "", at: off[mid].at || null, start: one?.start ?? null, secs: one?.dur ?? null,
+      rows: L.map(({ id, r, h }) => ({ name: SQUAD_MAP[id], hero: h[0] || "", hero_image: (r.ns ? h[1] : r.won ? h[2] : h[3]) || h[1] || null, won: !!r.won, ns: !!r.ns, k: r.k, d: r.d, a: r.a, rating: r.rating })),
+      medals: squadIds.flatMap(id => Object.entries(raw?.firsts?.[id] || {}).filter(([b, e]) => String(e[0]) === mid && B.has(b)).map(([b]) => ({ who: SQUAD_MAP[id], id: b, name: B.get(b).name, tier: B.get(b).tier, kept: !!idx?.firsts?.[id]?.[b] }))) };
+  }).sort((a, b) => num(b.start) - num(a.start) || num(b.at) - num(a.at)) };
 }
 
 function buildMedalCase(idx) {
@@ -9847,13 +9666,13 @@ function buildMedalCase(idx) {
         : g ? { times: 0, best: fmtGoal(g[0], best), goal: fmtGoal(g[0], g[1]), pct: Math.floor(Math.max(0, Math.min(0.999, best / g[1])) * 100),
                 ratio: Math.round(Math.max(0, best / g[1]) * 1e6) / 1e6 } : { times: 0 }; // ratio: unrounded, so 99.4 beats 98.9 even though both show 99%
     }
-    return { id: b.id, name: b.name, tier: b.tier, cat: b.l, how: BADGE_SHORT[b.id] || b.desc, desc: b.desc, holders: Object.values(players).filter(p => p.times).length, players };
+    return { id: b.id, name: b.name, tier: b.tier, cat: b.l, how: medalText(b), desc: b.desc, holders: Object.values(players).filter(p => p.times).length, players };
   });
   return { squad: squadIds.map(id => SQUAD_MAP[id]), total: BADGES_V2.length, tiers, badges };
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "115";
+const SITE_BUILD = "127";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -9870,12 +9689,11 @@ const SITE_BUILD = "115";
 // =====================================================================================
 // The Deadlock winter event (Valve: 10 December 2026 to 12 January 2027, 22:00 UTC). Memories can be marked
 // as event memories until it ends; the mark stays on them afterwards.
-const WINTER_EVENT = { id: "winter-2026", name: "Winter event 2026", from: Date.UTC(2026, 11, 10) / 1000, to: Date.UTC(2027, 0, 12, 22) / 1000 };
+const WINTER_EVENT = { id: "winter-2026", name: "Winter event 2026", from: Date.UTC(2026, 11, 10) / 1000, get to() { return houseRule("event_to"); } };   // Valve ends it on 12 January 2027, 22:00 UTC
 const eventOpen = () => { const now = Date.now() / 1000; return now >= WINTER_EVENT.from && now < WINTER_EVENT.to; };
 const MEM_INDEX = "index.json";
 const MEM_MAX_BYTES = 95 * 1024 * 1024;           // Cloudflare's free plan stops request bodies at 100 MB
 const MEM_POSTER_MAX = 3 * 1024 * 1024;
-const MEM_PER_DAY = 40;
 const MEM_STORAGE_SOFT_LIMIT = 10 * 1024 ** 3;    // R2's free storage
 const MEM_TYPES = {
   "video/mp4": ["video", "mp4"], "video/webm": ["video", "webm"], "video/quicktime": ["video", "mov"],
@@ -9892,9 +9710,9 @@ function sameSecret(given, want) {
 // Who may post / delete: a signed-in squad member (Discord), or the old passwords until sign-in is set up.
 // Wrong passwords count toward the lockout (5 tries, then 15 minutes).
 async function memAccess(req, env) {
-  const user = await sessionUser(req, env);
+  const user = await sessionUser(req, env), B = await siteBook(env);
   const up = req.headers.get("X-Upload-Key"), ad = req.headers.get("X-Admin-Key");
-  let admin = !!user?.admin, poster = !!user, locked = false;
+  let admin = !!user?.admin, poster = mayDo(B, "mem_post", user), locked = false; const del = mayDo(B, "mem_del", user);
   if ((up || ad) && !user && !authConfigured(env) && !isTestSite(env)) {
     const g = await guardCheck(env, req);
     if (g.locked) locked = true;
@@ -9904,7 +9722,7 @@ async function memAccess(req, env) {
       if ((ad && !adOk) || (up && !upOk && !adOk)) await guardFail(env, req);
     }
   }
-  return { user, admin, poster, locked };
+  return { user, admin, poster, locked, del: del || admin };
 }
 async function memReadIndex(bucket) {
   const o = await bucket.get(MEM_INDEX);
@@ -9974,7 +9792,7 @@ async function handleMemories(mode, request, url, env) {
     if (request.method !== "POST") return memJson({ error: "Use POST." }, 405);
     if (mode === "memory_upload") {
       if (!can.upload) return memJson({ error: "Uploads aren't switched on yet (no MEMORY_UPLOAD_KEY secret)." }, 503);
-      if (!acc.poster) return memJson({ error: can.signin ? "Sign in with Discord to post." : "That upload password isn't right." }, 403);
+      if (!acc.poster) return memJson({ error: acc.user ? NOT_YOURS : can.signin ? "Sign in with Discord to post." : "That upload password isn't right." }, 403);
       const type = String(request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
       const kind = MEM_TYPES[type];
       if (!kind) return memJson({ error: "Only videos (MP4, WebM, MOV) and pictures (JPG, PNG, WebP, GIF) can be added." }, 415);
@@ -9987,7 +9805,7 @@ async function handleMemories(mode, request, url, env) {
       const people = (Array.isArray(meta.with) ? meta.with : []).map(x => memClean(x, 24)).filter(x => !squad.size || squad.has(x.toLowerCase())).slice(0, 6);
       const { idx: before } = await memReadIndex(bucket);
       const dayAgo = Date.now() / 1000 - 86400;
-      if (!acc.admin && before.posts.filter(p => p.at > dayAgo).length >= MEM_PER_DAY) return memJson({ error: "That's a lot of uploads for one day. Try again tomorrow." }, 429);
+      if (!acc.admin && before.posts.filter(p => p.at > dayAgo).length >= houseRule("mem_day")) return memJson({ error: "That's a lot of uploads for one day. Try again tomorrow." }, 429);
       const used = before.posts.reduce((t, p) => t + (p.size || 0) + (p.poster_size || 0), 0);
       if (used + size > MEM_STORAGE_SOFT_LIMIT) return memJson({ error: "The gallery is full (10 GB free storage). Delete some old posts first." }, 507);
       const id = (Date.now().toString(36) + crypto.getRandomValues(new Uint32Array(2)).reduce((s, v) => s + v.toString(36), "")).slice(0, 20);
@@ -10017,11 +9835,12 @@ async function handleMemories(mode, request, url, env) {
       const put = await bucket.put(`m/${id}/poster.jpg`, request.body, { httpMetadata: { contentType: "image/jpeg" } });
       const now2 = Math.floor(Date.now() / 1000);
       await memUpdateIndex(bucket, idx => { const p = idx.posts.find(x => x.id === id); if (!p) return false; p.poster = true; p.poster_size = put?.size || size; if (swap) p.cover_v = now2; });
+      if (!swap) env.CTX?.waitUntil(newsMemory(env, { ...post, poster: true }).catch(e => log("NEWS ERR", e.message)));
       return memJson({ ok: true, cover_v: swap ? now2 : undefined });
     }
     if (mode === "memory_delete") {
       if (!can.delete) return memJson({ error: "Deleting isn't switched on yet (no MEMORY_ADMIN_KEY secret)." }, 503);
-      if (!acc.admin) return memJson({ error: "Only teacup can delete posts." }, 403);
+      if (!acc.del) return memJson({ error: acc.user ? NOT_YOURS : "Only teacup can delete posts." }, 403);
       const id = String(url.searchParams.get("id") || "");
       const { idx } = await memReadIndex(bucket);
       const post = idx.posts.find(p => p.id === id);
@@ -10044,6 +9863,15 @@ async function handleMemories(mode, request, url, env) {
         if ("event" in body) { if (body.event) p.event = WINTER_EVENT.id; else delete p.event; }
       });
       return memJson({ ok: true, post: idx.posts.find(q => q.id === id) || null });
+    }
+    // the office: what it's called, when it was, who's in it, who it was posted by
+    if (mode === "memory_edit") {
+      if (!acc.user?.admin) return memJson({ error: "Only teacup can change that." }, 403);
+      const id = String(url.searchParams.get("id") || ""), body = await request.json().catch(() => ({})), names = Object.values(SQUAD_MAP), known = v => names.find(x => x.toLowerCase() === memClean(v, 24).toLowerCase());
+      const change = p => { if ("title" in body) p.title = memClean(body.title, 90); const w = Number(body.when); if (w > 1.5e9 && w < Date.now() / 1000 + 86400) p.when = Math.floor(w); if (Array.isArray(body.with)) p.with = [...new Set(body.with.map(known).filter(Boolean))].slice(0, 6); if (known(body.by)) p.by = known(body.by); };
+      if (demo) { const p = (await memReadIndex(bucket)).idx.posts.find(q => q.id === id); if (!p) return memJson({ error: "No such memory." }, 404); const q = { ...p }; change(q); return memJson({ ok: true, demo: true, post: q }); }
+      let hit = false; const idx = await memUpdateIndex(bucket, x => { const p = x.posts.find(q => q.id === id); if (!p) return false; hit = true; change(p); });
+      return hit ? memJson({ ok: true, post: idx.posts.find(q => q.id === id) }) : memJson({ error: "No such memory." }, 404);
     }
     return memJson({ error: "Unknown memories request." }, 400);
   } catch (e) {
@@ -10254,9 +10082,9 @@ async function buildSiteBoard(board, env, ctx) {
         chips: e.best ? [["K/D/A", `${e.best.kills}/${e.best.deaths}/${e.best.assists}`], ["Hero", heroName(e.best.hero_id)], ["Average", e.avg != null ? `${e.avg.toFixed(1)}%` : "—"]] : [],
         match_id: e.best?.match_id || null, won: e.best ? !!e.best.won : null, foot: e.best ? null : "not rated yet", empty: !e.best }));
   } else {
-    const [rankLb, st, badgesLb, idx] = await Promise.all([getCachedLeaderboard("rank", env, ctx).then(x => x || []), readBestGames(env), buildBadgesLeaderboard(env, ctx), updateBadgeIndex(env, ctx, -1)]);
+    const [rankLb, st, badgesLb, idx] = await Promise.all([getCachedLeaderboard("rank", env, ctx).then(x => x || []), readBestGames(env), buildBadgesLeaderboard(env, ctx), medalIndex(env, ctx)]);
     const weekAgo = Date.now() / 1000 - 7 * 86400, weekBest = {};
-    for (const e of idx?.recent || []) if (!e.start || e.start >= weekAgo) for (const r of e.rows) if (!weekBest[r.id] || r.rating > weekBest[r.id].rating) weekBest[r.id] = { ...r, match_id: e.match_id };
+    for (const e of idx?.recent || []) if (!e.off && (!e.start || e.start >= weekAgo)) for (const r of e.rows) if (!weekBest[r.id] || r.rating > weekBest[r.id].rating) weekBest[r.id] = { ...r, match_id: e.match_id };
     const order = rankLb.length ? rankLb.map(r => r.account_id) : squadIds;
     out.rows = order.map(id => {
       const rk = rankLb.find(r => r.account_id === id) || {}, pl = st?.players?.[id], bg = badgesLb.find(b => b.account_id === id), wb = weekBest[id];
@@ -10272,10 +10100,11 @@ async function buildSiteBoard(board, env, ctx) {
 // file types, HTTPS only, and a content policy that only allows what the site actually loads.
 const SITE_CSP = [
   "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'", "font-src 'self'", "img-src 'self' data: blob: https:", "media-src 'self' blob:",
-  "connect-src 'self' wss://fairfaxstats.com wss://api.fairfaxstats.com", "frame-ancestors 'none'", "base-uri 'self'", "object-src 'none'", "form-action 'self'"
+  "connect-src 'self' wss://fairfaxstats.com wss://api.fairfaxstats.com", "frame-src 'self'", "frame-ancestors 'self'", "base-uri 'self'", "object-src 'none'", "form-action 'self'"
 ].join("; ");
 const SITE_SECURITY_HEADERS = {
-  "Content-Security-Policy": SITE_CSP, "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+  "Content-Security-Policy": SITE_CSP, "X-Content-Type-Options": "nosniff", "X-Frame-Options": "SAMEORIGIN",   // the office looks at the site's own pages in a frame; nobody else can put them in one
+ 
   "Referrer-Policy": "strict-origin-when-cross-origin", "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()", "Cross-Origin-Opener-Policy": "same-origin"
 };
@@ -10306,6 +10135,7 @@ async function previewOf(url, env, ctx) {
     const b = await siteTimeout(findBuild(parts[1], env, ctx).catch(() => null), 4000, null); if (!b) return null;
     return { ...base, title: `${b.name} · ${heroName(b.hero)} build`, desc: `${b.by ? `By ${b.by}. ` : ""}${countItems(b)} items${b.ab.length ? ", with the ability order" : ""}. ${b.desc}`.trim().slice(0, 240), image: posterImageUrl(PUBLIC_ORIGIN, `type=build_svg&id=${b.id}&e=${b.upd}`, 0, { bucketMs: 864e5 * 30 }) };
   }
+  if (top === "memories" && parts[1]) { const p = env.MEMORIES && (await siteTimeout(memReadIndex(env.MEMORIES), 3000, null))?.idx.posts.find(x => x.id === parts[1]); return p ? { ...base, title: `${p.title || (p.kind === "video" ? "A clip" : "A picture")} · Fairfax memories`, desc: `${p.by ? `Put up by ${p.by}. ` : ""}${(p.with || []).length ? `With ${joinNames(p.with)}.` : ""}`.trim() || "The squad's clips and screenshots.", ...(p.poster ? { image: `${PUBLIC_ORIGIN}/?type=memory_file&id=${p.id}&part=poster` } : {}) } : null; }
   if (top === "play") return { ...base, title: "Party games · Fairfax", desc: "Code Name, Imposter, Wavelength and Whose game?, right in the browser. Guests welcome." };
   if (top === "yearbook" || top === "almanac") {
     const own = /^20\d\d$/.test(parts[1] || ""), year = almanacYear(own ? parts[1] : null), rest = String(parts[own ? 2 : 1] || "").toLowerCase(), nm = Object.values(SQUAD_MAP).find(v => v.toLowerCase() === rest), over = Date.now() / 1000 >= closesAt(year);
@@ -10334,7 +10164,7 @@ async function previewOf(url, env, ctx) {
   }
   return null;
 }
-const OWN_PATH = /^\/(auth|assets|a|i|wavelength\/(rooms|cards|ws)|snowballs|winter\/settings|play\/cards|yearnotes|site\/(admin|file)|robots\.txt|manifest\.webmanifest)(\/|$)/;   // not pages
+const OWN_PATH = /^\/(auth|assets|a|i|wavelength\/(rooms|cards|ws)|snowballs|winter\/settings|play\/(cards|log)|yearnotes|site\/(admin|file)|robots\.txt|manifest\.webmanifest)(\/|$)/;   // not pages
 // what a page is going to ask for: named in the page's head, so the browser fetches it while the script is still on its way.
 // A browser that has been here before shows what it kept (ffx_k) and only asks whether there's news.
 const PAGE_DATA = { "": ["type=site_data", "type=medal_case", "type=memories", ...Object.values(SQUAD_MAP).map(n => `type=history_all&player=${encodeURIComponent(n)}`)], games: ["type=site_data"], medals: ["type=site_data", "type=medal_case"], weekly: ["type=site_data", "type=weekly_report"],
@@ -10343,7 +10173,8 @@ async function sitePage(url, env, request, m = null) {
   const [, top = "", ...rest] = url.pathname.split("/"), data = [...(Object.hasOwn(PAGE_DATA, top) ? PAGE_DATA[top] : [])], known = /(^|;\s*)ffx_k=1/.test(request.headers.get("Cookie") || "");
   if (top === "yearbook" && /^20\d\d$/.test(rest[0] || "")) data[1] = `type=almanac&year=${rest[0]}`;
   if (top === "p" || top === "vs") for (const x of rest.slice(0, top === "p" ? 1 : 2)) { const nm = Object.values(SQUAD_MAP).find(v => v.toLowerCase() === x.toLowerCase()); if (nm) data.push(`type=history_all&player=${encodeURIComponent(nm)}`); }
-  let html = PAGE.replace("<!--part-->", () => partLinks(url.pathname) + (known ? data.slice(0, 1) : data).map(q => `<link rel="preload" href="/?${q.replace(/&/g, "&amp;")}" as="fetch" crossorigin="anonymous">`).join(""));
+  const book = await siteBook(env, num(readCookie(request, "ffx_rev"))), offs = offIn(book).key || "0";
+  let html = PAGE.replace("<!--part-->", () => partLinks(url.pathname) + (known ? data.slice(0, 1) : data).map(q => `<link rel="preload" href="/?${(OFF_DATA.test(q) ? `${q}&off=${offs}` : q).replace(/&/g, "&amp;")}" as="fetch" crossorigin="anonymous">`).join(""));
   if (m) {
     html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${attr(m.title)}</title>`)
       .replace(/(<meta property="og:title" content=")[^"]*/, (_, a) => a + attr(m.title))
@@ -10353,24 +10184,25 @@ async function sitePage(url, env, request, m = null) {
     if (m.image) html = html.replace(/(<meta property="og:image" content=")[^"]*/, (_, a) => a + attr(m.image));
   }
   if (isTestSite(env)) html = html.replace("<title>", "<title>TEST · ").replace(/<body([^>]*)>/, `<body$1><style>.testbit{position:fixed;left:10px;bottom:10px;z-index:99999;padding:7px 13px;border-radius:999px;background:#B02A20;color:#FFFDF7;font:700 14px/1.2 sans-serif;text-decoration:none;box-shadow:0 3px 12px rgba(0,0,0,.45)}@media(max-width:900px){.testbit{position:absolute;left:auto;right:8px;bottom:auto;top:6px;padding:5px 11px;font-size:12px}}</style><a class="testbit" href="https://fairfaxstats.com/">TEST SITE · build ${SITE_BUILD} · open the live one</a>`);
-  html = dressPage(html, await siteBook(env, num(readCookie(request, "ffx_rev"))), { path: url.pathname, seen: readCookie(request, "ffx_n") || "", dyed: DYED });
+  html = dressPage(html, book, { path: url.pathname, seen: readCookie(request, "ffx_n") || "", dyed: DYED });
   // the page is always asked for: it names the files, and those are kept for a year
   return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": isTestSite(env) ? "no-store" : "no-cache", ...SITE_SECURITY_HEADERS } });
 }
 async function handleSite(mode, url, env, ctx, headers, request) {
   const json = (body, status = 200, maxAge = 30) => new Response(JSON.stringify(body), { status, headers: { ...headers, "Cache-Control": `public, max-age=${maxAge}` } });
   try {
+    const offs = (await offGames(env)).key;   // an answer from before a game was switched is no answer any more
     if (mode === "site_data") {
-      const memo = memoryCache.get("site_data:memo");
+      let memo = memoryCache.get("site_data:memo"); if (memo && memo.off !== offs) memo = null;
       if (memo && Date.now() - memo.t < 30000) return json(memo.body);
       const body = await buildSiteData(env, ctx);
       if (!body.week_ready) return json(body, 200, 0);   // don't keep an answer without the week: the page asks again
-      memoryCache.set("site_data:memo", { t: Date.now(), body });
+      memoryCache.set("site_data:memo", { t: Date.now(), body, off: offs });
       return json(body);
     }
     if (mode === "site_board") {
       const b = url.searchParams.get("board") || "squad";
-      const memoKey = `site_board:${b}`, memo = memoryCache.get(memoKey);
+      const memoKey = `site_board:${b}:${offs}`, memo = memoryCache.get(memoKey);
       if (memo && Date.now() - memo.t < 60000) return json(memo.body, 200, 60);
       const body = await buildSiteBoard(b, env, ctx);
       body.boards = SITE_BOARDS.map(([key, group]) => ({ key, group, title: POSTER_BOARDS[key] }));
@@ -10392,7 +10224,7 @@ async function handleSite(mode, url, env, ctx, headers, request) {
     if (mode === "match_data") {
       const mid = String(url.searchParams.get("match_id") || "").replace(/\D/g, "");
       if (!mid) return json({ error: "Pass match_id=<number>." }, 400, 0);
-      const memoKey = `site_match:${mid}`;
+      const memoKey = `site_match:${mid}:${offs}`;
       let body = memoryCache.get(memoKey);
       if (!body) {
         const sb = await buildMatchScoreboard(mid, env, ctx, true);
@@ -10418,8 +10250,9 @@ async function handleSite(mode, url, env, ctx, headers, request) {
       const ids = String(url.searchParams.get("ids") || "").split(",").filter(x => /^\d{5,12}$/.test(x)).slice(0, 25);
       return json(await buildHistoryItems(id, ids, env, ctx), 200, 3600);
     }
+    if (mode === "off_games") return json(await buildOffGames(env, ctx), 200, 30);
     if (mode === "medal_case") {
-      const idx = await updateBadgeIndex(env, ctx, -1);
+      const idx = await medalIndex(env, ctx);
       if (!idx?.cursor) return json({ error: "The badge record isn't built yet." }, 503, 0);
       return json(buildMedalCase(idx), 200, 60);
     }
@@ -10469,9 +10302,13 @@ export default {
     const cronStartedAt = Date.now();
     await applyMedalItems(env);
     await ensureOfficialHeroArt(env, ctx);
-    // new squad games -> badge index -> automatic Discord posts (S-tier / Rare / Legendary)
-    let cronIdx = null;
-    try { const idx = await updateBadgeIndex(env, ctx, 0); cronIdx = idx; await runGamePosts(env, ctx, idx); await runWeeklyPost(env, ctx, idx); try { await runMilestonePosts(env, ctx); } catch (e) { log("MILESTONE ERR", e.message); } try { await runAlmanacPost(env, ctx); } catch (e) { log("ALMANAC POST ERR", e.message); } await warmHistoryForNewGames(env, ctx, idx); await prefillImageSlots(env); } catch (e) { log("GAME POST ERR", e.message); }
+    // new squad games -> the medal index -> news for Discord (whatever teacup switched on)
+    let cronIdx = null; const each = async (what, f) => { try { await f(); } catch (e) { log(`${what} ERR`, e.message); } };
+    await each("INDEX", async () => { cronIdx = await updateBadgeIndex(env, ctx, 0); await ledgerFill(env, cronIdx); });
+    if (cronIdx) {
+      await each("NEWS", async () => newsGames(env, await medalIndex(env, ctx).catch(() => cronIdx))); await each("NEWS", () => newsWeekly(env, ctx, cronIdx)); await each("NEWS", () => newsMilestones(env, ctx)); await each("NEWS", () => newsYearbook(env, ctx)); await each("NEWS", () => newsMemories(env));
+      await each("HISTORY", () => warmHistoryForNewGames(env, ctx, cronIdx)); await each("PICTURES", () => prefillImageSlots(env));
+    }
     log("CRON", "Initiating master background cache refresh...");
 
     let tasksOk = 0, tasksFailed = 0, cronError = null;
@@ -10500,7 +10337,7 @@ export default {
           const normalized = normalizeRankData(rankRaw, null);
           const history = await appendRankHistorySnapshot(id, normalized, env);
           await updateSeasonPeak(id, normalized, env);
-          await maybeAnnounceRankChange(id, history, env);
+          await newsRank(env, id, history, cronIdx).catch(e => log("NEWS ERR", e.message));
         }
 
         if (historyRes.data) {
@@ -10601,7 +10438,7 @@ export default {
     if (/^\/(assets|a|i)\//.test(url.pathname)) return siteAsset(url.pathname, env);
     // add-to-home-screen: the site opens full screen like an app
     if (url.pathname === "/robots.txt") return new Response("User-agent: *\nAllow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
-    if (url.pathname === "/manifest.webmanifest") return new Response(JSON.stringify(SITE_MANIFEST), { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "public, max-age=86400" } });
+    if (url.pathname === "/manifest.webmanifest") return new Response(JSON.stringify(dressManifest(SITE_MANIFEST, await siteBook(env))), { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "public, max-age=86400" } });
     // Wavelength rooms: the game page's live connection goes straight to that room's Durable Object
     if (url.pathname === "/wavelength/rooms" && env.WAVE) return env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/rooms");
     if (url.pathname === "/wavelength/cards" && env.WAVE) {
@@ -10609,6 +10446,7 @@ export default {
       if (request.method !== "POST") return lobby.fetch("https://wave/cards");
       const body = await request.json().catch(() => ({})), u = await sessionUser(request, env);
       if (!u) return new Response(JSON.stringify({ error: "Sign in with Discord to change the cards." }), { status: 401, headers: { "Content-Type": "application/json" } });
+      if (!await allowed(env, "wave", u)) return new Response(JSON.stringify({ error: NOT_YOURS }), { status: 403, headers: { "Content-Type": "application/json" } });
       body.by = u.name;
       return lobby.fetch("https://wave/cards", { method: "POST", body: JSON.stringify(body) });
     }
@@ -10618,17 +10456,17 @@ export default {
       const lobby = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)), j401 = (error, status) => new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
       if (request.method !== "POST") return lobby.fetch("https://wave/snow");
       const b = await request.json().catch(() => ({})), names = Object.values(SQUAD_MAP), u = await sessionUser(request, env);
-      const from = u?.name, rule = (await siteBook(env)).snow;
+      const from = u?.name, B = await siteBook(env), rule = B.snow;
       if (!from) return j401("Sign in with Discord to throw snowballs.", 401);
-      if (rule.off) return j401("No snowballs right now.", 409);
+      if (rule.off) return j401("No snowballs right now.", 409); if (!mayDo(B, "snow", u)) return j401(NOT_YOURS, 403);
       const hits = {}, times = (Array.isArray(b.times) ? b.times : []).map(Number).filter(v => Number.isFinite(v) && v > 0).slice(-120);
       for (const nm of names) { const c = Math.min(60, Math.max(0, Math.floor(Number(b.hits?.[nm]) || 0))); if (c) hits[nm] = c; }
-      return lobby.fetch("https://wave/snow", { method: "POST", body: JSON.stringify({ from, hits, times, free: rule.free === true }) });
+      return lobby.fetch("https://wave/snow", { method: "POST", body: JSON.stringify({ from, hits, times, free: rule.free === true, hours: ruleOf(B, "ban_hours") }) });
     }
     // Where the hats sit, by picture. Everyone reads them; each of the five moves their own, teacup all of them (checked in the lobby object)
     if (url.pathname === "/winter/settings" && env.WAVE) {
       const u = await sessionUser(request, env), can = !!u?.admin, post = request.method === "POST", no = (error, status) => new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
-      if (post && !u) return no("Sign in with Discord first. Everyone moves their own hat.", 401);
+      if (post && !u) return no("Sign in with Discord first. Everyone moves their own hat.", 401); if (post && !await allowed(env, "hats", u)) return no(NOT_YOURS, 403);
       const r = await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/winter", post ? { method: "POST", body: JSON.stringify({ ...await request.json().catch(() => ({})), who: u.name, admin: can }) } : undefined), v = await r.json();
       return new Response(JSON.stringify(r.ok ? { ...v, can_edit: can, demo: isTestSite(env) || undefined } : v), { status: r.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
@@ -10645,8 +10483,14 @@ export default {
     // the yearbook's notes: everybody reads them, each of the five writes their own, until the year is over
     if (url.pathname === "/yearnotes" && env.WAVE) {
       const u = await sessionUser(request, env), body = request.method === "POST" ? await request.json().catch(() => ({})) : {}, year = almanacYear(request.method === "POST" ? body.year : url.searchParams.get("year"));
+      if (request.method === "POST" && u && !await allowed(env, "notes", u)) return new Response(JSON.stringify({ error: NOT_YOURS }), { status: 403, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
       const r = await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/yearnotes", { method: "POST", body: JSON.stringify({ text: body.text, hand: body.hand, ink: body.ink, year, write: request.method === "POST", who: u?.name || null }) }), j = await r.json();
       return new Response(JSON.stringify({ ...j, you: u?.name || null }), { status: r.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+    }
+    // "Whose game?" runs on the page alone and says how it went, for the guest book. Who that was is read from the cookie
+    if (url.pathname === "/play/log" && env.WAVE) {
+      const out = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }), from = request.headers.get("Origin"); if (request.method !== "POST") return out({ error: "Use POST." }, 405); if (from && new URL(from).host !== url.host) return out({ error: "That came from another site." }, 403);
+      const b = await request.json().catch(() => ({})), who = await whoIs(request, env); return out(await visitorsAsk(env, { a: "quiz", who, run: String(b.run || ""), d: { q: b.q, ok: b.ok, pts: b.pts } }));
     }
     if (url.pathname.startsWith("/play/cards") && env.WAVE) {
       const lobby = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)), pic = /^\/play\/cards\/pic\/([a-z0-9]{1,16})\.\d+$/.exec(url.pathname)?.[1];
@@ -10654,9 +10498,9 @@ export default {
         const r = await lobby.fetch(`https://wave/cardpic?id=${pic}`); if (!r.ok) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
         return new Response(r.body, { headers: { "Content-Type": r.headers.get("Content-Type"), "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" } });
       }
-      const u = await sessionUser(request, env), may = CARD_EDITORS.includes(u?.name);
+      const u = await sessionUser(request, env), may = await allowed(env, "cards", u);
       if (request.method === "POST" && url.pathname === "/play/cards/pic") {
-        if (!may) return new Response(JSON.stringify({ error: "Only teacup and zes can change the cards." }), { status: u ? 403 : 401, headers: { "Content-Type": "application/json" } });
+        if (!may) return new Response(JSON.stringify({ error: u ? NOT_YOURS : "Sign in with Discord to change the cards." }), { status: u ? 403 : 401, headers: { "Content-Type": "application/json" } });
         if (Number(request.headers.get("Content-Length")) > 320000) return new Response(JSON.stringify({ error: "That picture is too heavy." }), { status: 413, headers: { "Content-Type": "application/json" } });
         return lobby.fetch(`https://wave/cardpic?${new URLSearchParams({ id: url.searchParams.get("id") || "", mode: url.searchParams.get("mode") || "", cut: url.searchParams.get("cut") || "", who: u.name })}`, { method: "POST", body: await request.arrayBuffer() });
       }
@@ -10683,6 +10527,7 @@ export default {
       }
       return env.WAVE.get(env.WAVE.idFromName(room)).fetch(req);
     }
+    await offAgree(env, url.searchParams.get("off"));
     // everything below shows heroes, players' pictures or medals: have the art, the picked pictures and the medal names ready
     await Promise.all([ensureOfficialHeroArt(env, ctx), applyIconOverrides(env), applyMedalItems(env)]);
     const accountId = url.searchParams.get("account_id") || url.searchParams.get("accountId");
@@ -10754,6 +10599,7 @@ export default {
       if (request.method !== "POST") return new Response(JSON.stringify({ error: "Use POST." }), { status: 405, headers: RESPONSE_HEADERS });
       const body = await request.json().catch(() => ({})), u = await sessionUser(request, env);
       if (!u) return new Response(JSON.stringify({ error: "Sign in with Discord to change your picture." }), { status: 401, headers: RESPONSE_HEADERS });
+      if (!await allowed(env, "icon", u)) return new Response(JSON.stringify({ error: NOT_YOURS }), { status: 403, headers: RESPONSE_HEADERS });
       body.name = u.name;
       const r = await setPlayerIcon(env, body);
       return new Response(JSON.stringify(r.body), { status: r.status, headers: { ...RESPONSE_HEADERS, "Cache-Control": "no-store" } });
@@ -10813,7 +10659,7 @@ export default {
     if (mode === "weekly_report") {
       return await handleWeeklyReport(url, env, ctx, RESPONSE_HEADERS);
     }
-    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "match_data" || mode === "site_board" || mode === "live" || mode === "wave_ref" || mode === "items_lib" || mode === "broker" || mode === "history_all" || mode === "history_items" || mode === "player_stats") {
+    if (mode === "site" || mode === "site_data" || mode === "medal_case" || mode === "off_games" || mode === "match_data" || mode === "site_board" || mode === "live" || mode === "wave_ref" || mode === "items_lib" || mode === "broker" || mode === "history_all" || mode === "history_items" || mode === "player_stats") {
       return await handleSite(mode, url, env, ctx, RESPONSE_HEADERS, request);
     }
     if (mode === "upstream") {
@@ -10875,7 +10721,7 @@ export default {
         return new Response(JSON.stringify({ error: "Pass match_id=<id> or latest_for=<squad nickname>." }), { status: 400, headers: RESPONSE_HEADERS });
       }
       // A 5-minute bucket so "latest" links refresh but repeat opens stay cached.
-      const bucket = `${Math.floor(Date.now() / 300000)}g${num((await updateBadgeIndex(env, ctx, -1).catch(() => null))?.cursor)}`;
+      const bucket = `${Math.floor(Date.now() / 300000)}g${picStamp(await medalIndex(env, ctx).catch(() => null))}`;
       const svgUrl = `${url.origin}/?type=bento_svg&${pass}&v=${CONFIG.CACHE_VERSION}&b=${bucket}`;
       const imgUrl = `${url.origin}/?type=bento_image&${pass}`;
       const who = pass.get("latest_for") || pass.get("player") || pass.get("highlight");
@@ -11000,7 +10846,7 @@ export default {
       const themeReq = (url.searchParams.get("theme") || "").toLowerCase();
       const theme = ["classic", "paper", "leather", "sunburst", "night", "ledger", "deadlock", "felt", "cards"].includes(themeReq) ? themeReq : null;
       const layoutParam = (layout === "wide" ? "" : `&layout=${layout}`) + (theme ? `&theme=${theme}` : "");
-      const svgCacheKey = `svg_handoff:${resolvedMatchId}:${viewerAccountId || "none"}:${layout}:${CONFIG.CACHE_VERSION}`;
+      const svgCacheKey = `svg_handoff:${resolvedMatchId}:${viewerAccountId || "none"}:${layout}:${CONFIG.CACHE_VERSION}${(await offGames(env)).set.has(String(resolvedMatchId)) ? ":out" : ""}`;
       const kvBinding = env.DEADLOCK_KV || env.KV;
 
       if (mode === "bento_svg" && passNum === 1) {
@@ -11126,7 +10972,7 @@ export default {
       result.bento_image_url = layout === "wide" ? `https://wsrv.nl/?url=${encodeURIComponent(svgUrl)}&w=2400&dpr=1&output=jpg&q=86` : `https://wsrv.nl/?url=${encodeURIComponent(svgUrl)}&w=1200&dpr=2&output=jpg&q=86`;
 
       if (mode === "badge_unlocks") {
-        const idx = await updateBadgeIndex(env, ctx, -1);
+        const idx = await medalIndex(env, ctx);
         const nick = viewerAccountId ? (SQUAD_MAP[viewerAccountId] || viewerAccountId) : null;
         const imageUrl = `${url.origin}/?type=bento_image&match_id=${resolvedMatchId}${nick ? `&player=${encodeURIComponent(nick)}` : ""}`;
         return new Response(JSON.stringify(buildBadgeUnlockMessage(result, viewerAccountId, idx, imageUrl)), { headers: RESPONSE_HEADERS });
@@ -11357,7 +11203,7 @@ export default {
           const { heroes, ...totals } = lifetime ?? emptyAccountTotals();
           payload.account_stats = {
             ...totals,
-            records: computeMatchRecords(extractMatchList(historyRes.data)),
+            records: computeMatchRecords(counted(historyRes.data, await offGames(env))),
             top_heroes: heroes.slice(0, 5).map(h => ({ ...h, hero_emoji: heroEmojiTag(h.hero_id), win_rate: h.matches ? Math.round((h.wins / h.matches) * 100) : 0 })),
             scope: "Normal mode, ranked + unranked (no Street Brawl / bots)",
             error_code: lifetimeRes.error
@@ -11437,7 +11283,7 @@ export default {
               // Badges 2.0 (include=badges). Same field names the BotGhost player view
               // already uses, now filled from the 72-badge index instead of the old 34 badges.
               if (fetchBadges) {
-                const idx = await updateBadgeIndex(env, ctx, -1);
+                const idx = await medalIndex(env, ctx);
                 const v2 = buildBadgeArchivePlayer(idx, String(accountId));
                 const name = SQUAD_MAP[String(accountId)] || "Player";
                 payload.badges = {
@@ -11793,17 +11639,17 @@ async function buildBroker(env, ctx) {
 const SITE_ORIGIN = "https://fairfaxstats.com";
 const DC_GOLD = "#C9A227", DC_BLUE = "#2B6FA8";
 async function hxRowsFor(id, env, ctx, live = true) {
-  const key = `hxrows${live ? "" : "0"}:${id}`, hit = memoryCache.get(key);
+  const off = await offGames(env), key = `hxrows${live ? "" : "0"}:${id}:${off.key}`, hit = memoryCache.get(key);
   if (hit && Date.now() - hit.t < 60000) return hit.v;
   const h = await buildHistoryAll(id, env, ctx, live);
-  const v = { heroes: h.heroes || {}, rows: (h.games || []).map(g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1, void: g[17] === 1 })) };
+  const v = { heroes: h.heroes || {}, rows: (h.games || []).map(g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1, void: g[17] === 1, off: off.set.has(String(g[0])) })) };
   memoryCache.set(key, { t: Date.now(), v });
   return v;
 }
 function dcSummary(rows) {
   // a not-scored game is neither a win nor a loss: out of the win rate and the streaks, still a game played
   // regular matchmade games only: no Street Brawl (its per-game numbers aren't comparable), no custom lobbies
-  const g = rows.filter(r => r.mode === 0 || r.mode === 1), sc = g.filter(r => !r.ns), w = sc.filter(r => r.won).length, rated = g.filter(r => r.rating != null), sum = key => g.reduce((s, r) => s + (r[key] || 0), 0);
+  const g = rows.filter(r => (r.mode === 0 || r.mode === 1) && !r.off), sc = g.filter(r => !r.ns), w = sc.filter(r => r.won).length, rated = g.filter(r => r.rating != null), sum = key => g.reduce((s, r) => s + (r[key] || 0), 0);
   let run = 0, best = 0; [...sc].sort((a, b) => a.start - b.start).forEach(r => { run = r.won ? run + 1 : 0; best = Math.max(best, run); });
   const n0 = Math.max(1, g.length), sl = g.filter(r => r.souls != null);
   return { games: g.length, wins: w, wr: sc.length ? w / sc.length : 0, rating: rated.length ? rated.reduce((s, r) => s + r.rating, 0) / rated.length : 0,
@@ -11812,14 +11658,14 @@ function dcSummary(rows) {
     maxk: g.reduce((m, r) => Math.max(m, r.k), 0) };
 }
 function dcJoin(ra, rb) {
-  const real = r => (r.mode === 0 || r.mode === 1) && !r.ns;   // games Valve didn't score don't count either way
+  const real = r => (r.mode === 0 || r.mode === 1) && !r.ns && !r.off;   // games Valve didn't score don't count either way, nor what teacup took off the books
   const byId = new Map(rb.filter(real).map(r => [r.id, r]));
   const pairs = ra.filter(r => real(r) && byId.has(r.id)).map(r => ({ a: r, b: byId.get(r.id) })).sort((x, y) => y.a.start - x.a.start);
   const same = pairs.filter(x => x.a.won === x.b.won), opp = pairs.filter(x => x.a.won !== x.b.won), duel = same.filter(x => x.a.rating != null && x.b.rating != null);
   return { same, opp, wins: same.filter(x => x.a.won).length, duelA: duel.filter(x => x.a.rating > x.b.rating).length, duelB: duel.filter(x => x.b.rating > x.a.rating).length, duelN: duel.length, oppA: opp.filter(x => x.a.won).length };
 }
 async function dcVsData(aId, bId, env, ctx) {
-  const [ha, hb, rankLb, idx] = await Promise.all([hxRowsFor(aId, env, ctx), hxRowsFor(bId, env, ctx), getCachedLeaderboard("rank", env, ctx).catch(() => []), updateBadgeIndex(env, ctx, -1).catch(() => null)]);
+  const [ha, hb, rankLb, idx] = await Promise.all([hxRowsFor(aId, env, ctx), hxRowsFor(bId, env, ctx), getCachedLeaderboard("rank", env, ctx).catch(() => []), medalIndex(env, ctx).catch(() => null)]);
   const sa = dcSummary(ha.rows), sb = dcSummary(hb.rows), J = dcJoin(ha.rows, hb.rows);
   const rk = id => (Array.isArray(rankLb) ? rankLb : []).find(r => String(r.account_id) === String(id)) || {};
   const medals = id => BADGES_V2.filter(b => idx?.firsts?.[id]?.[b.id]).length;
@@ -11881,7 +11727,7 @@ async function buildVsSvg(aId, bId, env, ctx) {
 // Ranked and unranked games only. The same number twice belongs to whoever got there first.
 async function dcRecords(env, ctx) {
   const hs = await Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx).catch(() => null)));
-  const P = squadIds.map((id, i) => hs[i] && ({ id, h: hs[i], g: hs[i].rows.filter(r => (r.mode === 0 || r.mode === 1) && !r.void).sort((a, b) => a.start - b.start) })).filter(Boolean);
+  const P = squadIds.map((id, i) => hs[i] && ({ id, h: hs[i], g: hs[i].rows.filter(r => (r.mode === 0 || r.mode === 1) && !r.void && !r.off).sort((a, b) => a.start - b.start) })).filter(Boolean);
   const mm = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`, p1 = v => `${v.toFixed(1)}%`, night = s => Math.floor((s + LOCAL_TZ_OFFSET_S - 8 * 3600) / 86400);
   const one = f => g => { let b = null; for (const r of g) { const v = f(r); if (v != null && (!b || v > b.v)) b = { v, r }; } return b; };
   const run = want => g => { let c = 0, b = null; for (const r of g) { if (r.ns) continue; c = !!r.won === want ? c + 1 : 0; if (c && (!b || c > b.v)) b = { v: c, r }; } return b; };
@@ -11976,6 +11822,7 @@ async function handleBuilds(mode, request, url, env, ctx, headers) {
   if (request.method === "POST") {
     const u = await sessionUser(request, env), body = await request.json().catch(() => ({}));
     if (body.action !== "copied" && !u) return json({ error: "Sign in with Discord to save builds. Anyone can look at them and share them." }, 401);
+    if (body.action === "save" && !await allowed(env, "builds", u)) return json({ error: NOT_YOURS }, 403);
     const r = await lobbyBuilds(env, { ...body, write: true, who: u?.name || null, admin: !!u?.admin });
     return json(r, r.status || 200);
   }
@@ -12037,19 +11884,20 @@ function careerOf(rows) {
   return { games: g.length, scored: sc.length, wins, losses: sc.length - wins, not_scored: g.length - sc.length, wr: sc.length ? wins / sc.length : null,
     k: sum("k"), d: sum("d"), a: sum("a"), secs: sum("dur"), mvp: g.filter(r => r.mvp === 1).length, kda: (sum("k") + sum("a")) / Math.max(1, sum("d")) };
 }
-async function careersOf(env, ctx) {
+// `boards`: without the games teacup took off the books (a profile keeps them: the game's own does too)
+async function careersOf(env, ctx, boards = false) {
   const hs = await Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx, false).catch(() => null)));
-  return Object.fromEntries(squadIds.map((id, i) => [id, hs[i]?.rows?.length ? careerOf(hs[i].rows) : null]));
+  return Object.fromEntries(squadIds.map((id, i) => [id, hs[i]?.rows?.length ? careerOf(boards ? hs[i].rows.filter(r => !r.off) : hs[i].rows) : null]));
 }
 const dcMsVal = (key, r) => !onRecord(r) ? 0 : key === "games" ? 1 : key === "wins" ? (r.won && !r.ns ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mvp === 1 ? 1 : 0) : key === "souls" ? r.souls || 0 : r[key] || 0;
 const dcMsFmt = (key, v) => key === "souls" ? (v >= 1e6 ? `${(v / 1e6).toFixed(v % 1e6 ? 1 : 0)}M` : fmtNum(v)) : Math.round(v).toLocaleString("en-US");
 async function dcPulseData(env, ctx) {
   const hs = await Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx).catch(() => null)));
-  const idx = await updateBadgeIndex(env, ctx, -1).catch(() => null);
+  const idx = await medalIndex(env, ctx).catch(() => null);
   const weekAgo = Date.now() / 1000 - 7 * 86400;
   const P = squadIds.map((id, i) => {
     const h = hs[i]; if (!h) return null;
-    const asc = h.rows.slice().sort((a, b) => a.start - b.start), desc = asc.filter(r => (r.mode === 0 || r.mode === 1) && !r.ns).reverse(); // real, scored games: no brawl, no custom lobby, nothing Valve forgave
+    const asc = h.rows.slice().sort((a, b) => a.start - b.start), desc = asc.filter(r => (r.mode === 0 || r.mode === 1) && !r.ns && !r.off).reverse(); // real, scored games: no brawl, no custom lobby, nothing Valve forgave, nothing off the books
     let streak = 0; for (const r of desc) { if (r.won !== desc[0].won) break; streak++; }
     const ahead = [], hits = [];
     for (const [key, unit, step] of DC_MILESTONES) {
@@ -12178,7 +12026,7 @@ async function buildWhoseSvg(env, ctx, who, matchId, reveal) {
 }
 async function handleDiscordImages(mode, url, env, ctx, headers) {
   const svgH = { ...CORS_HEADERS, "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=600" };
-  const q = url.searchParams, stamp = num((await updateBadgeIndex(env, ctx, -1).catch(() => null))?.cursor);
+  const q = url.searchParams, stamp = picStamp(await medalIndex(env, ctx).catch(() => null));
   const redirect = path => new Response(null, { status: 302, headers: { ...CORS_HEADERS, Location: posterImageUrl(url.origin, path, stamp), "Cache-Control": "no-store" } });
   try {
     if (mode.startsWith("vs_")) {
@@ -12216,10 +12064,9 @@ async function handleDiscordImages(mode, url, env, ctx, headers) {
 }
 // ---- milestone posts: the bot celebrates round numbers on its own (cron), with their own picture ----
 //   ?type=milestone_image&player=zes&key=wins&at=600&match=123   (+ _svg)   the card
-// Steps for posts are bigger than the site's, so the channel gets the big ones only. MILESTONE_POSTS = "off" stops them.
+// Steps for posts are bigger than the site's, so the channel gets the big ones only.
 const MS_POST_STEPS = { games: 100, wins: 100, k: 1000, a: 2000, hours: 100, mvp: 25, souls: 1e7 };
 const MS_UNIT = { games: "games", wins: "wins", k: "kills", a: "assists", hours: "hours", mvp: "MVPs", souls: "souls" };
-const MS_POST_KEY = "milestone_posts:v1";
 function msCrossings(rows, sinceS) {
   const asc = rows.slice().sort((a, b) => a.start - b.start), out = [];
   for (const [key, step] of Object.entries(MS_POST_STEPS)) {
@@ -12253,54 +12100,77 @@ async function buildMilestoneSvg(id, key, at, matchId, env, ctx) {
     + T(rx + 280, y + hgt - 50, r ? cut(`${hero[0] || "?"} · ${r.k}/${r.d}/${r.a}${r.rating != null ? ` · ${r.rating.toFixed(1)}%` : ""}`, 26) : "—", { anchor: "middle", size: 38, fill: K.white });
   return kit.finish(s);
 }
-// New Year: the first cron run of January posts last year's Almanac to the channel, once (one KV write).
-// ALMANAC_POST = off stops it. Goes through the same BotGhost event as the site's "Post to Discord".
-async function runAlmanacPost(env, ctx) {
-  const kv = env.DEADLOCK_KV || env.KV, hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL;
-  if (!kv || (!hook && !viaBotGhost(env)) || env.ALMANAC_POST === "off") return { skipped: true };
-  const d = new Date(Date.now() + LOCAL_TZ_OFFSET_S * 1000);
-  if (d.getUTCMonth() !== 0 || d.getUTCDate() > 7) return { skipped: "not New Year" };
-  const year = d.getUTCFullYear() - 1, key = `almanac_post:${year}`;
-  if (await kv.get(key)) return { done: true };
-  const c = await discordCard("almanac", new URLSearchParams(`year=${year}`), env, ctx, PUBLIC_ORIGIN);
-  if (c.error) return { error: c.error };
-  const ok = await sendGamePost(env, "share", hook, { content: "", allowed_mentions: { parse: [] }, embeds: [{ title: c.title, url: c.url, description: `The book of ${year} is closed and on the shelf. Take it down and read what everyone wrote in it.\n\n${c.description}`, color: c.color, image: { url: c.image },
-    footer: { text: `Happy new year from the ledger · ${c.footer}` }, timestamp: new Date().toISOString() }] }, "almanac");
-  if (ok) await kv.put(key, "1", { expirationTtl: 60 * 86400 });
-  return { posted: ok };
+// ---- the rest of the news for Discord (see NEWS FOR DISCORD) ----
+function wireMilestone(id, c, heroes, origin = PUBLIC_ORIGIN) {
+  const name = SQUAD_MAP[id], r = c.r, hero = heroes?.[r.hero]?.[0] || "?";
+  return { v: { player: name, number: c.key === "souls" ? `${Math.round(c.at / 1e6)}M` : Math.round(c.at).toLocaleString("en-US"), what: MS_UNIT[c.key], hero, kda: `${num(r.k)}/${num(r.d)}/${num(r.a)}`, rating: r.rating != null ? wirePct(r.rating) : "", result: wireResult(r), length: fmtTime(num(r.dur)) },
+    url: `${SITE_ORIGIN}/match/${r.id}/${name.toLowerCase()}`, pic: [posterImageUrl(origin, `type=milestone_svg&player=${encodeURIComponent(name)}&key=${c.key}&at=${c.at}&match=${r.id}`, 0, { bucketMs: 864e5 * 365 })], at: r.start, who: [SQUAD_DISCORD_IDS[id]].filter(Boolean) };
 }
-async function runMilestonePosts(env, ctx) {
-  const kv = env.DEADLOCK_KV || env.KV, hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL;
-  if (!kv || (!hook && !viaBotGhost(env)) || env.MILESTONE_POSTS === "off") return { skipped: true };
-  const since = Date.now() / 1000 - 2 * 86400, found = [];
-  // stored lists (with the scanned games merged in): a live list for all five every 10 minutes would use up
-  // deadlock-api's hourly limit and leave nothing for people opening a "last game"
-  for (const id of squadIds) { const h = await hxRowsFor(id, env, ctx, false).catch(() => null); if (h) for (const c of msCrossings(h.rows, since)) found.push({ id, ...c, hero: h.heroes[c.r.hero] || [] }); }
-  const keyOf = x => `${x.id}:${x.key}:${x.at}`;
-  let state = null; try { state = JSON.parse((await kv.get(MS_POST_KEY)) || "null"); } catch (e) {}
-  if (!state) { await kv.put(MS_POST_KEY, JSON.stringify({ done: found.map(keyOf) })); return { baseline: found.length }; } // first run: nothing old gets posted
-  // a milestone that was posted but isn't reached by today's count (SamaBv's "1,000 games", Dec 2026)
-  // comes off the done list, so it posts again on the day it really happens
-  const totals = {};
-  for (const id of squadIds) { const h = await hxRowsFor(id, env, ctx, false).catch(() => null); if (h) totals[id] = Object.fromEntries(Object.keys(MS_UNIT).map(k => [k, h.rows.reduce((t, r) => t + dcMsVal(k, r), 0)])); }
-  const before = state.done.length;
-  state.done = state.done.filter(k => { const [id, key, at] = k.split(":"); const tot = totals[id]?.[key]; return tot == null || tot >= Number(at); });
-  if (state.done.length !== before) await kv.put(MS_POST_KEY, JSON.stringify(state));
-  const fresh = found.filter(x => !state.done.includes(keyOf(x))).sort((a, b) => a.r.start - b.r.start);
-  if (!fresh.length) return { posted: 0 };
-  let posted = 0;
-  for (const x of fresh.slice(0, 2)) {
-    const name = SQUAD_MAP[x.id], unit = MS_UNIT[x.key], big = x.key === "souls" ? `${Math.round(x.at / 1e6)}M` : Math.round(x.at).toLocaleString("en-US");
-    const image = posterImageUrl(PUBLIC_ORIGIN, `type=milestone_svg&player=${encodeURIComponent(name)}&key=${x.key}&at=${x.at}&match=${x.r.id}`, 0, { bucketMs: 864e5 * 365 });
-    const ok = await sendGamePost(env, "milestone", hook, { content: "", allowed_mentions: { parse: [] }, embeds: [{ title: `🎉 ${name} hit ${big} ${unit}`, url: `${SITE_ORIGIN}/match/${x.r.id}/${name.toLowerCase()}`,
-      description: `In a ${x.r.won ? "win" : "loss"} as **${x.hero[0] || "?"}** · ${x.r.k}/${x.r.d}/${x.r.a}${x.r.rating != null ? ` · ${x.r.rating.toFixed(1)}%` : ""}`, color: 0xD4A62A, image: { url: image },
-      footer: { text: "Milestones · Fairfax" }, timestamp: new Date(x.r.start * 1000).toISOString() }] });
-    if (!ok) break;
-    posted++; state.done.push(keyOf(x));
+// The lists as they're stored: live ones for all five every ten minutes would use up deadlock-api's hourly limit and leave nothing for people
+// opening a "last game". A milestone can be told once more after two weeks: should today's count turn out to have been short of it
+// (SamaBv's "1,000 games", December 2026), it's still news on the day it really happens
+async function newsMilestones(env, ctx) {
+  const on = newsSince(await siteBook(env), "milestone"), since = Math.max(on, Date.now() / 1000 - 2 * 86400), found = []; if (!on) return;
+  for (const id of squadIds) { const h = await hxRowsFor(id, env, ctx, false).catch(() => null); if (h) for (const c of msCrossings(h.rows, since - 7200)) if (c.r.start + num(c.r.dur) > since) found.push({ id, c, h, key: `ms:${id}:${c.key}:${c.at}` }); }
+  found.sort((a, b) => a.c.r.start - b.c.r.start); if (!found.length) return; const { keys = [] } = await wireAsk(env, { a: "fresh", keys: found.map(x => x.key), again: 14 * 864e5 });
+  for (const x of found.filter(x => keys.includes(x.key)).slice(0, 2)) { const r = await wireAsk(env, { a: "send", kind: "milestone", key: x.key, again: 14 * 864e5, x: wireMilestone(x.id, x.c, x.h.heroes) }); if (r.error) { log("NEWS", `${x.key}: ${r.error}`); break; } }
+}
+const wireYearbook = (A, origin = PUBLIC_ORIGIN, stamp = 0) => ({ v: { year: String(A.year), games: fmtNum(A.squad.games), won: fmtNum(A.squad.wins), lost: fmtNum(A.squad.losses), hours: fmtNum(Math.round(A.squad.hours)), awards: (A.awards || []).slice(0, 6).map(a => { const d = wireWords(a.detail); return `**${a.title}**: ${joinNames(a.who)}, ${String(a.big).replace(/ (W|L|MVP)$/, "")}${d ? `${/^[a-z]/.test(d) ? " " : ", "}${d}` : ""}`; }).join("\n") },
+  url: `${SITE_ORIGIN}/yearbook${A.year === almanacYear() ? "" : `/${A.year}`}`, pic: [posterImageUrl(origin, `type=almanac_svg&year=${A.year}`, stamp, { bucketMs: 3600000 })] });
+// the book of last year, in the week after it was closed
+async function newsYearbook(env, ctx) {
+  const on = newsSince(await siteBook(env), "yearbook"), now = Date.now() / 1000, year = new Date(Date.now() + LOCAL_TZ_OFFSET_S * 1000 - 8 * 864e5).getUTCFullYear(), shut = closesAt(year); if (!on || on > shut || now < shut || now > shut + 7 * 86400) return;
+  const key = `book:${year}`; if (!(await wireAsk(env, { a: "fresh", keys: [key] })).keys?.length) return; const r = await wireAsk(env, { a: "send", kind: "yearbook", key, x: { ...wireYearbook(await buildAlmanac(year, env, ctx)), at: shut } }); if (r.error) log("NEWS", `${key}: ${r.error}`);
+}
+// a memory: its cover (or the picture itself), who's in it, and the way to it
+function wireMemory(p, origin = PUBLIC_ORIGIN) {
+  const others = (p.with || []).filter(n => n !== p.by), idOf = n => Object.keys(SQUAD_MAP).find(id => SQUAD_MAP[id] === n), file = `${origin}/?type=memory_file&id=${p.id}`, own = p.kind === "image" && num(p.size) < 7e6 && (p.type === "image/gif" || !p.poster);
+  return { v: { player: p.by || "Somebody", memory: p.title ? `“${wirePlain(p.title)}”` : p.kind === "video" ? "a new clip" : "a new picture", with: others.length ? `With ${joinNames(others)}.` : "", day: p.when ? `From ${wireDay(p.when)}.` : "" },
+    url: `${SITE_ORIGIN}/memories/${p.id}`, pic: own ? [file] : p.poster ? [`${file}&part=poster`] : [], at: p.at, who: [...new Set([p.by, ...(p.with || [])])].map(n => SQUAD_DISCORD_IDS[idOf(n)]).filter(Boolean) };
+}
+async function newsMemory(env, p) { const on = newsSince(await siteBook(env), "memory"); if (!on || p.at < on) return; const r = await wireAsk(env, { a: "send", kind: "memory", key: `mem:${p.id}`, x: wireMemory(p) }); if (r.error) log("NEWS", `memory ${p.id}: ${r.error}`); }
+// (told as soon as its cover is in. When no cover ever came, the cron does it a few minutes later)
+async function newsMemories(env) {
+  const on = newsSince(await siteBook(env), "memory"), now = Date.now() / 1000; if (!on || !env.MEMORIES) return; const { idx } = await memReadIndex(env.MEMORIES), L = idx.posts.filter(p => p.at >= Math.max(on, now - NEWS_OLD) && p.at < now - 300); if (!L.length) return;
+  const { keys = [] } = await wireAsk(env, { a: "fresh", keys: L.map(p => `mem:${p.id}`) }); for (const p of L.filter(p => keys.includes(`mem:${p.id}`)).slice(0, 3)) await newsMemory(env, p);
+}
+// somebody sat down at a party game
+const TABLE_ART = { codename: "Wraith_Gloat", imposter: "Mina_Gloat", wavelength: "Sinclair_Gloat" }, TABLE_NAME = { codename: "Code Name", imposter: "Imposter", wavelength: "Wavelength", whose: "Whose game?" };
+const TABLE_LINE = { codename: "Two teams, 25 cards, one assassin. It takes four.", imposter: "Everybody knows the secret hero but one. Find the one who's faking it.", wavelength: "One of you knows the spot. Turn your needle to where you think they mean." };
+const wireTable = (game, code, who, home) => ({ v: { player: who, game: TABLE_NAME[game], line: TABLE_LINE[game], table: code }, url: `${home}/${game}/${encodeURIComponent(code)}`, thumb: `${home}${ART}${TABLE_ART[game]}.webp`, at: Math.floor(Date.now() / 1000) });
+// what one of the five sends from a page
+const wireShare = (c, who) => ({ v: { title: wireWords(c.title), text: wireWords(c.description), player: who }, url: c.url, pic: [c.image, c.image_2].filter(Boolean), c: c.color != null ? `#${Number(c.color).toString(16).padStart(6, "0")}` : "", at: Math.floor(Date.now() / 1000) });
+// who a message comes from: Fairfax and the site's own little picture, or what teacup gave it
+const wireSender = (f, home) => ({ n: f?.n || WIRE_FROM, pic: f?.pic ? `${home}/site/file/${f.pic.slice(4)}` : `${home}${ART}icon-512.png` });
+// the pictures go along with a message (server/post.mjs): from the image service, or straight out of the gallery
+async function wirePicture(env, address) {
+  const u = new URL(address), id = u.searchParams.get("id") || "";
+  if (u.searchParams.get("type") === "memory_file" && env.MEMORIES) { const p = (await memReadIndex(env.MEMORIES)).idx.posts.find(x => x.id === id), part = u.searchParams.get("part") === "poster", o = p && await env.MEMORIES.get(part ? `m/${p.id}/poster.jpg` : p.key); return o ? { b: await o.arrayBuffer(), type: part ? "image/jpeg" : p.type } : null; }
+  const r = await siteTimeout(fetch(address, { cf: { cacheTtl: 3600 } }), 30000, null); return r?.ok ? { b: await r.arrayBuffer(), type: String(r.headers.get("Content-Type") || "").split(";")[0] } : null;
+}
+// The office shows every message filled in with something that really happened: the last time there was news like that. { x, of: what it is }
+async function wireSample(kind, env, ctx, origin) {
+  const idx = await medalIndex(env, ctx), recent = [...(idx?.recent || [])].filter(e => e.start && !e.off).sort((a, b) => b.match_id - a.match_id), said = e => `${squadTogether(e).short}, ${wireDay(e.start)}`, hist = () => Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx, false).catch(() => null)));
+  if (NEWS_GAMES.includes(kind)) {
+    let e = recent.find(e => gameNews(e).includes(kind) && (kind !== "game" || gameNews(e).length === 1)) || (kind === "game" ? recent[0] : null);
+    if (!e) {   // longer ago than the last games: put together again from everybody's own history
+      const H = await hist(), entry = mid => { const rows = squadIds.map((id, i) => { const r = H[i]?.rows.find(r => r.id === String(mid)); return r && { id, hero_id: r.hero, k: r.k, d: r.d, a: r.a, rating: r.rating, won: r.won ? 1 : 0, ns: r.ns ? 1 : 0, start: r.start, dur: r.dur, new: BADGES_V2.filter(b => String(idx?.firsts?.[id]?.[b.id]?.[0]) === String(mid)).map(b => b.id) }; }).filter(Boolean); return rows.length ? { match_id: num(mid), start: rows[0].start, dur_s: rows[0].dur, rows } : null; };
+      const L = kind === "legendary" || kind === "rare" ? squadIds.flatMap(id => BADGES_V2.filter(b => b.tier === kind && idx?.firsts?.[id]?.[b.id]).map(b => idx.firsts[id][b.id])).sort((a, b) => num(b[2]) - num(a[2])).map(f => f[0]) : H.flatMap(h => (h?.rows || []).filter(r => (r.mode === 0 || r.mode === 1) && !r.ns && !r.off && r.rating != null && (kind === "great" ? r.rating >= houseRule("s_tier") : r.rating <= houseRule("low_tier")))).sort((a, b) => b.start - a.start).map(r => r.id);
+      for (const mid of L.slice(0, 5)) if ((e = entry(mid))) break;
+    }
+    return e ? { x: wireGame(e, idx, kind, origin), of: said(e) } : null;
   }
-  state.done = state.done.slice(-300);
-  if (posted) await kv.put(MS_POST_KEY, JSON.stringify(state));
-  return { posted };
+  if (kind === "rank") {
+    const kv = env.DEADLOCK_KV || env.KV, all = []; for (const id of squadIds) { let h = []; try { h = JSON.parse((await kv.get(`rank_history:${id}`)) || "[]").filter(realRankSnap); } catch (e) {} for (let i = 1; i < h.length; i++) if (rankMoved(h[i - 1], h[i])) all.push([id, h[i - 1], h[i]]); }
+    const last = all.sort((a, b) => b[2].ts - a[2].ts)[0]; return last ? { x: wireRank(...last, idx, origin), of: `${wkName(last[0])}, ${wireDay(last[2].ts / 1000)}` } : null;
+  }
+  if (kind === "milestone") { const H = await hist(), last = H.flatMap((h, i) => h ? msCrossings(h.rows, Date.now() / 1000 - 200 * 86400).map(c => ({ id: squadIds[i], c, h })) : []).sort((a, b) => b.c.r.start - a.c.r.start)[0]; return last ? { x: wireMilestone(last.id, last.c, last.h.heroes, origin), of: `${wkName(last.id)}, ${wireDay(last.c.r.start)}` } : null; }
+  if (kind === "weekly") { const rep = await buildWeeklyReport(env, ctx, "last"); return { x: wireWeekly(rep, origin, getLastFridayCheckpointSeconds()), of: "Last week's paper" }; }
+  if (kind === "yearbook") { const A = await buildAlmanac(almanacYear(), env, ctx); return { x: { ...wireYearbook(A, origin, picStamp(idx)), at: Math.floor(Date.now() / 1000) }, of: Date.now() / 1000 < closesAt(A.year) ? `The book of ${A.year} so far` : `The book of ${A.year}` }; }
+  if (kind === "memory") { const p = env.MEMORIES ? (await memReadIndex(env.MEMORIES)).idx.posts.sort((a, b) => b.at - a.at)[0] : null; return p ? { x: wireMemory(p, origin), of: `The newest one, by ${p.by || "somebody"}` } : null; }
+  if (kind === "table") return { x: wireTable("imposter", "SQUAD", SQUAD_MAP[ADMIN_ACCOUNT], origin), of: "An example" };
+  if (kind === "share") { const c = await discordCard("player", new URLSearchParams({ player: SQUAD_MAP[ADMIN_ACCOUNT] }), env, ctx, origin); return c.error ? null : { x: wireShare(c, SQUAD_MAP[ADMIN_ACCOUNT]), of: "“Post teacup's card” on teacup's page" }; }
+  return null;
 }
 // One message for any part of the site: the same fields whether the site posts it or a BotGhost command asks for it.
 // ============================================================
@@ -12324,7 +12194,7 @@ const ALMANAC_TTL = 600000;
 
 function almanacPlayer(id, h, y0, y1, mc) {
   const name = SQUAD_MAP[id];
-  const all = h.rows.filter(r => r.start >= y0 && r.start < y1).sort((a, b) => a.start - b.start);
+  const all = h.rows.filter(r => r.start >= y0 && r.start < y1 && !r.off).sort((a, b) => a.start - b.start);
   const real = all.filter(onRecord); // every game the in-game profile counts (Street Brawl too); custom lobbies are left out
   const sum = k => real.reduce((s, r) => s + (r[k] || 0), 0);
   // records use scored games only: a game Valve didn't score is neither a win nor a loss (it still counts as played)
@@ -12362,15 +12232,15 @@ function almanacPlayer(id, h, y0, y1, mc) {
     best_game: game(best), worst_game: game(worst), most_kills: game(maxBy("k")), most_assists: game(maxBy("a")),
     win_streak: streak(true), loss_streak: streak(false), busiest_day: busiest, best_month: bestMonth,
     months: months.map(([g, w, hrs, sc]) => [g, w, Math.round(hrs * 10) / 10, sc]), clock, week, night: Math.round(night * 1000) / 1000, fav_hour: real.length ? favHour : null,
-    ranked: { games: ranked.length, wins: ranked.filter(won).length, losses: ranked.filter(r => !r.ns && !r.won).length, points: ranked.reduce((s, r) => s + (r.rp || 0), 0) },
+    ranked: { games: ranked.length, wins: ranked.filter(won).length, losses: ranked.filter(r => !r.ns && !r.won).length, points: h.rows.filter(r => r.mode === 1 && !r.void && r.start >= y0 && r.start < y1).reduce((s, r) => s + (r.rp || 0), 0) },   // Valve's: a game off the books too
     medals, first: real[0]?.start || null, last: real.at(-1)?.start || null,
     _ids: new Map(real.map(r => [r.id, r])), _sc: new Map(scored.map(r => [r.id, r]))
   };
 }
 
 async function buildAlmanac(year, env, ctx) {
-  const key = `almanac:v5:${year}`, hit = memoryCache.get(key);
-  if (hit && Date.now() - hit.t < ALMANAC_TTL) return hit.v;
+  const off = (await offGames(env)).key, key = `almanac:v5:${year}${off ? `:${off}` : ""}`, hit = memoryCache.get(key);
+  if (hit && Date.now() - hit.t < (hit.sure === false ? 60000 : ALMANAC_TTL)) return hit.v;
   // A finished year is written down for good once the last games of December have come in (three days into January, one KV write):
   // from then on the book always opens the same, whatever happens to old matches, pictures and ranks
   const over = Date.now() / 1000 - closesAt(year), forGood = over > 3 * 86400 && env.DEADLOCK_KV ? `yearbook:final:${year}` : null;
@@ -12381,7 +12251,7 @@ async function buildAlmanac(year, env, ctx) {
   const [y0, y1] = almanacBounds(year);
   const [hs, idx, peaks] = await Promise.all([
     Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx).catch(() => null))),
-    updateBadgeIndex(env, ctx, -1).catch(() => null),
+    medalIndex(env, ctx).catch(() => null),
     getCachedLeaderboard("peak", env, ctx).catch(() => [])
   ]);
   const mc = idx ? buildMedalCase(idx) : null;
@@ -12449,9 +12319,9 @@ async function buildAlmanac(year, env, ctx) {
   const years = [];
   for (let y = 2024, end = new Date(Date.now() + LOCAL_TZ_OFFSET_S * 1000).getUTCFullYear(); y <= end; y++) { const [a, b] = almanacBounds(y), ids = new Set(); for (const h of hs) for (const r of h?.rows || []) if (r.start >= a && r.start < b) ids.add(r.id); if (ids.size >= 50) years.push({ year: y, games: ids.size }); }
   const out = { year, generated_at: Math.floor(Date.now() / 1000), from: y0, to: y1, years, squad: sq, awards, players: P.map(({ _ids, ...p }) => p) };
-  if (forGood && hs.every(Boolean) && sq.games >= 50) await env.DEADLOCK_KV.put(forGood, JSON.stringify(out)).catch(e => console.log("yearbook", e.message));
-  memoryCache.set(key, { t: Date.now(), v: out });
-  if (ctx?.waitUntil) ctx.waitUntil(edgePut(key, out)); else await edgePut(key, out);
+  const sure = offSure(off); if (forGood && hs.every(Boolean) && sq.games >= 50 && sure) await env.DEADLOCK_KV.put(forGood, JSON.stringify(out)).catch(e => console.log("yearbook", e.message));
+  memoryCache.set(key, { t: Date.now(), v: out, sure });
+  if (sure) { if (ctx?.waitUntil) ctx.waitUntil(edgePut(key, out)); else await edgePut(key, out); }
   return out;
 }
 
@@ -12557,7 +12427,7 @@ async function buildAlmanacSvg(year, playerId, env, ctx) {
 }
 
 async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
-  const idx = await updateBadgeIndex(env, ctx, -1).catch(() => null), stamp = num(idx?.cursor);
+  const idx = await medalIndex(env, ctx).catch(() => null), stamp = picStamp(idx);
   const img = path => posterImageUrl(origin, path, stamp);
   const P = x => { const id = x ? resolveSquadIdentifier(String(x)) : null; return id && SQUAD_MAP[id] ? { id, name: SQUAD_MAP[id], q: encodeURIComponent(SQUAD_MAP[id]) } : null; };
   const out = (o) => ({ kind: "share", color: 0xD4A62A, image_2: "", answer: "", content: "", ...o });
@@ -12581,11 +12451,17 @@ async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
       week: [`type=week_svg&player=${p.q}${cur ? "&week=current" : ""}`, `📅 ${p.name}'s week${cur ? " so far" : ""}`, `/p/${p.name.toLowerCase()}/week`],
       medals: [`type=badge_svg&player=${p.q}&page=1`, `🎖️ ${p.name}'s medal case`, `/p/${p.name.toLowerCase()}/album`],
       history: [`type=history_svg&player=${p.q}&page=1`, `📜 ${p.name}'s last games`, `/p/${p.name.toLowerCase()}`] }[card];
-    return out({ title: m[1], description: "", image: card === "history" ? posterImageUrl(origin, m[0], stamp, { bucketMs: 3600000, q: 82 }) : img(m[0]), url: SITE_ORIGIN + m[2], footer: "Fairfax squad ledger" });
+    const words = async () => {
+      if (card === "week") { const w = (await buildWeeklyReport(env, ctx, cur ? "current" : "last")).players[p.id]; return w?.games ? `**${w.games}** games, **${w.wins}** won and **${w.games - w.wins}** lost, **${w.avg.toFixed(1)}%** on average.` : "No games this week."; }
+      if (card === "medals") { const f = idx?.firsts?.[p.id] || {}, own = BADGES_V2.filter(b => f[b.id]), n = t => own.filter(b => b.tier === t).length; return `**${own.length}** of ${BADGES_V2.length} medals: **${n("legendary")}** legendary, **${n("rare")}** rare, **${n("uncommon")}** uncommon and **${n("common")}** common.`; }
+      const rows = (await hxRowsFor(p.id, env, ctx, false)).rows, some = card === "history" ? rows.slice().sort((a, b) => b.start - a.start).filter(r => (r.mode === 0 || r.mode === 1) && !r.off).slice(0, 20) : rows, S = dcSummary(some), pct = `${Math.round(S.wr * 100)}%`; if (!S.games) return "No games yet.";
+      return card === "history" ? `The last **${S.games}** games: **${pct}** won, **${S.rating.toFixed(1)}%** on average, **${S.k.toFixed(1)}** kills a game.` : `**${fmtNum(S.games)}** games, **${pct}** won, **${S.rating.toFixed(1)}%** on average. Best game **${S.best.toFixed(1)}%**, longest run **${S.streak}** wins in a row.`;
+    };
+    return out({ title: m[1], description: await siteTimeout(words(), 6000, "") || `Everything about ${p.name} on one card.`, image: card === "history" ? posterImageUrl(origin, m[0], stamp, { bucketMs: 3600000, q: 82 }) : img(m[0]), url: SITE_ORIGIN + m[2], footer: "Fairfax squad ledger" });
   }
   if (card === "board") {
     const b = String(q.get("board") || "squad").toLowerCase(); if (!POSTER_BOARDS[b] || b.startsWith("weekly_report") || b === "weekly_funny") return { error: "Unknown board." };
-    return out({ title: `📊 ${POSTER_BOARDS[b]}`, description: SITE_BOARD_SUB[b] || "", image: img(`type=leaderboard_svg&board=${b}`), url: `${SITE_ORIGIN}/boards/${b}`, footer: "Fairfax squad ledger" });
+    return out({ title: `📊 ${POSTER_BOARDS[b]}`, description: SITE_BOARD_SUB[b] || "How the five of us stand.", image: img(`type=leaderboard_svg&board=${b}`), url: `${SITE_ORIGIN}/boards/${b}`, footer: "Fairfax squad ledger" });
   }
   if (card === "weekly") {
     const which = q.get("week") === "current" ? "current" : "last", rep = await buildWeeklyReport(env, ctx, which), pl = buildWeeklyPost(rep, origin, which === "last" ? getLastFridayCheckpointSeconds() : stamp);
@@ -12644,7 +12520,8 @@ async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
   }
   return { error: `Unknown card "${card}". Cards: match, player, week, medals, history, board, weekly, vs, pulse, records, whose, build, yearbook (or almanac).` };
 }
-const dcFields = c => ({ ...c, color: String(c.color ?? ""), color_int: c.color ?? null, color_hex: c.color != null ? "#" + Number(c.color).toString(16).padStart(6, "0").toUpperCase() : "" });
+// (a message with an empty text, small print or picture is refused by Discord as a whole, so a card always has all of them)
+const dcFields = c => ({ ...c, title: c.title || "Fairfax", description: c.description || "fairfaxstats.com", footer: c.footer || "Fairfax squad ledger", url: c.url || SITE_ORIGIN, image: c.image || `${SITE_ORIGIN}${ART}icon-512.png`, color: String(c.color ?? ""), color_int: c.color ?? null, color_hex: c.color != null ? "#" + Number(c.color).toString(16).padStart(6, "0").toUpperCase() : "" });
 async function handleDiscordCard(url, env, ctx, headers) {
   const c = await discordCard(String(url.searchParams.get("card") || "").toLowerCase(), url.searchParams, env, ctx, url.origin);
   if (c.error) return new Response(JSON.stringify(c), { status: 400, headers });
@@ -12653,27 +12530,14 @@ async function handleDiscordCard(url, env, ctx, headers) {
 async function handleDiscordPost(request, env, ctx, headers) {
   const bad = (status, error) => new Response(JSON.stringify({ error }), { status, headers: { ...headers, "Cache-Control": "no-store" } });
   if (request.method !== "POST") return bad(405, "Use POST.");
-  const u = await sessionUser(request, env);
-  if (!u) return bad(401, "Sign in with Discord to post to the squad's channel.");
-  if ((await siteBook(env)).posts.share?.off) return bad(409, "Posting from the site is switched off for now.");
-  const hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL || env.NEW_GAME_WEBHOOK_URL;
-  if (!viaBotGhost(env) && !hook) return bad(400, "The bot's webhook isn't set up yet.");
-  const last = memoryCache.get(`dcpost:${u.id}`);
-  if (last && Date.now() - last < 15000) return bad(429, "Easy - one post every 15 seconds.");
-  const kv = env.DEADLOCK_KV || env.KV, dayKey = `dcpost:${new Date().toISOString().slice(0, 10)}`;
-  let today = 0; try { today = num(kv && await kv.get(dayKey)); } catch (e) {}
-  if (today >= 60) return bad(429, "That's 60 posts today - the bot is taking a break until tomorrow.");
-  const body = await request.json().catch(() => ({}));
-  const q = new URLSearchParams(Object.entries(body || {}).filter(([, v]) => v != null && typeof v !== "object").map(([k, v]) => [k, String(v)]));
-  const c = await discordCard(String(body?.card || "").toLowerCase(), q, env, ctx, PUBLIC_ORIGIN);
-  if (c.error) return bad(400, c.error);
-  memoryCache.set(`dcpost:${u.id}`, Date.now());
-  const payload = { content: "", allowed_mentions: { parse: [] },
-    embeds: [{ title: c.title, url: c.url, description: c.description || undefined, color: c.color, image: { url: c.image }, footer: { text: `Posted by ${u.name} from fairfaxstats.com` }, timestamp: new Date().toISOString() },
-      ...(c.image_2 ? [{ color: c.color, image: { url: c.image_2 } }] : [])] };
-  const ok = await sendGamePost(env, c.kind === "weekly" ? "weekly" : "share", hook, payload, "share");
-  if (ok && kv) { try { await kv.put(dayKey, String(today + 1), { expirationTtl: 2 * 86400 }); } catch (e) {} }
-  return ok ? new Response(JSON.stringify({ posted: true, title: c.title }), { headers: { ...headers, "Cache-Control": "no-store" } }) : bad(502, "The bot didn't take it. Try again in a minute.");
+  const u = await sessionUser(request, env); if (!u) return bad(401, "Sign in with Discord to post to the squad's channel.");
+  const B = await siteBook(env), hook = isTestSite(env) ? readCookie(request, HOOK_COOKIE) : undefined; if (!mayDo(B, "discord", u)) return bad(403, NOT_YOURS);
+  if (!newsSince(B, "share")) return bad(409, "Posting from the site is switched off for now."); if (isTestSite(env) && !hook) return bad(409, "On the test site this only works in the browser the webhook was pasted in.");
+  const last = memoryCache.get(`dcpost:${u.id}`); if (last && Date.now() - last < ruleOf(B, "share_wait") * 1000) return bad(429, `Easy. One post every ${ruleOf(B, "share_wait")} seconds.`);
+  const body = await request.json().catch(() => ({})), q = new URLSearchParams(Object.entries(body || {}).filter(([, v]) => v != null && typeof v !== "object").map(([k, v]) => [k, String(v)]));
+  const c = await discordCard(String(body?.card || "").toLowerCase(), q, env, ctx, isTestSite(env) ? new URL(request.url).origin : PUBLIC_ORIGIN); if (c.error) return bad(400, c.error);
+  memoryCache.set(`dcpost:${u.id}`, Date.now()); const r = await wireAsk(env, { a: "send", kind: "share", key: `hand:${Date.now().toString(36)}:${u.name.toLowerCase()}`, x: wireShare(c, u.name), most: ruleOf(B, "share_day"), hook });
+  if (r.skip || r.error) memoryCache.delete(`dcpost:${u.id}`); return r.ok ? new Response(JSON.stringify({ posted: true, title: wireWords(c.title) }), { headers: { ...headers, "Cache-Control": "no-store" } }) : bad(r.status || 502, r.skip ? "Posting from the site is switched off for now." : r.error || "Discord didn't take it. Try again in a minute.");
 }
 
 // ============================================================
@@ -12685,6 +12549,7 @@ async function handleDiscordPost(request, env, ctx, headers) {
 // Needs: DISCORD_CLIENT_ID (wrangler.jsonc vars), secrets DISCORD_CLIENT_SECRET and SESSION_SECRET.
 // Until those exist, the site keeps working the old way (upload password).
 const SESSION_COOKIE = "ffx_s", SESSION_DAYS = 90, ADMIN_ACCOUNT = "1226015871"; // teacup
+const HOOK_COOKIE = "ffx_wh";   // the test site only: the webhook stays in the browser it was pasted in (see server/post.mjs)
 const authConfigured = env => !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET && env.SESSION_SECRET);
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const b64uText = s => b64u(new TextEncoder().encode(s));
@@ -12741,25 +12606,28 @@ async function guestOf(request) {
 // whoever is at the party table: one of the five, a guest, or nobody
 async function whoIs(request, env) {
   const u = await sessionUser(request, env); if (u) return { id: `squad:${u.name.toLowerCase()}`, name: u.name, admin: u.admin, squad: true };
-  return guestOf(request);
+  return ruleOf(await siteBook(env), "guests") ? guestOf(request) : null;
 }
 async function handleAuth(request, url, env) {
   const origin = url.origin, redirectUri = `${origin}/auth/discord/callback`;
   const back = (to, cookies = []) => { const h = new Headers({ Location: to, "Cache-Control": "no-store" }); cookies.forEach(c => h.append("Set-Cookie", c)); return new Response(null, { status: 302, headers: h }); };
   if (url.pathname === "/auth/me") {
-    const u = await sessionUser(request, env), g = u ? null : await guestOf(request);
-    return new Response(JSON.stringify({ configured: authConfigured(env), user: u, guest: g, test: isTestSite(env) ? Object.values(SQUAD_MAP) : undefined }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+    const u = await sessionUser(request, env), open = !!ruleOf(await siteBook(env), "guests"), g = u || !open ? null : await guestOf(request);
+    if (g && env.WAVE && Date.now() - num(memoryCache.get(`guest:${g.id}`)) > 36e5) { memoryCache.set(`guest:${g.id}`, Date.now()); env.CTX?.waitUntil(visitorsAsk(env, { a: "guest", who: g }).catch(() => {})); }   // somebody with a pass is back
+    return new Response(JSON.stringify({ configured: authConfigured(env), user: u, guest: g, guests: open, test: isTestSite(env) ? Object.values(SQUAD_MAP) : undefined }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
   }
   const answer = (body, status = 200, cookies = []) => { const h = new Headers({ "Content-Type": "application/json", "Cache-Control": "no-store" }); cookies.forEach(c => h.append("Set-Cookie", c)); return new Response(JSON.stringify(body), { status, headers: h }); };
   if (url.pathname === "/auth/guest") {
     if (request.method !== "POST") return answer({ error: "Use POST." }, 405);
+    if (!ruleOf(await siteBook(env), "guests")) return answer({ error: "The party games are only for the five of us right now." }, 403);
     const b = await request.json().catch(() => ({})), ok = guestName(b.name); if (!ok.name) return answer(ok, 400);
     const hero = num(b.hero), art = ["card", "gloat", "critical"].includes(b.art) ? b.art : "card", h = OFFICIAL_HERO_ART?.[hero];
     if (h && !h[art]) return answer({ error: "That hero has no such picture." }, 400);
     let key = null; try { key = JSON.parse(unb64uText(readCookie(request, GUEST_COOKIE) || "")).k; } catch (e) {}
     if (!/^[\w-]{16,64}$/.test(key || "")) key = b64u(crypto.getRandomValues(new Uint8Array(18)));
     const cookie = `${GUEST_COOKIE}=${b64uText(JSON.stringify({ k: key, n: ok.name, h: hero, a: art }))}`;
-    return answer({ ok: true, guest: await guestOf(new Request("https://x/", { headers: { Cookie: cookie } })) }, 200, [`${cookie}; ${cookieAttrs(SESSION_DAYS * 86400)}`]);
+    const g = await guestOf(new Request("https://x/", { headers: { Cookie: cookie } })); if (g && env.WAVE) { memoryCache.set(`guest:${g.id}`, Date.now()); env.CTX?.waitUntil(visitorsAsk(env, { a: "guest", who: g, made: true }).catch(() => {})); }   // into the guest book
+    return answer({ ok: true, guest: g }, 200, [`${cookie}; ${cookieAttrs(SESSION_DAYS * 86400)}`]);
   }
   if (url.pathname === "/auth/test" && isTestSite(env)) {   // the test site's stand-in for Discord
     const b = await request.json().catch(() => ({})), nm = Object.values(SQUAD_MAP).find(n => n === b.as); if (!nm) return answer({ error: "Who?" }, 400);
@@ -12927,23 +12795,58 @@ async function handleOffice(request, env, ctx) {
     if (num(request.headers.get("Content-Length")) > 1.9e6) return out({ error: "That file is too heavy: 1.8 MB at most." }, 413);
     const r = await lobby.fetch(`https://wave/sitefile?name=${encodeURIComponent(url.searchParams.get("file").slice(0, 120))}`, { method: "POST", body: await request.arrayBuffer() }); return out(await r.json(), r.status);
   }
-  const b = request.method === "POST" ? await request.json().catch(() => ({})) : { a: "all" }, hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL || env.NEW_GAME_WEBHOOK_URL, posting = viaBotGhost(env) || !!hook;
+  const b = request.method === "POST" ? await request.json().catch(() => ({})) : { a: "all" };
   if (b.a === "icon") { await ensureOfficialHeroArt(env, ctx); const r = await setPlayerIcon(env, { name: b.name, hero_id: b.hero_id, art: b.art }); memoryCache.delete("site_data:memo"); return out(r.body, r.status); }
-  if (b.a === "say") {   // teacup's own words in the squad's channel, said by the bot
-    const cut = (v, n) => String(v || "").trim().slice(0, n), title = cut(b.title, 250), text = cut(b.text, 3900), pic = /^own:[a-z0-9]+$/.test(b.image || "") ? `${SITE_ORIGIN}/site/file/${b.image.slice(4)}` : /^https:\/\/\S+$/.test(b.image || "") ? b.image : "";
-    if (!title && !text) return out({ error: "Write something first." }, 400); if (!posting) return out({ error: isTestSite(env) ? "The test site has no way to reach Discord. On the real site this goes to your channel." : "The bot's webhook isn't set up yet." }, 409);
-    const last = memoryCache.get("office:say"); if (last && Date.now() - last < 15000) return out({ error: "One every 15 seconds." }, 429); memoryCache.set("office:say", Date.now());
-    const all = b.ping === "everyone", ok = await sendGamePost(env, "share", hook, { content: all ? "@everyone" : "", allowed_mentions: { parse: all ? ["everyone"] : [] }, embeds: [{ title: title || "Fairfax", url: /^https:\/\/\S+$/.test(b.link || "") ? b.link : SITE_ORIGIN, description: text || undefined, color: /^#[0-9a-f]{6}$/i.test(b.color || "") ? parseInt(b.color.slice(1), 16) : 0xD4A62A, ...(pic ? { image: { url: pic } } : {}), footer: { text: cut(b.footer, 120) || "Fairfax" }, timestamp: new Date().toISOString() }] }, "own");
-    return ok ? out({ ok: true }) : out({ error: "The bot didn't take it. Try again in a minute." }, 502);
+  // the guest book: who made a pass, and who played what with whom. The faces are added here
+  if (b.a === "visitors") {
+    await ensureOfficialHeroArt(env, ctx); const v = await visitorsAsk(env, { a: "read", before: /^[a-z0-9]{8,16}$/.test(b.before || "") ? b.before : "" }), H = {}; for (const h of [...(v.guests || []), ...(v.tables || []).flatMap(x => x.who.filter(p => p.g))].map(p => num(p.h))) if (h && !H[h]) { const o = OFFICIAL_HERO_ART?.[h] || {}; H[h] = { n: heroName(h), card: o.card || null, gloat: o.gloat || null, critical: o.critical || null }; }
+    return out({ ...v, heroes: H });
+  }
+  if (b.a === "visitors-drop") return out(await visitorsAsk(env, { a: "drop", k: String(b.k || ""), id: String(b.id || ""), all: b.all === true }));
+  // Discord: the webhook (what the page gets to see of it is its name and its last letters), the messages with a real example each, a test, a message
+  // taken down, and teacup's own words
+  if (/^wire(-|$)|^say$/.test(b.a || "")) {
+    const test = isTestSite(env), home = test ? url.origin : SITE_ORIGIN, origin = test ? url.origin : PUBLIC_ORIGIN, mine = test ? readCookie(request, HOOK_COOKIE) || undefined : undefined, ask = (what, more = {}) => wireAsk(env, { a: what, hook: mine, home, ...more });
+    const done = async (r, cookies = []) => { const { pack, ...body } = r; if (["wire-hook", "wire-unhook"].includes(b.a) && r.ok) { const f = await lobby.fetch("https://wave/book").then(x => x.json()).catch(() => null); if (f) { await edgePut(`office:${test ? "test" : "site"}`, bookTake(f)); body.book = f; } } const h = new Headers({ "Content-Type": "application/json", "Cache-Control": "no-store" }); for (const c of cookies) h.append("Set-Cookie", c); return new Response(JSON.stringify(body), { status: r.ok || !r.error ? 200 : r.status || 400, headers: h }); };
+    const x = async kind => { const k = `wire:x:${kind}`, hit = memoryCache.get(k); if (hit && Date.now() - hit.t < 120000) return hit.v; await Promise.all([ensureOfficialHeroArt(env, ctx), applyMedalItems(env)]); const v = await siteTimeout(wireSample(kind, env, ctx, origin), 25000, null); if (v) memoryCache.set(k, { t: Date.now(), v }); return v; };
+    if (b.a === "wire") { const r = await ask("state"); return done({ ok: true, ...r, hook: test && !mine ? null : r.hook }); }
+    if (b.a === "wire-x") return WIRE[b.kind] ? done({ ok: true, kind: b.kind, ...(await x(b.kind) || { x: null }) }) : out({ error: "There's no such message." }, 400);
+    if (b.a === "wire-hook") { const r = await ask("connect", { url: String(b.url || "").slice(0, 400) }); return done(r, r.pack ? [`${HOOK_COOKIE}=${r.pack}; ${cookieAttrs(30 * 86400).replace("Lax", "Strict")}`] : []); }
+    if (b.a === "wire-unhook") return done(await ask("forget"), test ? [`${HOOK_COOKIE}=; ${cookieAttrs(0).replace("Lax", "Strict")}`] : []);
+    if (b.a === "wire-drop") return done(await ask("drop", { key: String(b.key || "") }));
+    const last = memoryCache.get("office:say"); if (last && Date.now() - last < 2500) return out({ error: "One at a time. Try again in a moment." }, 429); memoryCache.set("office:say", Date.now());
+    if (b.a === "wire-hello") return done(await ask("say", { payload: { embeds: [{ title: "The line is open", url: home, description: "This is where Fairfax will write. teacup decides what about.", color: 0xD4A62A, footer: { text: "Fairfax" }, timestamp: new Date().toISOString() }] } }));
+    if (b.a === "wire-test") { const v = WIRE[b.kind] && await x(b.kind); if (!v) return out({ error: "There's no example of that yet." }, 404); const c = cleanPosts({ [b.kind]: { ...b.mine, on: true }, from: b.from }); return done(await ask("test", { kind: b.kind, x: v.x, mine: c[b.kind], from: c.from || {} })); }
+    if (b.a === "say") {                       // teacup's own words in the squad's channel
+      const cut = (v, n) => String(v || "").trim().slice(0, n), title = cut(b.title, 250), text = cut(b.text, 3900), pic = /^own:[a-z0-9]+$/.test(b.image || "") ? `${home}/site/file/${b.image.slice(4)}` : /^https:\/\/\S+$/.test(b.image || "") ? b.image : "", link = /^https:\/\/\S+$/.test(b.link || "") ? b.link : "", all = b.ping === "everyone"; if (!title && !text) return out({ error: "Write something first." }, 400);
+      return done(await ask("say", { payload: { content: all ? "@everyone" : "", allowed_mentions: { parse: all ? ["everyone"] : [] }, embeds: [{ title: title || text.split("\n")[0].slice(0, 200), url: link || home, description: title ? text || (link ? link : "fairfaxstats.com") : text.split("\n").slice(1).join("\n") || "fairfaxstats.com", color: /^#[0-9a-f]{6}$/i.test(b.color || "") ? parseInt(b.color.slice(1), 16) : 0xD4A62A, ...(pic ? { image: { url: pic } } : {}), footer: { text: cut(b.footer, 120) || "Fairfax" }, timestamp: new Date().toISOString() }] } }));
+    }
+    return out({ error: "Unknown request." }, 400);
   }
   const r = await lobby.fetch("https://wave/admin", { method: "POST", body: JSON.stringify({ ...b, who: u.name }) }), j = await r.json();
   if (j.book) { await edgePut(`office:${isTestSite(env) ? "test" : "site"}`, bookTake(j.book)); await applyMedalItems(env); memoryCache.delete("site_data:memo"); }
-  if (b.a === "all") Object.assign(j, { build: SITE_BUILD, office: OFFICE, test: isTestSite(env), posting, squad: Object.values(SQUAD_MAP), medals: BADGES_V2.map(x => ({ id: x.id, tier: x.tier, name: { ...MEDAL_ITEM_DEFAULT, ...memoryCache.get(MEDAL_ITEMS_KEY)?.map }[x.id] || x.orig_name, was: x.orig_name, how: x.orig_desc })),
-    keys: Object.fromEntries(["BOTGHOST_WEBHOOK_URL", "BOTGHOST_API_KEY", "BOTGHOST_WEEKLY_WEBHOOK_URL", "DEADLOCK_API_KEY", "STEAM_API_KEY", "CF_API_TOKEN", "DISCORD_CLIENT_SECRET", "SESSION_SECRET"].map(k => [k, !!env[k]])) });
+  if (j.book) j.css = ownCss(j.book);
+  if (b.a === "all") Object.assign(j, { build: SITE_BUILD, office: OFFICE, test: isTestSite(env), squad: Object.values(SQUAD_MAP), colors: Object.fromEntries(Object.entries(SQUAD_MAP).map(([id, nm]) => [nm, ALMANAC_COLORS[id] || "#9C8763"])), medals: BADGES_V2.map(x => ({ id: x.id, tier: x.tier, name: { ...MEDAL_ITEM_DEFAULT, ...memoryCache.get(MEDAL_ITEMS_KEY)?.map }[x.id] || x.orig_name, was: x.orig_name, how: BADGE_SHORT[x.id] || x.orig_desc })),
+    keys: Object.fromEntries(["DEADLOCK_API_KEY", "STEAM_API_KEY", "CF_API_TOKEN", "DISCORD_CLIENT_SECRET", "SESSION_SECRET"].map(k => [k, !!env[k]])) });
   return out(j, r.status);
 }
 // Every room tells the lobby who's in it, so the Wavelength page can list live games to join.
-async function waveReport(env, info) { try { await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/report", { method: "POST", body: JSON.stringify(info) }); } catch (e) {} }
+async function waveReport(env, info) { try { return (await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/report", { method: "POST", body: JSON.stringify(info) })).ok; } catch (e) { return false; } }
+// the guest book (server/visitors.mjs)
+const visitorsAsk = async (env, body) => { const r = await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/visitors", { method: "POST", body: JSON.stringify(body) }); return r.json().catch(() => ({})); };
+// what the ledger object (server/ledger.mjs) needs from in here. It reads KV, it never writes there
+function ledgerHelp(env0) {
+  const env = isTestSite(env0) ? testSiteEnv(env0) : env0, kv = env0.DEADLOCK_KV, read = async k => JSON.parse((await kv.get(k)) || "null");
+  return {
+    ids: squadIds, rowObject: labRowObject, add: addRowToBadgeIndex, earned: r => evaluateBadges(r).all.map(b => b.id),
+    has: (id, r) => { try { return !!BADGES_V2.find(b => b.id === id)?.test(r); } catch (e) { return false; } }, metric: (k, r) => { try { return BADGE_METRICS[k](r); } catch (e) { return -1; } },
+    run: async () => { const st = await read(RECOUNT_KEY); return st?.done ? st.run : null; }, batch: (run, from) => read(RECOUNT_CHUNK(run, from)), weekLog: () => readWeekLog(kv), rated: () => read(RATING_MAP_KEY),
+    fetchRows: async ids => {
+      useApiKey(env); const { map } = await getItemAssetsMap(env, null), r = await siteTimeout(fetch(labUrl(0).replace(/&min_match_id=.*$/, `&match_ids=${ids.join(",")}&limit=${ids.length}`), { headers: API_HEADERS }), 15000, null), list = r?.ok ? await r.json() : null; if (!Array.isArray(list)) throw new Error(`deadlock-api answered ${r?.status}`);
+      return list.flatMap(m => labRowsForMatch(m, map || {}).map(x => [x.id, num(m.match_id), x.row]));
+    }
+  };
+}
 export class WaveRoom {
   constructor(ctx, env) { this.ctx = ctx; this.env = env; this.s = null; }
   async load() {
@@ -12975,11 +12878,16 @@ export class WaveRoom {
       players: s.players.map(p => ({ id: p.id, name: p.name, pic: p.pic, guest: p.guest, on: on.has(p.id), pts: p.pts || 0, rounds: p.rounds || 0 })), log: s.log.slice(-10), last: s.last };
   }
   broadcast() { for (const ws of this.sockets()) { const id = ws.deserializeAttachment()?.id; if (!id) continue; try { ws.send(JSON.stringify(this.view(id))); } catch (e) {} } }
+  // The lobby hears who sits here: it lists the tables for the party page, and writes the office's guest book. What was finished goes along until
+  // the lobby says it has it
   report() {
     const on = this.online(), s = this.s;
     if (!s.code) return;
-    this.ctx.waitUntil(waveReport(this.env, { code: s.code, game: s.game || "wavelength", phase: s.phase, round: s.round, players: s.players.filter(p => on.has(p.id)).map(p => p.name), at: Date.now() }));
+    const who = s.players.filter(p => on.has(p.id)), did = s.did || [];
+    this.ctx.waitUntil(waveReport(this.env, { code: s.code, game: s.game || "wavelength", phase: s.phase, round: s.round, players: who.map(p => p.name), at: Date.now(), who: who.map(p => ({ id: p.id, name: p.name, hero: p.hero, art: p.art })), did })
+      .then(ok => { if (!ok || !did.length) return; s.did = (s.did || []).filter(d => !did.includes(d)); return this.save(); }));
   }
+  note(d) { this.s.did = [...(this.s.did || []), { k: `${Date.now().toString(36)}${this.s.round || 0}`, ...d }].slice(-20); }
   async drawCard() {
     const s = this.s;
     if (!Array.isArray(s.deck) || !s.deck.length || typeof s.deck[0] === "number") {
@@ -13012,6 +12920,7 @@ export class WaveRoom {
     const psyPts = results.length ? Math.round(results.reduce((a, r) => a + r.pts, 0) / results.length) : 0;
     if (psy) { psy.pts = (psy.pts || 0) + psyPts; psy.rounds = (psy.rounds || 0) + 1; }
     results.sort((a, b) => a.off - b.off);
+    this.note({ l: s.card?.[0], r: s.card?.[1], c: s.clue, p: s.psychic, v: Object.fromEntries([...results.map(r => [r.id, r.pts]), ...(psy ? [[psy.id, psyPts]] : [])]) });
     s.last = { target: s.target, results, psychic: psy?.name || "", psyPts };
     s.phase = "reveal";
     s.log.push({ round: s.round, card: s.card, clue: s.clue, psychic: psy?.name || "", psyPts, best: results[0] ? { name: results[0].name, pts: results[0].pts } : null });
@@ -13040,6 +12949,7 @@ export class WaveRoom {
     const imp = s.players.find(p => p.id === I.imposter);
     if (result === "imposter") { if (imp) imp.pts = (imp.pts || 0) + 3; }
     else for (const p of s.players) if (I.order.includes(p.id) && p.id !== I.imposter) p.pts = (p.pts || 0) + 1;
+    this.note({ s: I.secret, i: I.imposter, r: result, y: I.why, o: I.order });
     s.log = s.log || []; s.log.push({ round: s.round, secret: I.secret, imposter: imp?.name || "", result });
     if (s.log.length > 40) s.log = s.log.slice(-40);
   }
@@ -13113,9 +13023,31 @@ export class WaveRoom {
     if (!done.snow && !isTestSite(this.env)) await st.put({ snow: { hits: {}, since: Date.now() }, snowguard: {} });
     if (!done.santa || (!done.snow && !isTestSite(this.env))) await st.put("swept", { santa: Date.now(), snow: isTestSite(this.env) ? 0 : done.snow || Date.now() });
   }
+  // the post room (server/post.mjs): the squad's Discord channel, and what was sent there
+  async postRoom() { return (this.wire ||= new Wire(this.ctx.storage, { picture: async u => { const own = /\/site\/file\/([a-z0-9]{6,16})$/.exec(u)?.[1], f = own && await this.office?.file(own); return f ? { b: f.b, type: f.type } : own ? null : wirePicture(this.env, u); } })).load(); }
+  async wireFetch(b) {
+    const O = await (this.office ||= new Office(this.ctx.storage)).load(), W = await this.postRoom(), home = isTestSite(this.env) ? b.home || SITE_ORIGIN : SITE_ORIGIN, P = O.b.posts || {}, hook = b.hook ? unpackHook(b.hook) : null, from = wireSender(b.from || P.from, home);
+    const turn = async () => { O.b.rev = Math.max(O.b.rev + 1, Math.floor(Date.now() / 1000)); await this.ctx.storage.put("site:rev", O.b.rev); };       // the pages are told: the buttons for Discord come and go with it
+    if (b.a === "state") return W.state(hook);
+    if (b.a === "fresh") return { keys: W.open() ? (b.keys || []).filter(k => !W.taken(k, num(b.again), Date.now())) : [] };
+    if (b.a === "connect") { const r = await W.connect(b.url, { keep: !isTestSite(this.env) }); if (r.ok) await turn(); return r.ok ? { ok: true, hook: Wire.show(r.hook), ...(isTestSite(this.env) ? { pack: packHook(r.hook) } : {}) } : r; }
+    if (b.a === "forget") { await W.forget(); await turn(); return { ok: true, hook: null }; }
+    if (b.a === "drop") return W.drop(b.key, { hook });
+    if (b.a === "say") return W.say(b.payload, { hook, from });
+    if (b.a === "test") return W.send({ kind: b.kind, x: b.x, mine: b.mine, from, hook, test: true });
+    if (b.a === "send") { if (b.kind === "share" && b.most && W.handed() >= b.most) return { error: `That's ${b.most} today. Discord gets a rest until tomorrow.`, status: 429 }; return W.send({ kind: b.kind, key: String(b.key), x: b.x, mine: P[b.kind], from, again: num(b.again), hook }); }
+    return { error: "Unknown request.", status: 400 };
+  }
+  // one of the five opened a table: the others hear of it, when they're still there three quarters of a minute later
+  async tableNews(r, p) {
+    const O = await (this.office ||= new Office(this.ctx.storage)).load(), W = await this.postRoom(); if (!O.b.posts?.table?.on || !W.open() || !TABLE_ART[r.game] || shutGames(O.b.games).includes(r.game) || O.b.games?.off?.includes(r.game)) return;
+    await new Promise(ok => setTimeout(ok, 45000)); const now = Object.values((await this.ctx.storage.get("rooms")) || {}).find(x => x.code === r.code && (x.game || "wavelength") === r.game); if (!now?.players?.includes(p.n)) return;
+    await W.send({ kind: "table", key: `table:${r.game}`, again: 2 * 36e5, x: wireTable(r.game, r.code, p.n, SITE_ORIGIN), mine: O.b.posts.table, from: wireSender(O.b.posts.from, SITE_ORIGIN) });
+  }
   async officeFetch(request, url) {
     const st = this.ctx.storage, out = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }), O = await (this.office ||= new Office(st)).load();
-    if (url.pathname === "/book") { await this.sweep(); return out(O.b); }
+    const W = await this.postRoom(), book = () => ({ ...O.b, hooked: isTestSite(this.env) ? 1 : W.open() ? W.hook.at || 1 : 0 });   // hooked: since when there's a webhook
+    if (url.pathname === "/book") { await this.sweep(); return out(book()); }
     if (url.pathname === "/sitefile") {
       if (request.method === "POST") { const r = await O.addFile(url.searchParams.get("name"), await request.arrayBuffer()); return out(r, r.status || 200); }
       const f = await O.file(url.searchParams.get("id") || ""); return f ? new Response(f.b, { headers: { "Content-Type": f.type } }) : new Response("", { status: 404 });
@@ -13126,15 +13058,15 @@ export class WaveRoom {
     else if (b.a === "snow-reset") await st.put("snow", { hits: {}, since: now });
     else if (b.a === "snow-set" && nm && names.includes(b.from) && nm !== b.from) await snow(s => { const n = Math.max(0, Math.min(1e6, Math.floor(num(b.n)))), x = s.hits[nm] ||= {}; if (n) x[b.from] = n; else delete x[b.from]; });
     else if (b.a === "snow-free" && nm) await snow((s, g) => { g[nm] = { times: [], recent: [], until: 0 }; });
-    else if (b.a === "snow-ban" && nm) await snow((s, g) => { g[nm] = { times: [], recent: [], until: now + Math.max(1, Math.min(720, num(b.hours) || 24)) * 36e5, why: "office" }; });
+    else if (b.a === "snow-ban" && nm) await snow((s, g) => { g[nm] = { times: [], recent: [], until: now + Math.max(1, Math.min(720, num(b.hours) || ruleOf(O.b, "ban_hours"))) * 36e5, why: "office" }; });
     else if (b.a === "note-drop" && nm) r = await noteDrop(st, num(b.year), nm);
     else if (b.a === "rooms-clear") await st.put("rooms", {});
     else r = await O.act(b.who, b);
     if (r.error) return out(r, r.status || 400);
-    BOOK_CLOSES.set(O.b.book.closes);
+    BOOK_CLOSES.set(O.b.book.closes, O.b.nums?.note_max);
     const state = async () => { const s = (await st.get("snow")) || { hits: {}, since: now }, g = (await st.get("snowguard")) || {}, y = new Date(now + 108e5).getUTCFullYear(), notes = {}; for (const k of [y - 1, y]) { const x = await notesOf(st, k); if (Object.keys(x.notes).length || k === y) notes[k] = x; }
       return { snow: { ...s, bans: Object.entries(g).filter(([, x]) => x.until > now).map(([name, x]) => ({ name, until: x.until, why: x.why })) }, notes, rooms: Object.values((await st.get("rooms")) || {}), files: O.files, held: O.files.reduce((a, f) => a + f.size, 0) }; };
-    return out({ ...r, book: O.b, log: (await O.log()).map(({ before, ...e }) => ({ ...e, undo: before !== undefined })), ...(/^(set|put)$/.test(b.a) ? {} : { state: await state() }) });
+    return out({ ...r, book: book(), log: (await O.log()).map(({ before, ...e }) => ({ ...e, undo: before !== undefined })), ...(/^(set|put|save)$/.test(b.a) ? {} : { state: await state() }) });
   }
   async fetch(request) {
     const url = new URL(request.url);
@@ -13144,6 +13076,11 @@ export class WaveRoom {
       if (now - g.first > 15 * 60e3 && now > g.until) { g.n = 0; g.first = now; }
       if (request.method === "POST") { g.n++; if (g.n >= 5) g.until = now + 15 * 60e3; await this.ctx.storage.put(`g:${ip}`, g); }
       return new Response(JSON.stringify({ locked: now < g.until, tries: g.n }), { headers: { "Content-Type": "application/json" } });
+    }
+    // the ledger object: every squad game's row, to work out the medals without some of them (server/ledger.mjs)
+    if (url.pathname.startsWith("/ledger/")) {
+      const L = this.ledger ||= new Ledger(this.ctx.storage, ledgerHelp(this.env)), b = await request.json().catch(() => ({})), r = url.pathname === "/ledger/without" ? await L.without(b) : await L.fill(b);
+      return new Response(JSON.stringify(r), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
     }
     // the office: what teacup changed (/book), one change (/admin) and the files that were put up (/sitefile)
     if (["/book", "/admin", "/sitefile"].includes(url.pathname)) return this.officeFetch(request, url);
@@ -13155,6 +13092,9 @@ export class WaveRoom {
         const b = await request.json().catch(() => ({})), clean = v => String(v || "").replace(/\s+/g, " ").trim().slice(0, 60);
         if (b.action === "add" && clean(b.l) && clean(b.r)) { if (c.custom.length < 300) c.custom.push({ id: crypto.randomUUID().slice(0, 8), l: clean(b.l), r: clean(b.r), by: clean(b.by).slice(0, 24), at: Date.now() }); }
         else if (b.action === "remove") { const before = c.custom.length; c.custom = c.custom.filter(x => x.id !== b.id); if (c.custom.length === before && /^b\d+$/.test(b.id || "")) { const i = Number(b.id.slice(1)); if (!c.hidden.includes(i)) c.hidden.push(i); } }
+        else if (b.action === "edit" && clean(b.l) && clean(b.r)) {   // one that was built in is hidden, and the changed one takes its place
+          const x = c.custom.find(q => q.id === b.id), i = /^b\d+$/.test(b.id || "") ? Number(b.id.slice(1)) : -1;
+          if (x) Object.assign(x, { l: clean(b.l), r: clean(b.r) }); else if (WAVE_CARDS[i] && c.custom.length < 300) { if (!c.hidden.includes(i)) c.hidden.push(i); c.custom.push({ id: crypto.randomUUID().slice(0, 8), l: clean(b.l), r: clean(b.r), by: clean(b.by).slice(0, 24), at: Date.now() }); } }
         else if (b.action === "restore" && /^b\d+$/.test(b.id || "")) c.hidden = c.hidden.filter(i => i !== Number(b.id.slice(1)));
         else return new Response(JSON.stringify({ error: "Write both sides of the card." }), { status: 400, headers: { "Content-Type": "application/json" } });
         await this.ctx.storage.put("cards", c);
@@ -13175,7 +13115,7 @@ export class WaveRoom {
           const why = b.free ? null : snowCheat(me.times);
           if (why) {   // out for a day, and what the clicker threw doesn't count
             for (const r of me.recent) for (const [to, c] of Object.entries(r.hits)) if (S.hits[to]?.[b.from]) { S.hits[to][b.from] -= c; if (S.hits[to][b.from] <= 0) delete S.hits[to][b.from]; }
-            Object.assign(me, { until: now + 86400e3, why: why.why, gap: why.gap, times: [], recent: [] });
+            Object.assign(me, { until: now + (num(b.hours) || 24) * 36e5, why: why.why, gap: why.gap, times: [], recent: [] });
           } else if (n && n <= b.times.length) {
             for (const [to, c] of Object.entries(b.hits)) { const x = S.hits[to] ||= {}; x[b.from] = (x[b.from] || 0) + c; }
             me.recent.push({ t: now, hits: b.hits });
@@ -13189,15 +13129,16 @@ export class WaveRoom {
     // The squad's builds and the cards of Code Name (server/*.mjs). `who` was worked out from the cookie.
     if (url.pathname === "/cardpic") {
       const q = Object.fromEntries(url.searchParams);
-      if (request.method === "POST") { const r = await cardPicPut(this.ctx.storage, q.who, q, await request.arrayBuffer()); return new Response(JSON.stringify(r), { status: r.status || 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }); }
+      if (request.method === "POST") { const O = await (this.office ||= new Office(this.ctx.storage)).load(), r = await cardPicPut(this.ctx.storage, q.who, q, await request.arrayBuffer(), mayDo(O.b, "cards", q.who ? { name: q.who, admin: q.who === SQUAD_MAP[ADMIN_ACCOUNT] } : null)); return new Response(JSON.stringify(r), { status: r.status || 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }); }
       const p = await cardPicGet(this.ctx.storage, q.id || ""); return p ? new Response(p.b, { headers: { "Content-Type": p.type } }) : new Response("", { status: 404 });
     }
     if (["/builds", "/codename-cards", "/yearnotes"].includes(url.pathname)) {
       const b = await request.json().catch(() => ({})), names = Object.values(SQUAD_MAP), out = v => new Response(JSON.stringify(v), { status: v?.status || 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
-      if (url.pathname === "/builds") { const B = await (this.builds ||= new Builds(this.ctx.storage, names)).load(); return out(b.write ? await B.act(b.who, b.admin, b) : b.id ? { build: B.one(b.id) } : { builds: B.list(b) }); }
-      if (url.pathname === "/yearnotes") BOOK_CLOSES.set((await (this.office ||= new Office(this.ctx.storage)).load()).b.book.closes);
+      const O = await (this.office ||= new Office(this.ctx.storage)).load(), mayI = what => mayDo(O.b, what, b.who ? { name: b.who, admin: b.who === SQUAD_MAP[ADMIN_ACCOUNT] } : null);
+      if (url.pathname === "/builds") { const B = await (this.builds ||= new Builds(this.ctx.storage, names)).load(); return out(b.write ? await B.act(b.who, b.admin, { ...b, max: ruleOf(O.b, "builds_max") }) : b.id ? { build: B.one(b.id) } : { builds: B.list(b) }); }
+      BOOK_CLOSES.set(O.b.book.closes, O.b.nums?.note_max);
       if (url.pathname === "/yearnotes") return out(b.write ? await noteWrite(this.ctx.storage, b.who, b.year, b) : await notesOf(this.ctx.storage, b.year));
-      return out(b.write ? await cardsEdit(this.ctx.storage, b.who, b) : await cardsOf(this.ctx.storage));
+      return out(b.write ? await cardsEdit(this.ctx.storage, b.who, b, mayI("cards")) : await cardsOf(this.ctx.storage));
     }
     // The hats: { "Haze_card": where it sits on that picture, "zes/Haze_card": where zes put their own }. `who` was worked out from the cookie
     if (url.pathname === "/winter") {
@@ -13216,15 +13157,22 @@ export class WaveRoom {
       }
       return out({ hats: W.hats });
     }
+    // the guest book and the post room. Who's asking was checked in worker.js; nobody else gets here
+    if (url.pathname === "/visitors") {
+      const V = this.visitors ||= new Visitors(this.ctx.storage), b = await request.json().catch(() => ({})), r = b.a === "guest" ? { ok: !!await V.guest(b.who, { made: b.made === true }) } : b.a === "quiz" ? { ok: await V.quiz(b.who, b.run, b.d || {}) } : b.a === "drop" ? { ok: await V.drop(b) } : await V.read(b);
+      return new Response(JSON.stringify(r), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+    }
+    if (url.pathname === "/wire") { const r = await this.wireFetch(await request.json().catch(() => ({}))); return new Response(JSON.stringify(r), { status: r.status || 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }); }
     // the lobby object: a small list of rooms with people in them
     if (url.pathname === "/report" || url.pathname === "/rooms") {
       const rooms = (await this.ctx.storage.get("rooms")) || {};
       if (request.method === "POST") {
         const r = await request.json().catch(() => null);
         const rk = r ? `${r.game || "wavelength"}:${r.code}` : null;
-        if (r?.code) { if (r.players?.length) rooms[rk] = r; else delete rooms[rk]; delete rooms[r.code]; }
+        if (r?.code) { const { who, did, ...seen } = r; if (r.players?.length) rooms[rk] = seen; else delete rooms[rk]; delete rooms[r.code]; }
         for (const [k, v] of Object.entries(rooms)) if (Date.now() - v.at > 6 * 3600e3) delete rooms[k];
         await this.ctx.storage.put("rooms", rooms);
+        const x = await (this.visitors ||= new Visitors(this.ctx.storage)).report(r); if (x.fresh && x.who?.id.startsWith("squad:")) this.ctx.waitUntil(this.tableNews(r, x.who).catch(e => log("NEWS ERR", e.message)));
         return new Response("ok");
       }
       return new Response(JSON.stringify({ rooms: Object.values(rooms).filter(r => Date.now() - r.at < 6 * 3600e3).sort((a, b) => b.players.length - a.players.length || b.at - a.at) }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -13261,7 +13209,7 @@ export class WaveRoom {
       const id = w.id, taken = nm => s.players.some(x => x.id !== id && x.name === nm); let name = w.name;
       for (let i = 2; taken(name); i++) name = `${w.name} ${i}`;   // two guests with the same name
       ws.serializeAttachment({ id, who: w });
-      const p = s.players.find(x => x.id === id), look = { name, pic: w.pic || undefined, guest: w.guest || undefined };
+      const p = s.players.find(x => x.id === id), look = { name, pic: w.pic || undefined, guest: w.guest || undefined, hero: w.hero, art: w.art };
       if (p) Object.assign(p, look); else s.players.push({ id, ...look, pts: 0, rounds: 0 });
       if (s.players.length > 24) s.players = s.players.slice(-24);
       await this.save(); this.broadcast(); this.report(); return;
@@ -13269,7 +13217,7 @@ export class WaveRoom {
     if (!me.id) return;
     if (s.game === "imposter") { if (await this.impMessage(m, me, ws)) { await this.save(); this.broadcast(); this.report(); } return; }
     if (s.game === "codename") {
-      const r = cnMessage(s, this.online(), me.id, m), no = text => { try { ws.send(JSON.stringify({ t: "err", text })); } catch (e) {} }; if (!r) return;
+      const was = s.cw?.phase, r = cnMessage(s, this.online(), me.id, m), no = text => { try { ws.send(JSON.stringify({ t: "err", text })); } catch (e) {} }; if (!r) return;
       if (r.err) return no(r.err);
       if (r.deal) {
         let cards = null; try { cards = await (await this.env.WAVE.get(this.env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/codename-cards", { method: "POST", body: "{}" })).json(); } catch (e) {}
@@ -13277,6 +13225,7 @@ export class WaveRoom {
         const why = cnMissing(s, this.online(), cards); if (why) return no(why);
         cnDeal(s, cards);
       }
+      if (was === "play" && s.cw.phase === "over") this.note(cnResult(s));
       await this.cwAfter(); return;
     }
     const isPsy = s.psychic === me.id;

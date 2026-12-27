@@ -5,7 +5,7 @@
 const CE = { j: null, mode: "easy", busy: false, fresh: new Set(), undo: 0 };
 const ceName = m => t(m === "hard" ? "Hard" : "Easy");
 async function cePost(b, quiet) {
-  try { const r = await fetch("/play/cards", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: CE.mode, ...b }) }), j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`); Object.assign(CE.j, j.cards); return j; }
+  try { const r = await fetch("/play/cards", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: CE.mode, ...b }) }), j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || noAnswer(r)); Object.assign(CE.j, j.cards); return j; }
   catch (e) { if (!quiet) { toast(t(e.message)); play("error"); } return null; }
 }
 // a picture straight from a phone or a wiki: turned small, its empty border cut off when it's a cut-out
@@ -25,7 +25,7 @@ async function ceShrink(file) {
 }
 async function ceSend(mode, id, { blob, cut }) {
   const r = await fetch(`/play/cards/pic?${new URLSearchParams({ mode, id, cut: cut ? "1" : "" })}`, { method: "POST", headers: { "Content-Type": blob.type }, body: blob }), j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw new Error(t(j.error || `HTTP ${r.status}`)); Object.assign(CE.j, j.cards); return j;
+  if (!r.ok || j.error) throw new Error(t(j.error || noAnswer(r))); Object.assign(CE.j, j.cards); return j;
 }
 const ceFace = c => { const src = cardPic(c); return `<span class="cw-f ${src ? "pic" : ""}">${src ? `<img class="cw-pic ${c.cut ? "cut" : ""}" src="${esc(src)}" alt="" loading="lazy" draggable="false">` : ""}<b class="cw-w">${esc(c.w)}</b></span>`; };
 
@@ -33,9 +33,9 @@ async function viewCards() {
   const mine = token; wvClose(); if (location.pathname !== "/edit") history.replaceState(history.state, "", "/edit");
   document.body.classList.add("wide");
   await authReady; const [j] = await Promise.all([cwCards(), siteData().catch(() => {})]); if (mine !== token) return;
-  const head = `<div class="head"><div><h1>${esc(t("Code Name cards"))}</h1><p class="lede">${esc(t("What gets dealt in Code Name. Only you and {n} can change these.", { n: me() === "zes" ? "teacup" : "zes" }))}</p></div><div class="row"><a class="btn" href="/codename/SQUAD">${esc(t("Go to the table"))}</a></div></div>`;
+  const head = `<div class="head"><div><h1>${esc(t("Code Name cards"))}</h1><p class="lede">${esc(t("What gets dealt in Code Name. Only {n} can change these.", { n: and(["you", ...["teacup", ...(SITE.may?.cards || MAY0.cards)].filter(x => x !== me())]) }))}</p></div><div class="row"><a class="btn" href="/codename/SQUAD">${esc(t("Go to the table"))}</a></div></div>`;
   if (!j) { view.innerHTML = head + `<div class="note">${esc(t("Couldn't load the cards. Refresh the page to try again."))}</div>`; return; }
-  if (!j.can) { view.innerHTML = `<div class="head"><div><h1>${esc(t("Code Name cards"))}</h1></div></div><div class="note">${esc(t("Only teacup and zes can change the cards."))} ${AUTH.user ? "" : memberBtn()} <a class="btn" href="/play">${esc(t("Party games"))}</a></div>`; return; }
+  if (!j.can) { view.innerHTML = `<div class="head"><div><h1>${esc(t("Code Name cards"))}</h1></div></div><div class="note">${AUTH.user ? esc(notYours()) : esc(t("Sign in with Discord to change the cards."))} ${AUTH.user ? "" : memberBtn()} <a class="btn" href="/play">${esc(t("Party games"))}</a></div>`; return; }
   CE.j = j; CE.fresh.clear(); if (store.get("ffx-cards") === "hard") CE.mode = "hard";
   view.innerHTML = `<div class="ce cw">${head}<div class="ce-tabs" role="tablist" aria-label="${esc(t("Which list"))}"></div>
     <form class="ce-add"><label for="ce-new">${esc(t("Add a card"))}</label><div><input id="ce-new" maxlength="3000" autocomplete="off" enterkeyhint="done" placeholder="${esc(t("Zipline"))}"><button class="btn cw-go" type="submit">${esc(t("Add"))}</button></div><small>${esc(t("Several at once? Put a comma between them. Click a card to change it, or drop a picture on it."))}</small></form>

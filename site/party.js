@@ -24,13 +24,13 @@ async function viewPlay() {
   const mine = token; wvClose(); await Promise.all([siteData().catch(() => {}), SITE.games?.shut ? authReady : 0]); if (mine !== token) return;
   // a game that isn't open yet hangs there in gray; teacup has it in colour, with a note that he's the only one
   const gray = (k, g) => `<article class="pg ${k} shut"><span class="pg-art" aria-hidden="true">${PG_ART[k]()}</span><div class="pg-t"><h2>${esc(t(g.name))}</h2><p>${esc(t("teacup is still working on this one."))}</p><span class="pg-n">${PG_WHO}${esc(pgPlayers(g))}</span>
-        <button class="btn pg-go" type="button" disabled>${esc(t("Not open yet"))}</button>${k === "codename" && AUTH.user?.name === "zes" ? `<a class="pg-own" href="/edit">${esc(t("Change the cards"))}</a>` : `<span class="pg-best"></span>`}</div></article>`;
+        <button class="btn pg-go" type="button" disabled>${esc(t("Not open yet"))}</button>${k === "codename" && mayI("cards") ? `<a class="pg-own" href="/edit">${esc(t("Change the cards"))}</a>` : `<span class="pg-best"></span>`}</div></article>`;
   view.innerHTML = `<div class="head"><div><h1>${esc(t("Party games"))}</h1><p class="lede">${esc(t("For a night on Discord. Everybody opens the same table, and guests are welcome."))}</p></div></div>
     <div class="pg-wall">${partyGames().map(([k, g]) => { if (isShut(k)) return gray(k, g); const solo = k === "whose", href = solo ? "/play/whose" : `/${k}/SQUAD`; return `<article class="pg ${k}"><a class="pg-art" href="${href}" tabindex="-1" aria-hidden="true">${PG_ART[k]()}</a>${SITE.games?.shut?.includes(k) ? `<a class="pg-only" href="/admin/games">${esc(t("Only you can open this"))}</a>` : ""}
       <div class="pg-t"><h2>${esc(t(g.name))}</h2><p>${esc(t(g.line))}</p><span class="pg-n">${PG_WHO}${esc(pgPlayers(g))}</span>
         <a class="btn pg-go" href="${href}" data-pgo="${k}">${esc(t(solo ? "Play" : "Sit down"))}</a>${solo ? `<span class="pg-best">${(() => { const b = Number(store.get(wgBestKey())) || 0; return b ? esc(t("Your best: {n} points", { n: b })) : ""; })()}</span>` : `<button class="pg-own" type="button" data-newtable="${k}">${esc(t("Open another table"))}</button>`}</div></article>`; }).join("")}</div>
     <section class="pg-now" aria-label="${esc(t("Open tables"))}"><h2>${esc(t("At the tables"))}</h2><div id="wv-rooms"></div></section>
-    <p class="pg-more">${["teacup", "zes"].includes(AUTH.user?.name) ? `<a class="btn" href="/edit">${esc(t("Change the Code Name cards"))}</a>` : ""}<a class="btn" href="/play/questions">${esc(t("Wavelength questions"))}</a></p>`;
+    <p class="pg-more">${mayI("cards") ? `<a class="btn" href="/edit">${esc(t("Change the Code Name cards"))}</a>` : ""}<a class="btn" href="/play/questions">${esc(t("Wavelength questions"))}</a></p>`;
   view.querySelectorAll("[data-newtable]").forEach(b => b.addEventListener("click", () => navigate(`/${b.dataset.newtable}/${wvCode()}`)));
   let was = "";
   const load = async () => {

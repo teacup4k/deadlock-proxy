@@ -24,19 +24,27 @@ const $ = (s, el = document) => el.querySelector(s);
 const view = $("#view");
 const TIERS = ["legendary", "rare", "uncommon", "common"];
 const TIER_NAME = { legendary: "Legendary", rare: "Rare", uncommon: "Uncommon", common: "Common" };
-const TIER_COLOR = { legendary: "#B8862B", rare: "#A3262A", uncommon: "#2C4F8F", common: "#2F6B4A" };
-const TEAM_COLOR = { 0: "#C9A227", 1: "#2B6FA8" };
-const LANE_COLOR = { Yellow: "#C9A227", Blue: "#2B6FA8", Green: "#3D8B4F" };
+// colours that stand for something; teacup can mix his own in the office (PAINT in server/house.mjs), and then they are mixed again
+const TIER_COLOR = {}, TEAM_COLOR = {}, LANE_COLOR = {}, SLOT_COLOR = {}, VS_COLOR = [], inked = (k0, was) => self.$site?.paint?.[k0] || was;
+function inks() {
+  Object.assign(TIER_COLOR, { legendary: inked("legendary", "#B8862B"), rare: inked("rare", "#A3262A"), uncommon: inked("uncommon", "#2C4F8F"), common: inked("common", "#2F6B4A") });
+  Object.assign(TEAM_COLOR, { 0: inked("team0", "#C9A227"), 1: inked("team1", "#2B6FA8") }); Object.assign(LANE_COLOR, { Yellow: inked("yellow", "#C9A227"), Blue: inked("blue", "#2B6FA8"), Green: inked("green", "#3D8B4F") });
+  Object.assign(SLOT_COLOR, { weapon: inked("weapon", "#DE8A1F"), vitality: inked("vitality", "#4F9F3C"), spirit: inked("spirit", "#8F55D8") }); Object.assign(VS_COLOR, [inked("vs0", "#C9A227"), inked("vs1", "#2B6FA8")]);
+}
+inks();
 const LIGHT_SEALS = ["#A8A8A8", "#F2B705", "#18C8F0"];
 
 // ---------- language ----------
 const LANG = "en";
 // what teacup changed in the office (words, pictures, sounds, colours...); the server puts it in the page. See server/admin.mjs
-const SITE = self.$site || {};
+const SITE = self.$site || {}, FRAMED = self !== self.top;                          // FRAMED: this page is being looked at from inside the office
+if (FRAMED) { SITE.rec = new Map(); self.Element.prototype.scrollIntoView = () => {}; }   // that would scroll the office around it as well
+const rule = (key, was) => SITE.nums?.[key] ?? was;                                // one of the house rules, or how the site was built
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
 // interface text, or teacup's own words for it. While words are being changed on the page itself, every text says which one it came from
 const t = (s, v = {}) => { const r = fill(SITE.words?.[s] ?? s, v); SITE.rec?.set(r.trim(), s); return r; };
 const tx = s => s;                                                                 // words that come with the data
+const noAnswer = r => t("The server answered {n}. Try again in a minute.", { n: r.status });
 const medalSays = (id, f, was) => { const r = SITE.medals?.[id]?.[f] || was; SITE.rec?.set(String(r).trim(), { part: "medals", id, f, was }); return r; };
 const medalName = (id, en) => medalSays(id, "n", (typeof MEDAL_ITEM !== "undefined" && MEDAL_ITEM[id]) || en);
 const medalHow = (id, en) => medalSays(id, "d", en);
@@ -45,8 +53,8 @@ function applyLang() {
   document.documentElement.lang = LANG;
   document.documentElement.dir = "ltr";
   document.querySelectorAll("[data-t]").forEach(el => { el.textContent = t(el.dataset.t); });
-  $(".tabs").setAttribute("aria-label", t("Sections"));
-  $("#foot-src").innerHTML = `${esc(t("Match data from"))} <a href="https://deadlock-api.com" rel="noopener">deadlock-api.com</a>. ${esc(t("Ratings and medals are worked out by this ledger. A fan site, not affiliated with Valve."))}`;
+  document.querySelectorAll("[data-tl]").forEach(el => el.setAttribute(el.tagName === "IMG" ? "alt" : "aria-label", t(el.dataset.tl)));
+  $("#foot-src").innerHTML = `${esc(t("Match data from"))} <a href="https://deadlock-api.com" rel="noopener">${esc(t("deadlock-api.com"))}</a>. ${esc(t("Ratings and medals are worked out by this ledger. A fan site, not affiliated with Valve."))}`;
 }
 
 // ---------- helpers ----------
@@ -71,9 +79,9 @@ const ago = t0 => {
   if (!t0) return "";
   const s = Math.max(0, Date.now() / 1000 - t0);
   const m = Math.max(1, Math.round(s / 60)), h = Math.round(s / 3600), d = Math.round(s / 86400);
-  if (s < 3600) return `${m} min ago`;
-  if (s < 86400) return `${h} h ago`;
-  return d < 31 ? `${d} day${d === 1 ? "" : "s"} ago` : day(t0);
+  if (s < 3600) return t("{n} min ago", { n: m });
+  if (s < 86400) return t("{n} h ago", { n: h });
+  return d < 31 ? t(d === 1 ? "{n} day ago" : "{n} days ago", { n: d }) : day(t0);
 };
 const slug = name => encodeURIComponent(String(name).toLowerCase());
 const img = (src, alt, cls = "") => src ? `<img src="${esc(src)}" alt="${esc(alt)}" ${cls ? `class="${cls}"` : ""} loading="lazy" decoding="async" onload="this.classList.add('ready')" onerror="this.style.visibility='hidden'">` : `<span class="blank" aria-hidden="true"></span>`;
@@ -123,17 +131,25 @@ const SHELF = "ffx-data-1";   // another number when the answers change shape
 const KEEP = /^type=(site_data|memories|history_all|medal_case|weekly_report|items_lib|site_board|almanac|player_stats|broker|wave_ref|match_data|hero_kit)(&|$)/;
 const memo = new Map(), flying = new Map(), shelf = "caches" in window && !/Lighthouse/.test(navigator.userAgent) ? caches.open(SHELF).catch(() => null) : Promise.resolve(null);
 const shelfKey = q => `/kept?${q.replace(/&b=[^&]*/, "")}`, same = x => x.replace(/"(generated_at|updated_at|checked_at|age_s)":\d+,?/g, "");
+// ---- games off the books: teacup took them out, so they give no medals and count on no board (worker.js, offGames) ----
+// SITE.off = { match id: { r: why, at } }. The answers it makes a difference to are asked for with the key of the games we know about.
+const OFF_DATA = /^type=(site_data|medal_case|weekly_report|site_board|almanac|match_data|off_games)\b/, isOff = id => !!SITE.off?.[id];
+const offQ = q => OFF_DATA.test(q) ? `&off=${offKey(SITE.off) || 0}` : "";
+function offTake(off) { if (!off || offKey(off) === offKey(SITE.off)) return false; SITE.off = off; for (const q of [...memo.keys()]) if (OFF_DATA.test(q) && !q.startsWith("type=site_data")) forget(q); return true; }
+// teacup switched some: whatever is on this page about them is asked for again
+const offNews = off => { if (offTake(off || {})) { forget("type=site_data"); siteData(true).catch(() => {}); } };
+const offWhy = id => SITE.off?.[id]?.r || "", offTag = id => isOff(id) ? `<span class="mode nocount" title="${esc(t("No medals and no boards from this one"))}">${esc(t("Doesn't count"))}</span>` : "";
 async function grab(q) {
   if (flying.has(q)) return flying.get(q);
   const p = (async () => {
     let res, text, body;
-    try { res = await fetch(`/?${q}`); }
+    try { res = await fetch(`/?${q}${offQ(q)}`); }
     catch (e) { throw new Error(t("The ledger couldn't be reached. Check your connection and try again.")); }
-    try { text = await res.text(); body = JSON.parse(text); } catch (e) { throw new Error(`HTTP ${res.status}`); }
-    if (!res.ok || body?.error) throw new Error(t(body?.error || `HTTP ${res.status}`));
+    try { text = await res.text(); body = JSON.parse(text); } catch (e) { throw new Error(noAnswer(res)); }
+    if (!res.ok || body?.error) throw new Error(t(body?.error || noAnswer(res)));
     const was = memo.get(q); memo.set(q, { t: Date.now(), data: body, text: KEEP.test(q) ? same(text) : null });
     if (q === "type=site_data") document.cookie = "ffx_k=1;path=/;max-age=1814400;samesite=lax";   // tells the server this browser already has something to show
-    if (KEEP.test(q) && !(body.week_ready === false)) shelf.then(c => c?.put(shelfKey(q), new Response(text, { headers: { "X-T": String(Date.now()), "Content-Type": "application/json" } }))).catch(() => {});
+    if (KEEP.test(q) && !(body.week_ready === false)) shelf.then(c => c?.put(shelfKey(q), new Response(text, { headers: { "X-T": String(Date.now()), "X-O": offQ(q), "Content-Type": "application/json" } }))).catch(() => {});
     if (q === "type=site_data") siteTake(body);
     return { data: body, changed: !!was && was.text !== same(text) };
   })().finally(() => flying.delete(q));
@@ -141,7 +157,7 @@ async function grab(q) {
 }
 async function kept(q) {
   if (!KEEP.test(q)) return null;
-  try { const r = await (await shelf)?.match(shelfKey(q)); if (!r) return null; const at = Number(r.headers.get("X-T")) || 0, text = await r.text(); return Date.now() - at < 21 * 864e5 ? { t: at, data: JSON.parse(text), text: same(text) } : null; } catch (e) { return null; }
+  try { const r = await (await shelf)?.match(shelfKey(q)); if (!r || (OFF_DATA.test(q) && (r.headers.get("X-O") || "&off=0") !== offQ(q))) return null; const at = Number(r.headers.get("X-T")) || 0, text = await r.text(); return Date.now() - at < 21 * 864e5 ? { t: at, data: JSON.parse(text), text: same(text) } : null; } catch (e) { return null; }
 }
 async function api(q, ttl = 60000, good) {
   let hit = memo.get(q);
@@ -189,7 +205,7 @@ function watchStill() { stillT = 0; view.querySelectorAll(STILL).forEach(el => {
 if (stillEye) new MutationObserver(() => { stillT ||= setTimeout(watchStill, 250); }).observe(view, { childList: true, subtree: true });
 
 let site = null;
-function siteTake(d) { site = d; syncMedalItems(site.medal_items); setStatus(site); meChip(); }
+function siteTake(d) { site = d; offTake(d.off); syncMedalItems(site.medal_items); setStatus(site); meChip(); }
 async function siteData(force) {
   if (force) return (await grab("type=site_data")).data;
   if (!site) { const d = await api("type=site_data", 30000); if (!site) siteTake(d); }
@@ -260,7 +276,7 @@ function gameSlip(g, compact = false) {
   return `<a class="slip ${g.result} ${compact ? "compact" : ""}" href="${matchHref(g.match_id, lead?.name)}" style="--n:${Math.min(n, 5)}" aria-label="${esc(t("Open the scoreboard: {who}, {res}", { who: tx(g.together), res: word }))}">
     <span class="fan" aria-hidden="true">${fan}</span>
     <span class="slip-body">
-      <span class="slip-head"><span class="size">${esc(sizeWord(n))}</span>${modeTag(g.mode)}${g.late ? `<span class="mode late" title="${esc(t("The full report for this game isn't in yet. The rating comes with it."))}">${esc(t("Not rated yet"))}</span>` : ""}<span class="when">${esc(ago(g.start))} · ${L(esc(g.duration))}</span></span>
+      <span class="slip-head"><span class="size">${esc(sizeWord(n))}</span>${modeTag(g.mode)}${offTag(g.match_id)}${g.late ? `<span class="mode late" title="${esc(t("The full report for this game isn't in yet. The rating comes with it."))}">${esc(t("Not rated yet"))}</span>` : ""}<span class="when">${esc(ago(g.start))} · ${L(esc(g.duration))}</span></span>
       <ul class="who">${lines}</ul>
       ${badges.length ? `<span class="g-badges">${badges.slice(0, 4).map(b => `<span class="chip"><span class="dot" style="background:${TIER_COLOR[b.tier]}"></span>${esc(b.who)}: ${esc(medalName(b.id, b.name))}</span>`).join("")}${badges.length > 4 ? `<span class="chip">+${badges.length - 4}</span>` : ""}</span>` : ""}
     </span>
@@ -276,13 +292,22 @@ const periodText = w => !w ? "" : w.start && w.end ? `${shortDay(w.start)} – $
 // covers everything since then (two weeks at most). A first visit gets the last 24 hours.
 const TIERS_BY = tier => -TIERS.indexOf(tier);   // bigger = rarer
 let weekTries = 0;
-// the parts of the front page, in the order teacup wants them
-const HOME_PARTS = { date: ".fp-date", legend: "#legend,#lg-here", head: ".fp-top", roster: "#live,.roster", snow: ".sb-row", front: "#front", chase: "#chase", pulse: "#pulse", book: "#alm-ribbon", latest: ".orn,.home-latest" };
-function homeOrder() {
-  const H = SITE.home; if (!H) return; const at = k => [...view.querySelectorAll(`:scope>${HOME_PARTS[k].split(",").join(",:scope>")}`)];
-  if (H.order) for (const k of [...H.order, ...Object.keys(HOME_PARTS).filter(x => !H.order.includes(x))]) for (const el of at(k)) view.append(el);
-  for (const k of H.off || []) for (const el of at(k)) el.remove();
+// ---------- pages the way teacup set them up in the office: their sections in his order, and boxes of his own ----------
+// (a section he took out is hidden by the styles the server puts in the page, server/admin.mjs)
+let AT = "home", atEye = null;
+const ownBox = b => `<section class="own-box n-${b.look} ${b.pic ? "pic" : ""}" data-box="${esc(b.id)}" data-own="box:${esc(b.id)}">${b.pic ? `<img src="/site/file/${esc(b.pic.slice(4))}" alt="">` : ""}<div>${b.h ? `<h2>${esc(b.h)}</h2>` : ""}${b.p ? `<p>${esc(b.p)}</p>` : ""}${b.link ? `<a class="btn" href="${esc(b.link)}" ${b.link.startsWith("/") ? "" : `target="_blank" rel="noopener"`}>${esc(b.label || t("Open"))}</a>` : ""}</div></section>`;
+function arrange() {
+  for (const G of SITE.pages?.[AT] || []) {
+    const by = new Map(); for (const el of G.flatMap(s => [...view.querySelectorAll(s)])) (by.get(el.parentNode) || by.set(el.parentNode, []).get(el.parentNode)).push(el);
+    for (const [box, want] of by) {
+      const now = [...want].sort((p, q) => p.compareDocumentPosition(q) & 4 ? -1 : 1); if (now.every((el, i) => el === want[i])) continue;
+      const pin = document.createComment(""); now[0].before(pin); for (const el of want) box.insertBefore(el, pin); pin.remove(); }
+  }
+  if (!view.firstElementChild) return;
+  for (const b of SITE.blocks || []) if (b.at === AT && !view.querySelector(`:scope>[data-box="${b.id}"]`)) { const head = !b.end && view.querySelector(":scope>.head"); head ? head.insertAdjacentHTML("afterend", ownBox(b)) : view.insertAdjacentHTML(b.end ? "beforeend" : "afterbegin", ownBox(b)); }
 }
+// it only watches when there is something to put in place; also called after a change in the office
+function arrangeOn() { atEye?.disconnect(); if (!SITE.pages && !SITE.blocks) return; atEye ||= new MutationObserver(arrange); atEye.observe(view, { childList: true, subtree: true }); arrange(); }
 async function viewHome(soft) {
   const mine = token, intro = `<div class="fp-date"><span>${esc(new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</span><a class="btn vs-btn" href="/vs">${esc(t("Head to head"))}</a></div>${soft && $("#legend") ? `<i id="lg-here"></i>` : legendWait()}
     <div class="fp-top"><div><h1 id="fp-head" class="${FP.head ? "" : "wait"}">${esc(FP.head || t("Setting the type"))}</h1><p class="lede" id="fp-sub">${esc(FP.sub)}</p><a class="fp-link" id="fp-go" href="/games" hidden></a></div><a class="fp-art" id="fp-art" href="/games" tabindex="-1" aria-hidden="true"></a></div>`;
@@ -310,10 +335,9 @@ async function viewHome(soft) {
     ${orn()}
     <section aria-labelledby="h-latest" class="home-latest">
       <div class="head" style="margin-bottom:14px"><h2 id="h-latest" style="margin:0">${esc(t("Latest squad games"))}</h2><a class="btn" href="/games">${esc(t("All {n} games", { n: d.games.length }))}</a></div>
-      <div class="slips">${d.games.length ? d.games.slice(0, 8).map(g => gameSlip(g)).join("") : `<div class="note">${esc(t("No squad games in the ledger yet. New games appear here within about ten minutes of ending."))}</div>`}</div>
+      <div class="slips">${d.games.length ? d.games.slice(0, rule("front_games", 8)).map(g => gameSlip(g)).join("") : `<div class="note">${esc(t("No squad games in the ledger yet. New games appear here within about ten minutes of ending."))}</div>`}</div>
     </section>`;
   if (stage) $("#lg-here")?.replaceWith(stage);
-  homeOrder();
   startLive();
   if (WINTER && $("#sb-go")) { $("#sb-go").addEventListener("click", sbToggle); sbTally(); sbButton(); if (!soft) sbLoad(); }
   // the week wasn't counted yet (the server had just woken up): ask again shortly, a few times at most
@@ -345,8 +369,8 @@ async function viewGames(soft) {
       ${d.players.map(p => `<button type="button" data-who="${esc(p.name)}" aria-pressed="${gamesWho === p.name}" title="${esc(p.name)}">${img(thumb(p.photo, 72, 72), p.name)}<span>${esc(p.name)}</span></button>`).join("")}</div>`;
     const res = `<div class="filters" role="group" aria-label="${esc(t("Result"))}">${[["all", "All"], ["win", "Wins"], ["loss", "Losses"]].map(([key, l]) => `<button type="button" data-res="${key}" aria-pressed="${gamesRes === key}">${esc(t(l))}</button>`).join("")}</div>`;
     view.innerHTML = intro + `<div class="toolbar games-tools">${faces}${res}</div>
-      ${days.length ? days.map(dd => { const w = dd.games.filter(g => g.result === "win").length, l = dd.games.filter(g => g.result === "loss").length;
-        return `<section class="day"><h3 class="day-head"><span>${esc(dayLabel(dd.games))}</span><small>${L(esc(t("{w}–{l} that day", { w, l })))}</small></h3><div class="slips">${dd.games.map(g => gameSlip(g)).join("")}</div></section>`; }).join("")
+      ${days.length ? days.map(dd => { const [w, l] = ["win", "loss"].map(x => dd.games.filter(g => g.result === x && !isOff(g.match_id)).length);
+        return `<section class="day"><h3 class="day-head"><span>${esc(dayLabel(dd.games))}</span><small>${w + l ? L(esc(t("{w}–{l} that day", { w, l }))) : ""}</small></h3><div class="slips">${dd.games.map(g => gameSlip(g)).join("")}</div></section>`; }).join("")
         : `<div class="note">${esc(d.games.length ? t("No games match this filter.") : t("No squad games in the ledger yet."))}</div>`}
       <p class="muted num" style="margin-top:18px">${esc(t("The last {n} squad games are kept here. For older games, open a player's match history.", { n: d.games.length }))}</p>`;
     view.querySelectorAll("[data-who]").forEach(btn => btn.addEventListener("click", () => { gamesWho = btn.dataset.who; draw(); }));
@@ -402,7 +426,6 @@ async function startLive() {
 // (soul lead with objectives on the line, then every squad kill and death) → the lobby side by side
 // → the lanes at 10:00. Everything with detail has a hover card (data-tip).
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-const SLOT_COLOR = { weapon: "#DE8A1F", vitality: "#4F9F3C", spirit: "#8F55D8" };
 const TIER_NUM = ["", "I", "II", "III", "IV", "V"];
 const MX_METRICS = [["dmg", "Hero damage"], ["souls", "Souls"], ["obj", "Objective damage"], ["heal", "Healing"], ["taken", "Damage taken"], ["ka", "Kills + assists"]];
 let mxMetric = "dmg";
@@ -473,7 +496,7 @@ function mxBanner(m, fp) {
   return `<section class="mx-banner ${fp ? (fp.won ? "is-win" : "is-loss") : ""}">
     ${side(0)}
     <div class="mx-mid">
-      <h1 class="mx-verdict">${esc(verdict)}</h1>${nsWho.length ? `<span class="mx-ns" ${tip(esc(t("Someone on the team left, so Valve didn't count this game as a loss for {who}. It isn't in their record or win rate.", { who: nsWho.join(", ") })))}>${esc(t("Not scored"))}</span>` : ""}
+      <h1 class="mx-verdict">${esc(verdict)}</h1>${nsWho.length ? `<span class="mx-ns" ${tip(esc(t("Someone on the team left, so Valve didn't count this game as a loss for {who}. It isn't in their record or win rate.", { who: nsWho.join(", ") })))}>${esc(t("Not scored"))}</span>` : ""}${isOff(m.match_id) ? offStamp(m.match_id) : ""}
       <div class="mx-score"><b style="color:${TEAM_COLOR[0]}">${m.teams[0].kills}</b><i></i><b style="color:${TEAM_COLOR[1]}">${m.teams[1].kills}</b></div>
       <span class="mx-sub">${esc(t("kills"))}</span>
       <div class="mx-meta"><span>${esc(m.duration)}</span><span>${modeTag(modeOf(m.mode)) || esc(m.mode || t("Match"))}</span>${m.start ? `<span>${esc(day(m.start))}</span>` : ""}${m.avg_rank ? `<span>${esc(t("Lobby avg {r}", { r: m.avg_rank }))}</span>` : ""}</div>
@@ -576,7 +599,7 @@ function sbRow(m, p, focusId, lobby) {
   const pl = p.place ?? null;
   return `<tr class="lgr-r ${p.squad ? "squad" : ""} ${p.id === focusId ? "me" : ""} ${p.won ? "won" : "lost"}" style="--team:${TEAM_COLOR[p.team]}" data-pid="${esc(p.id + ":" + p.slot)}" tabindex="0" aria-expanded="false">
     <td class="c-pl"><div class="lgr-who"><span class="lgr-rk" ${tip(`<b>${esc(p.rank_name || t("Unranked"))}</b><br>${esc(t("current rank"))}`, rsrc)}>${rk}</span>${img(thumb(p.hero_image, 88, 88), p.hero, "lgr-hero")}
-      <div class="lgr-nm"><b title="${esc(pname(p))}">${p.squad && p.name ? `<a class="nmx" href="/p/${slug(p.name)}">${esc(p.name)}</a>` : `<span class="nmx">${esc(pname(p))}</span>`}${p.mvp ? `<span class="tag">MVP</span>` : ""}</b>
+      <div class="lgr-nm"><b title="${esc(pname(p))}">${p.squad && p.name ? `<a class="nmx" href="/p/${slug(p.name)}">${esc(p.name)}</a>` : `<span class="nmx">${esc(pname(p))}</span>`}${p.mvp ? `<span class="tag">${esc(t("MVP"))}</span>` : ""}</b>
       <span>${p.lane_name ? `<i class="lane-dot" style="background:${LANE_COLOR[p.lane_name] || "#9C8763"}" title="${esc(t("{lane} lane", { lane: p.lane_name }))}"></i>` : ""}${esc(p.hero)}</span></div></div></td>
     <td class="c-place"><span class="pc ${pl && pl <= 3 ? `p${pl}` : ""}" ${tip(`<b>${esc(t("#{n} in the lobby", { n: pl ?? "?" }))}</b><br>${esc(t("by rating"))}`)}>${pl ?? "–"}</span></td>
     <td class="c-rating">${p.rating != null ? `<span class="rt">${seal(p.grade, p.grade_color)}${Number(p.rating).toFixed(1)}</span>` : "—"}</td>
@@ -650,7 +673,7 @@ function squadCard(m, p, isFocus) {
   const nemP = p.nemesis?.hero ? m.players.find(q => q.hero === p.nemesis.hero && q.team !== p.team) : null;
   const fresh = p.new_badges || [];
   return `<article class="sq-card ${p.won ? "won" : "lost"} ${isFocus ? "me" : ""}" style="--team:${TEAM_COLOR[p.team]}" tabindex="0">
-    <div class="sq-art">${img(thumb(p.hero_image, 220, 280), p.hero)}<span class="sq-place">#${p.place ?? "–"}</span>${p.mvp ? `<span class="sq-mvp">MVP</span>` : ""}</div>
+    <div class="sq-art">${img(thumb(p.hero_image, 220, 280), p.hero)}<span class="sq-place">#${p.place ?? "–"}</span>${p.mvp ? `<span class="sq-mvp">${esc(t("MVP"))}</span>` : ""}</div>
     <div class="sq-main">
       <div class="sq-head"><div><a class="sq-name" href="/p/${slug(p.name)}">${esc(p.name)}</a><span class="sq-hero">${esc(p.hero)}${p.lane_name ? ` · ${esc(t("{lane} lane", { lane: p.lane_name }))}` : ""}</span></div>
         <span class="sq-grade">${seal(p.grade, p.grade_color)}<b>${p.rating != null ? Number(p.rating).toFixed(1) : "—"}</b></span></div>
@@ -774,6 +797,43 @@ function mxLanes(m) {
   }).join("")}</div>`;
 }
 
+// ---- a game that doesn't count: the stamp on it, and the button and the window only teacup gets (the server checks it: server/admin.mjs, "off") ----
+const offStamp = (id, why = offWhy(id)) => `<span class="mx-off" ${tip(esc(t("It stays in the history and in everybody's totals, but gives no medals and counts on no board.")))}><b>${esc(t("Doesn't count"))}</b><i ${why ? "" : "hidden"} data-own="off">${esc(why)}</i></span>`;
+const OFF_WHY = ["Someone threw it", "Someone left", "Just for fun", "A cheater in the lobby"];
+async function offSet(id, v, label) {   // v: { r: why }, or null: it counts again
+  const r = await fetch("/site/admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ a: "set", part: "off", put: { [id]: v }, label }) }), j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.book) throw new Error(t(j.error || "That wasn't saved. Try again."));
+  document.cookie = `ffx_rev=${j.book.rev};path=/;max-age=240;samesite=lax`; offNews(j.book.off);
+}
+function offButton(m, fresh) {
+  const row = $(".mx-topbar .dc-row"), id = String(m.match_id), off = isOff(id); if (!row || !AUTH.user?.admin || !m.players.some(p => p.squad) || (!off && ["private", "other"].includes(modeOf(m.mode)))) return;
+  row.querySelector(".mx-offb")?.remove(); row.insertAdjacentHTML("beforeend", `<button type="button" class="btn mx-offb">${esc(t(off ? "Count this game again" : "Don't count this game"))}</button>`);
+  const label = `${m.start ? day(m.start) : `Game ${id}`}, ${m.players.filter(p => p.squad).map(p => p.name).join(" & ")}`;
+  // the stamp comes down (or off) at once; the numbers on the page follow when the server has worked them out
+  const seen = say => { $(".mx-banner .mx-off")?.remove(); if (!off) { ($(".mx-banner .mx-ns") || $(".mx-verdict"))?.insertAdjacentHTML("afterend", offStamp(id)); $(".mx-banner .mx-off")?.classList.add("hit"); wireTips($(".mx-mid")); } toast(t(say)); offButton(m, fresh); fresh(); };
+  row.querySelector(".mx-offb").addEventListener("click", async e => {
+    if (!off) return openOff(m, why => offSet(id, { r: why }, `Doesn't count: ${label}`), () => seen("Out of the medals and the boards."));
+    const b = e.currentTarget; b.disabled = true; try { await offSet(id, null, `Counts again: ${label}`); play("remove"); seen("It counts again."); } catch (x) { b.disabled = false; play("error"); toast(x.message); }
+  });
+}
+// why it doesn't count, and what that takes away. `save(why)` keeps it, `then()` comes after the window has closed
+async function openOff(m, save, then) {
+  const id = String(m.match_id), mc = await api("type=medal_case", 120000).catch(() => null), gone = {}, stay = {};
+  for (const b of mc?.badges || []) for (const [nm, x] of Object.entries(b.players || {})) if (String(x.first_match) === id) ((x.times > 1 ? stay : gone)[nm] ||= []).push(medalName(b.id, b.name));
+  const says = (o, f) => Object.entries(o).map(([nm, L]) => t(f, { name: nm, m: and(L) })).join(" "), dlg = document.createElement("dialog"); dlg.className = "off-dlg"; dlg.setAttribute("aria-labelledby", "off-h"); document.body.append(dlg);
+  dlg.innerHTML = `<form><div class="off-top"><h2 id="off-h">${esc(t("Don't count this game?"))}</h2>${offStamp(id, "")}</div>
+      <p>${esc(t("It gives no medals, and no board, record, award or yearbook counts it. It stays in the history, in everybody's in-game totals and in their rank."))}</p>
+      ${Object.keys(gone).length ? `<p class="off-lose">${esc(says(gone, "{name} loses {m}."))}</p>` : ""}${Object.keys(stay).length ? `<p class="muted">${esc(says(stay, "{name} keeps {m}, from another game."))}</p>` : ""}
+      <fieldset><legend>${esc(t("Why? Everybody can read it."))}</legend><div class="off-why">${OFF_WHY.map(w => `<button type="button" class="btn" data-why="${esc(t(w))}" aria-pressed="false">${esc(t(w))}</button>`).join("")}</div>
+      <input name="why" maxlength="80" autocomplete="off" placeholder="${esc(t("Or in your own words"))}" aria-label="${esc(t("Why it doesn't count"))}"></fieldset>
+      <p class="off-msg" role="status"></p><div class="row"><button class="btn solid" type="submit">${esc(t("Don't count it"))}</button><button class="btn" type="button" data-shut>${esc(t("Cancel"))}</button></div></form>`;
+  const box = dlg.querySelector("input"), says1 = dlg.querySelector(".mx-off i"), msg = dlg.querySelector(".off-msg");
+  const show = () => { const v = box.value.trim(); says1.textContent = v; says1.hidden = !v; dlg.querySelectorAll("[data-why]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.why === v))); };
+  dlg.addEventListener("click", e => { if (e.target === dlg || e.target.closest("[data-shut]")) return dlg.close(); const w = e.target.closest("[data-why]"); if (w) { box.value = box.value.trim() === w.dataset.why ? "" : w.dataset.why; play("tap"); show(); } });
+  box.addEventListener("input", show); dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("submit", async e => { e.preventDefault(); const b = dlg.querySelector("[type=submit]"); b.disabled = true; msg.textContent = t("Saving…"); try { await save(box.value.trim()); play("save"); dlg.close(); then(); } catch (x) { b.disabled = false; msg.textContent = x.message; play("error"); } });
+  dlg.showModal(); play("open");
+}
 async function viewMatch(soft, id, who) {
   const mine = token;
   if (!soft) waitWith(`<a class="back" href="${who ? `/p/${slug(who)}` : "/games"}">${esc(t("Back"))}</a><div style="height:14px"></div>${skeleton(3, 150)}`);
@@ -796,6 +856,7 @@ async function viewMatch(soft, id, who) {
     ${m.lanes?.length ? `<h2 class="mx-h2">${esc(t("Lanes at 10:00"))}</h2>${mxLanes(m)}` : ""}
     <p class="muted mx-note" style="margin-top:22px">${esc(t("Match {id}", { id: m.match_id }))}${m.notes?.length ? ` · ${m.notes.map(esc).join(" · ")}` : ""}</p>`;
   wireTips(view); inkLead(m, mxTale(m)?.turn); inkMarks(view);
+  authReady.then(() => mine === token && offButton(m, () => siteData().then(() => mine === token && viewMatch(true, id, who)).catch(() => {})));
   const cmp = $("#mx-compare");
   cmp.addEventListener("click", e => { const b = e.target.closest("[data-metric]"); if (!b) return; mxMetric = b.dataset.metric; cmp.innerHTML = mxCompare(m); });
   // clips and pictures the squad linked to this game
@@ -901,7 +962,7 @@ async function viewPlayer(soft, name, tab = "file", arg) {
 // the last 12 games as a strip of hero tiles under the player's name
 // your own page has a button for your hat; teacup has one on everybody's
 function pfHat(p) {
-  const el = $(".pf-pic"), mine = me() === p.name; el?.querySelector(".pf-hat")?.remove(); if (!el || !WINTER || !(mine || AUTH.user?.admin)) return;
+  const el = $(".pf-pic"), mine = me() === p.name; el?.querySelector(".pf-hat")?.remove(); if (!el || !WINTER || !(mine && mayI("hats") || AUTH.user?.admin)) return;
   el.insertAdjacentHTML("beforeend", `<button type="button" class="btn pf-hat">${esc(t(hatSpec(p).off ? "Put a hat on" : mine ? "Move my hat" : "Move their hat"))}</button>`);
   el.querySelector(".pf-hat").addEventListener("click", () => openHat(p.name));
 }
@@ -910,11 +971,11 @@ async function pfForm(p) {
   try {
     const h = await playerHistory(p), last = h.rows.filter(r => r.mode === 0 || r.mode === 1).sort((a, b) => b.start - a.start).slice(0, 12);
     if (!last.length || !$("#pf-form")) return;
-    const sc = last.filter(scored), w = sc.filter(r => r.won).length;
+    const sc = last.filter(r => scored(r) && !r.off), w = sc.filter(r => r.won).length;
     let streak = 0; for (const r of sc) { if (r.won !== sc[0].won) break; streak++; }
     el.innerHTML = `<div class="pf-head"><b>${esc(t("Last {n} games", { n: last.length }))}</b><span>${w}–${sc.length - w}</span>${streak >= 3 ? `<em class="${sc[0].won ? "up" : "down"}">${esc(t(sc[0].won ? "{n} wins in a row" : "{n} losses in a row", { n: streak }))}</em>` : ""}</div>
       <div class="pf-strip">${last.slice().reverse().map((r, i) => { const hero = h.heroes[r.hero] || [];
-        return `<a href="${matchHref(r.id, p.name)}" class="${r.ns ? "v" : r.won ? "w" : "l"}" style="--i:${i}" ${tip(`<b>${esc(resTxt(r))}</b>${r.ns ? ` · ${esc(t("a teammate left, so it didn't count"))}` : ""} · ${esc(hero[0] || "")}<br>${r.k}/${r.d}/${r.a}${r.rating != null ? ` · ${r.rating.toFixed(1)}%` : ""} · ${esc(ago(r.start))}`)}>${img(thumb(hero[1], 80, 80), hero[0] || "")}<i>${esc(t(r.ns ? "–" : r.won ? "W" : "L"))}</i></a>`; }).join("")}</div>`;
+        return `<a href="${matchHref(r.id, p.name)}" class="${r.ns || r.off ? "v" : r.won ? "w" : "l"}" style="--i:${i}" ${tip(`<b>${esc(resTxt(r))}</b>${r.off ? ` · ${esc(t("doesn't count"))}` : ""}${r.ns ? ` · ${esc(t("a teammate left, so it didn't count"))}` : ""} · ${esc(hero[0] || "")}<br>${r.k}/${r.d}/${r.a}${r.rating != null ? ` · ${r.rating.toFixed(1)}%` : ""} · ${esc(ago(r.start))}`)}>${img(thumb(hero[1], 80, 80), hero[0] || "")}<i>${esc(t(r.ns || r.off ? "–" : r.won ? "W" : "L"))}</i></a>`; }).join("")}</div>`;
     wireTips();
   } catch (e) { el.remove(); }
 }
@@ -938,7 +999,7 @@ async function fillTab(box, p, tab, arg) {
 // History loads every game the player has on record once; filters, sorting and pages all run here.
 const HS = { who: null, mode: "all", result: "all", hero: 0, sort: "date", dir: -1, per: 20 };
 const HX_ITEMS = new Map(); // "player:match" -> items in buy order
-const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1, pts: g[16] ?? null, void: g[17] === 1 });
+const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1, pts: g[16] ?? null, void: g[17] === 1, get off() { return isOff(g[0]); } });
 // Ranked hero points, like the Heroes tab of the in-game profile: 30 points unlock a hero for ranked.
 // The server works out what each game gave (win 2, loss 1; Street Brawl, custom lobbies, abandoned and
 // low-priority games give nothing; checked hero by hero against the game), so the site just adds them up.
@@ -955,12 +1016,12 @@ function hxCards(rows, h, p) {
     const kda = (r.k + r.a) / Math.max(1, r.d), dt = r.start ? new Date(r.start * 1000) : null;
     // a day heading whenever the date changes (only when the list is in date order)
     let head = "";
-    if (HS.sort === "date" && dt) { const label = dt.toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }); if (label !== day) { day = label; const same = rows.filter(x => x.start && new Date(x.start * 1000).toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }) === label); const w = same.filter(x => x.won).length; head = `<div class="gc-day"><b>${esc(label)}</b><span>${esc(t("{w}–{l} on this page", { w, l: same.length - w }))}</span></div>`; } }
+    if (HS.sort === "date" && dt) { const label = dt.toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }); if (label !== day) { day = label; const same = rows.filter(x => x.start && new Date(x.start * 1000).toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }) === label); const sc = same.filter(x => scored(x) && !x.off), w = sc.filter(x => x.won).length; head = `<div class="gc-day"><b>${esc(label)}</b><span>${sc.length ? esc(t("{w}–{l} on this page", { w, l: sc.length - w })) : ""}</span></div>`; } }
     const tag = href ? "a" : "div", rating = r.rating != null ? gradeOf(r.rating) : null;
-    return `${head}<${tag} class="gc ${r.ns ? "ns" : r.won ? "won" : "lost"} ${brawl ? "brawl" : ""}" ${href ? `href="${href}"` : ""} style="--i:${i}" ${r.ns ? `title="${esc(t("Not scored: someone on the team left, so the game didn't count"))}"` : ""}>
+    return `${head}<${tag} class="gc ${r.ns ? "ns" : r.won ? "won" : "lost"} ${brawl ? "brawl" : ""} ${r.off ? "nc" : ""}" ${href ? `href="${href}"` : ""} style="--i:${i}" ${r.ns ? `title="${esc(t("Not scored: someone on the team left, so the game didn't count"))}"` : ""}>
       <div class="gc-art">${img(thumb(art, 300), hero[0] || "")}<span class="gc-res">${esc(resTxt(r))}</span></div>
-      <div class="gc-main"><div class="gc-hero"><b>${esc(hero[0] || "?")}</b>${r.mvp === 1 ? `<span class="tag">MVP</span>` : r.mvp === 2 ? `<span class="tag key">KEY</span>` : ""}</div>
-        <div class="gc-meta">${hxModeTag(r)}<span>${esc(r.start ? ago(r.start) : "")}</span><span class="dot">·</span><span>${clock(r.dur)}</span></div></div>
+      <div class="gc-main"><div class="gc-hero"><b>${esc(hero[0] || "?")}</b>${r.mvp === 1 ? `<span class="tag">${esc(t("MVP"))}</span>` : r.mvp === 2 ? `<span class="tag key">${esc(t("KEY"))}</span>` : ""}</div>
+        <div class="gc-meta">${hxModeTag(r)}${offTag(r.id)}<span>${esc(r.start ? ago(r.start) : "")}</span><span class="dot">·</span><span>${clock(r.dur)}</span></div></div>
       <div class="gc-kda"><div class="gc-line"><b>${r.k}</b><i>/</i><b class="d">${r.d}</b><i>/</i><b>${r.a}</b></div><small>${esc(t("KDA {x}", { x: kda.toFixed(1) }))}${r.souls != null ? ` · ${esc(t("{n} souls", { n: k(r.souls) }))}` : ""}</small></div>
       <div class="gc-rate">${rating ? `<span class="gc-seal" style="--g:${rating.color}">${esc(rating.grade)}</span><span><b>${r.rating.toFixed(1)}</b><small>${esc(t("rating"))}</small></span>` : `<span class="gc-seal none">–</span><span><b>—</b><small>${esc(t(brawl ? "not rated" : "no rating"))}</small></span>`}${r.rp != null && r.rp !== 0 ? `<em class="gc-rp ${r.rp > 0 ? "up" : "down"}">${r.rp > 0 ? "▲" : "▼"} ${Math.abs(r.rp)} ${esc(t("pts"))}</em>` : ""}</div>
       <div class="gc-items" data-items="${esc(r.id)}">${brawl ? `<span class="gc-noitems">${esc(t("Street Brawl has no shop build"))}</span>` : HX_ITEMS.has(`${p.name}:${r.id}`) ? hxItems(HX_ITEMS.get(`${p.name}:${r.id}`)) : `<span class="hx-load"></span>`}</div>
@@ -976,7 +1037,7 @@ async function playerHistory(p) {
 // "All" is every game on record, like the career numbers; custom lobbies have their own chip
 const hxModeOk = r => r.void ? false : HS.mode === "ranked" ? r.mode === 1 : HS.mode === "unranked" ? r.mode === 0 : HS.mode === "brawl" ? r.mode === 3 : HS.mode === "custom" ? r.mode === 2 : onRecord(r);
 function hxFilter(h, modeOnly = false) {
-  return h.rows.filter(r => hxModeOk(r) && (modeOnly || ((HS.result === "all" || (HS.result === "win" ? r.won && !r.ns : HS.result === "ns" ? r.ns : !r.won && !r.ns)) && (!HS.hero || r.hero === HS.hero))));
+  return h.rows.filter(r => hxModeOk(r) && (modeOnly || ((HS.result === "all" || (HS.result === "win" ? r.won && !r.ns : HS.result === "ns" ? r.ns : HS.result === "off" ? r.off : !r.won && !r.ns)) && (!HS.hero || r.hero === HS.hero))));
 }
 const hxVal = (r, k) => k === "date" ? r.start : k === "hero" ? 0 : k === "kda" ? (r.k + r.a) / Math.max(1, r.d) : k === "rating" ? (r.rating ?? -1) : k === "rp" ? (r.rp ?? -1e9) : k === "dur" ? r.dur : (r[k] ?? -1);
 function hxSummary(list) {
@@ -1007,7 +1068,7 @@ async function tabHistory(box, p, page) {
     const seg = (k, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-hs="${k}" data-v="${v}" aria-pressed="${HS[k] === v}">${esc(t(l))}</button>`).join("")}</div>`;
     const th = ([k, l]) => `<th class="h-${k} ${HS.sort === k ? "on" : ""}" aria-sort="${HS.sort === k ? (HS.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-sort="${k}">${esc(t(l))}${HS.sort === k ? `<i class="${HS.dir > 0 ? "up" : "dn"}"></i>` : ""}</button></th>`;
     const go = num => `/p/${slug(p.name)}/history/${num}`, off = 'disabled aria-disabled="true" tabindex="-1"';
-    box.innerHTML = `<div class="hx-bar">${seg("mode", [["all", "All"], ["ranked", "Ranked"], ["unranked", "Unranked"], ["custom", "Custom"], ["brawl", "Street Brawl"]])}${seg("result", [["all", "All"], ["win", "Wins"], ["loss", "Losses"], ...(h.rows.some(r => r.ns) ? [["ns", "Not scored"]] : [])])}
+    box.innerHTML = `<div class="hx-bar">${seg("mode", [["all", "All"], ["ranked", "Ranked"], ["unranked", "Unranked"], ["custom", "Custom"], ["brawl", "Street Brawl"]])}${seg("result", [["all", "All"], ["win", "Wins"], ["loss", "Losses"], ...(h.rows.some(r => r.ns) ? [["ns", "Not scored"]] : []), ...(h.rows.some(r => r.off) ? [["off", "Doesn't count"]] : [])])}
         <select data-hs="hero" aria-label="${esc(t("Hero"))}"><option value="0">${esc(t("Every hero"))}</option>${Object.keys(heroCounts).sort((a, b) => heroCounts[b] - heroCounts[a]).map(id => `<option value="${id}" ${HS.hero === Number(id) ? "selected" : ""}>${esc(h.heroes[id]?.[0] || id)} (${heroCounts[id]})</option>`).join("")}</select>
         <div class="hx-sort"><label><span>${esc(t("Sort"))}</span><select data-sortsel aria-label="${esc(t("Sort by"))}">${HX_SORTS.map(([k2, l]) => `<option value="${k2}" ${HS.sort === k2 ? "selected" : ""}>${esc(t(l))}</option>`).join("")}</select></label>
           <button type="button" class="btn" data-sortdir aria-label="${esc(t("Flip the order"))}">${esc(HS.sort === "date" ? t(HS.dir < 0 ? "Newest first" : "Oldest first") : HS.sort === "hero" ? t(HS.dir > 0 ? "A to Z" : "Z to A") : t(HS.dir < 0 ? "Highest first" : "Lowest first"))}</button></div></div>
@@ -1043,7 +1104,7 @@ async function tabHeroes(box, p) {
   for (const r of h.rows) { const v = heroPts(r); if (v || r.mode === 0 || r.mode === 1) pts[r.hero] = (pts[r.hero] || 0) + v; }
   for (const r of h.rows.filter(onRecord)) {   // like the in-game hero page: Street Brawl games count too
     const e = per[r.hero] || (per[r.hero] = { id: r.hero, n: 0, w: 0, sc: 0, k: 0, d: 0, a: 0, souls: 0, sn: 0, rs: 0, rn: 0, last: 0, mvp: 0 });
-    e.n++; if (!r.ns) { e.sc++; e.w += r.won; } e.k += r.k; e.d += r.d; e.a += r.a; if (r.souls != null) { e.souls += r.souls; e.sn++; } if (r.rating != null) { e.rs += r.rating; e.rn++; } e.last = Math.max(e.last, r.start); e.mvp += r.mvp === 1;
+    e.n++; if (!r.ns) { e.sc++; e.w += r.won; } e.k += r.k; e.d += r.d; e.a += r.a; if (r.souls != null) { e.souls += r.souls; e.sn++; } if (r.rating != null && !r.off) { e.rs += r.rating; e.rn++; } e.last = Math.max(e.last, r.start); e.mvp += r.mvp === 1;
   }
   const COLS = [["hero", "Hero"], ["games", "Games"], ["pts", "Ranked points"], ["wr", "Win rate"], ["kda", "K / D / A"], ["souls", "Avg souls"], ["rating", "Avg rating"], ["spm", "Souls / min"], ["dpm", "Damage / min"], ["acc", "Accuracy"], ["last", "Last played"]];
   const val = (e, k) => { const x = ext[e.id] || {}; return k === "games" ? e.n : k === "pts" ? pts[e.id] || 0 : k === "wr" ? e.w / Math.max(1, e.sc) : k === "kda" ? (e.k + e.a) / Math.max(1, e.d) : k === "souls" ? (e.sn ? e.souls / e.sn : -1) : k === "rating" ? (e.rn ? e.rs / e.rn : -1) : k === "spm" ? x.networth_per_min ?? -1 : k === "dpm" ? x.damage_per_min ?? -1 : k === "acc" ? x.accuracy ?? -1 : k === "last" ? e.last : 0; };
@@ -1073,13 +1134,13 @@ async function tabHeroes(box, p) {
           <span class="hz-art">${img(thumb(art, 420), hero[0] || "")}</span>
           <span class="hz-rank">#${i + 1}</span>${m ? `<span class="hz-m" title="${esc(t("Mastery level {m}: {n} games", { m: m[1], n: e.n }))}"><small>${esc(t("Mastery"))}</small><b>${esc(t("Lv {m}", { m: m[1] }))}</b></span>` : ""}
           <span class="hz-body"><b class="hz-name">${esc(hero[0] || "?")}</b>
-            <span class="hz-stats"><span><b>${e.n}</b><small>${esc(t("games"))}</small></span><span><b class="${wr >= .55 ? "up" : wr <= .45 ? "down" : ""}">${Math.round(100 * wr)}%</b><small>${e.w}–${e.sc - e.w}</small></span><span><b>${((e.k + e.a) / Math.max(1, e.d)).toFixed(1)}</b><small>KDA</small></span><span><b>${e.rn ? Math.round(e.rs / e.rn) + "%" : "—"}</b><small>${esc(t("rating"))}</small></span></span>
+            <span class="hz-stats"><span><b>${e.n}</b><small>${esc(t("games"))}</small></span><span><b class="${wr >= .55 ? "up" : wr <= .45 ? "down" : ""}">${Math.round(100 * wr)}%</b><small>${e.w}–${e.sc - e.w}</small></span><span><b>${((e.k + e.a) / Math.max(1, e.d)).toFixed(1)}</b><small>${esc(t("KDA"))}</small></span><span><b>${e.rn ? Math.round(e.rs / e.rn) + "%" : "—"}</b><small>${esc(t("rating"))}</small></span></span>
             ${nx ? `<span class="hz-next"><i style="width:${Math.round(100 * e.n / nx)}%"></i><small>${esc(t("{n} more games to mastery level {m}", { n: nx - e.n, m: (mastery(nx) || [0, "1"])[1] }))}</small></span>` : `<span class="hz-next max"><small>${esc(t("Top mastery"))}</small></span>`}</span>
         </button>`; }).join("")}</div>
       ${rankedHeroes()}
       <p class="muted hz-note">${esc(t("Every hero {name} has played, Street Brawl included. Click a hero to see those games.", { name: p.name }))}</p>
       <div class="lgr-sheet"><div class="lgr-scroll"><table class="lgr hz m-flex"><thead><tr>${COLS.map(th).join("")}</tr></thead><tbody>${list.map(e => { const x = ext[e.id] || {}, hero = h.heroes[e.id] || [];
-        return `<tr class="lgr-r click" data-hero="${e.id}"><td class="c-pl"><div class="lgr-who">${img(thumb(hero[1], 88, 88), hero[0], "lgr-hero")}<div class="lgr-nm"><b><span class="nmx">${esc(hero[0] || "?")}</span>${e.mvp ? `<span class="tag">${e.mvp}× MVP</span>` : ""}</b></div></div></td>
+        return `<tr class="lgr-r click" data-hero="${e.id}"><td class="c-pl"><div class="lgr-who">${img(thumb(hero[1], 88, 88), hero[0], "lgr-hero")}<div class="lgr-nm"><b><span class="nmx">${esc(hero[0] || "?")}</span>${e.mvp ? `<span class="tag">${e.mvp}× ${esc(t("MVP"))}</span>` : ""}</b></div></div></td>
           <td class="num" data-l="${esc(t("Games"))}"><b>${e.n}</b><i class="hb" style="width:${(100 * e.n / maxN).toFixed(1)}%"></i></td>
           <td class="num ${(pts[e.id] || 0) >= HERO_PTS ? "good" : ""}" data-l="${esc(t("Ranked points"))}"><b>${pts[e.id] || 0}</b>${(pts[e.id] || 0) >= HERO_PTS ? `<small class="hz-rec">${esc(t("unlocked"))}</small>` : `<small class="hz-rec">${esc(t("{n} to go", { n: HERO_PTS - (pts[e.id] || 0) }))}</small>`}</td>
           <td class="num ${e.w / Math.max(1, e.sc) >= .55 ? "good" : e.w / Math.max(1, e.sc) <= .45 ? "bad" : ""}" data-l="${esc(t("Win rate"))}"><b>${e.sc ? Math.round(100 * e.w / e.sc) : 0}%</b><small class="hz-rec">${e.w}–${e.sc - e.w}</small></td>
@@ -1242,14 +1303,16 @@ function rankChart(games, h, p, width = 1000) {
 async function tabStats(box, p) {
   const [h, st] = await Promise.all([playerHistory(p), api(`type=player_stats&player=${encodeURIComponent(p.name)}`, 1800000)]);
   // career totals match the in-game profile: every matchmade game, Street Brawl included, custom lobbies left out
-  const rows = h.rows, normal = rows.filter(onRecord), sc = normal.filter(scored), w = sc.filter(r => r.won).length, rated = normal.filter(r => r.rating != null);
-  let streak = 0, best = 0; [...sc].sort((a, b) => a.start - b.start).forEach(r => { streak = r.won ? streak + 1 : 0; best = Math.max(best, streak); });
+  const rows = h.rows, normal = rows.filter(onRecord), sc = normal.filter(scored), w = sc.filter(r => r.won).length;
+  // the bests and the averages leave out what's off the books
+  const fair = normal.filter(r => !r.off), offN = normal.length - fair.length, rated = fair.filter(r => r.rating != null);
+  let streak = 0, best = 0; fair.filter(scored).sort((a, b) => a.start - b.start).forEach(r => { streak = r.won ? streak + 1 : 0; best = Math.max(best, streak); });
   const nsN = normal.length - sc.length;
-  const top = (key, fn = r => r[key]) => normal.reduce((b, r) => (fn(r) ?? -1) > (fn(b) ?? -1) ? r : b, normal[0] || {});
+  const top = (key, fn = r => r[key]) => fair.reduce((b, r) => (fn(r) ?? -1) > (fn(b) ?? -1) ? r : b, fair[0] || {});
   const hs = st.heroes || [], hsum = key => hs.reduce((s, x) => s + (Number(x[key]) || 0), 0);
   const career = [
     ["Games played", n(normal.length)], ["Wins", n(w)], ["Losses", n(sc.length - w)], ["Win rate", sc.length ? `${Math.round(100 * w / sc.length)}%` : "—"], ["Hours played", n(Math.round(normal.reduce((s, r) => s + r.dur, 0) / 3600))],
-    ["Street Brawls", n(rows.filter(r => r.mode === 3).length)], ...(nsN ? [["Not scored (a teammate left)", n(nsN)]] : []), ["Custom games (not counted)", n(rows.filter(r => r.mode === 2).length)], ...(rows.some(r => r.void) ? [["Called-off matches (not counted)", n(rows.filter(r => r.void).length)]] : []),
+    ["Street Brawls", n(rows.filter(r => r.mode === 3).length)], ...(nsN ? [["Not scored (a teammate left)", n(nsN)]] : []), ["Custom games (not counted)", n(rows.filter(r => r.mode === 2).length)], ...(offN ? [["Games that don't count", n(offN)]] : []), ...(rows.some(r => r.void) ? [["Called-off matches (not counted)", n(rows.filter(r => r.void).length)]] : []),
     ["Ranked games", n(rows.filter(r => r.mode === 1).length)], ["Rank points won and lost", signed(rows.reduce((s, r) => s + (r.rp || 0), 0))],
     ["Kills", n(normal.reduce((s, r) => s + r.k, 0))], ["Deaths", n(normal.reduce((s, r) => s + r.d, 0))], ["Assists", n(normal.reduce((s, r) => s + r.a, 0))],
     ["Souls earned", k(normal.reduce((s, r) => s + (r.souls || 0), 0))], ["MVPs", n(normal.filter(r => r.mvp === 1).length)], ["Longest win streak", n(best)],
@@ -1269,17 +1332,17 @@ async function tabStats(box, p) {
     </table></div></div>` : `<div class="note">${esc(t("deadlock-api didn't send the per-game numbers just now. Try again in a minute."))}</div>`}`;
 }
 
-// Stamp album: every medal as a stamp mounted on an album page, with the date it was first earned
+// Stamp album: every medal as a stamp mounted on an album page, with the date it was first earned. A stamp opens the game it came from.
 async function tabAlbum(box, p) {
   const m = await api("type=medal_case", 120000);
   const owned = m.badges.filter(b => b.players[p.name]?.times).length;
   box.innerHTML = `<div class="album-head"><b>${L(`${owned} / ${m.total}`)}</b><span>${esc(t("stamps in {name}'s album", { name: p.name }))}</span><i class="album-bar"><s style="width:${(100 * owned / m.total).toFixed(1)}%"></s></i></div>
     ${TIERS.map(tier => { const list = m.badges.filter(b => b.tier === tier), have = list.filter(b => b.players[p.name]?.times).length;
       return `<section class="album-page ${tier}" style="--ink:${STAMP_INK[tier]}"><header><h3>${esc(t(TIER_NAME[tier]))}</h3><span>${esc(t("{a} of {b} · worth {v} points each", { a: have, b: list.length, v: STAMP_VALUE[tier] }))}</span></header>
-        <div class="album-grid">${list.map((b, i) => { const me = b.players[p.name] || {}, got = me.times > 0;
+        <div class="album-grid">${list.map((b, i) => { const me = b.players[p.name] || {}, got = me.times > 0, game = got && me.first_match ? matchHref(me.first_match, p.name) : "", M = game ? `a href="${game}" tabindex="-1" aria-hidden="true"` : "div";
           return `<figure class="slot ${got ? "got" : "empty"} ${b.tier}" style="--tilt:${[-2, 1.5, -1, 2.2, -1.6, .8][i % 6]}deg">
-            <div class="mount">${got ? (b.tier === "legendary" ? holo(medalArt(b.tier, "have", me.times > 1 ? `×${me.times}` : "", b.cat, b.id)) : medalArt(b.tier, "have", me.times > 1 ? `×${me.times}` : "", b.cat, b.id)) : `<span class="ghost">${medalArt(b.tier, "have", "", b.cat, b.id)}</span>`}</div>
-            <figcaption><b>${esc(medalName(b.id, b.name))}</b><span>${esc(medalHow(b.id, b.how))}</span>${got ? `<span class="slot-first">${esc(me.first_time ? t("First on {d}", { d: day(me.first_time) }) : t("Earned"))}${me.times > 1 ? ` · ${esc(t("{n} times", { n: me.times }))}` : ""}</span>` : ""}
+            <${M} class="mount">${got ? (b.tier === "legendary" ? holo(medalArt(b.tier, "have", me.times > 1 ? `×${me.times}` : "", b.cat, b.id)) : medalArt(b.tier, "have", me.times > 1 ? `×${me.times}` : "", b.cat, b.id)) : `<span class="ghost">${medalArt(b.tier, "have", "", b.cat, b.id)}</span>`}</${game ? "a" : "div"}>
+            <figcaption>${game ? `<a href="${game}" title="${esc(t("Open the game"))}">` : ""}<b>${esc(medalName(b.id, b.name))}</b><span>${esc(medalHow(b.id, b.how))}</span>${got ? `<span class="slot-first"><u>${esc(me.first_time ? t("First on {d}", { d: day(me.first_time) }) : t("Earned"))}</u>${me.times > 1 ? ` · ${esc(t("{n} times", { n: me.times }))}` : ""}</span>` : ""}${game ? "</a>" : ""}
               ${!got && me.goal ? `<span class="slot-best">${L(esc(t("Best {a} of {b}", { a: me.best, b: me.goal })))}</span>` : ""}</figcaption></figure>`; }).join("")}</div></section>`; }).join("")}`;
 }
 
@@ -1388,7 +1451,7 @@ function medalArt(tier, state, label = "", cat = "", id = "") {
     <rect x="8.5" y="8.5" width="43" height="41" class="s-pic"/>
     <path d="${STAMP_LINES}" class="s-eng"/>
     ${medalItem(id)?.image ? `<image href="${esc(medalItem(id).image)}" x="11" y="10.5" width="38" height="37" preserveAspectRatio="xMidYMid meet" class="s-item"/>` : `<g class="s-icon" transform="translate(18 17)">${icon}</g>`}
-    <text x="10" y="61.8" class="s-word">FAIRFAX</text><text x="50.5" y="62.6" text-anchor="end" class="s-val">${STAMP_VALUE[tier] ?? ""}</text>
+    <text x="10" y="61.8" class="s-word">${esc(t("FAIRFAX"))}</text><text x="50.5" y="62.6" text-anchor="end" class="s-val">${STAMP_VALUE[tier] ?? ""}</text>
     ${tier === "legendary" ? `<path d="M5 5h50L30 36z" class="s-foil"/>` : ""}
     ${post}</svg>`;
 }
@@ -1473,6 +1536,7 @@ async function viewMedals(soft, tier) {
         return medalTicket(b, { label: `${b.holders}/5`, holders: holderRow(b, m.squad), close: c, owned: !!b.holders });
       }).join("") || `<div class="note">${esc(t("Nothing to show with this filter."))}</div>`}</div>`;
     view.querySelectorAll("[data-f]").forEach(btn => btn.addEventListener("click", () => { squadShow = btn.dataset.f; draw(); }));
+    offNote(() => mine === token && view);
   };
   draw();
 }
@@ -1530,7 +1594,7 @@ async function viewMedalEdit() {
       try {
         const res = await fetch("/?type=medal_items", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: draft }) });
         const r = await res.json().catch(() => ({}));
-        if (!res.ok || r.error) throw new Error(r.error || `HTTP ${res.status}`);
+        if (!res.ok || r.error) throw new Error(r.error || noAnswer(res));
         syncMedalItems(r.items); Object.assign(saved, r.items); Object.assign(draft, r.items);
         forget("type=medal_case"); forget("type=site_data"); st.msg = "Saved. Everyone sees the new names now.";
       } catch (e) { st.msg = String(e.message || e); toast?.(st.msg); }
@@ -1576,7 +1640,7 @@ async function tabWeek(box, p, which, auto = false, fellBack = false) {
       <div class="stat"><small>${esc(t("Games"))}</small><b>${w.games}</b></div>
       <div class="stat"><small>${esc(t("Record"))}</small><b>${L(`${w.wins}–${w.losses}`)}</b></div>
       <div class="stat"><small>${esc(t("Avg rating"))}</small><b>${pct(w.avg_rating)}</b></div>
-      <div class="stat"><small>KDA</small><b>${w.kda == null ? "—" : Number(w.kda).toFixed(2)}</b></div>
+      <div class="stat"><small>${esc(t("KDA"))}</small><b>${w.kda == null ? "—" : Number(w.kda).toFixed(2)}</b></div>
       <div class="stat"><small>${esc(t("Kills / deaths / assists"))}</small><b>${L(`${w.kills}/${w.deaths}/${w.assists}`)}</b></div>
       <div class="stat"><small>${esc(t("Hours"))}</small><b>${w.hours}</b></div>
       <div class="stat"><small>${esc(t("Rank points"))}</small><b style="color:${w.rank_points > 0 ? "var(--win)" : w.rank_points < 0 ? "var(--loss)" : "inherit"}">${L(signed(w.rank_points || 0))}</b></div>
@@ -1690,7 +1754,7 @@ async function viewWeekly(soft, which = "last") {
     <h2 class="wk-sec">${esc(t("Pictures for Discord"))}</h2><div class="dc-row wk-dc">${dcBtn("weekly", { week: which === "current" ? "current" : "" }, which === "current" ? "Post the week so far to Discord" : "Post the Weekly to Discord")}</div>
     <div class="shots">${shot(r.report_image_url, t("The weekly report"), r.report_image_url)}${shot(r.funny_image_url, t("Hall of Fame & Shame"), r.funny_image_url)}</div>
   </article>`;
-  wireTips();
+  wireTips(); offNote(() => mine === token && view.querySelector(".wk"), r.start, r.end);
   view.querySelectorAll("[data-w]").forEach(b => b.addEventListener("click", () => navigate(`/weekly/${b.dataset.w}`)));
 }
 
@@ -1943,7 +2007,7 @@ function tgRow(d, r, i, view) {
   const faces = view === "pairs"
     ? people.map(p => `<span class="tg-hero">${img(thumb(p.hero?.[1], 96, 96), p.hero?.[0] || "")}<em>${img(thumb(p.photo, 40, 40), p.name)}</em></span>`).join("")
     : people.map(p => img(thumb(p.photo, 88, 88), p.name)).join("");
-  const title = view === "pairs" ? people.map(p => `<span>${esc(p.name)} <i>on</i> ${esc(p.hero?.[0] || "?")}</span>`).join(`<span class="amp">&amp;</span>`) : people.map(p => esc(p.name)).join(" · ");
+  const title = view === "pairs" ? people.map(p => `<span>${esc(p.name)} <i>${esc(t("on"))}</i> ${esc(p.hero?.[0] || "?")}</span>`).join(`<span class="amp">&amp;</span>`) : people.map(p => esc(p.name)).join(" · ");
   return `<div class="tg-row ${i < 3 ? "p" + (i + 1) : ""}">
     <span class="lb-place">${i + 1}</span>
     <span class="tg-faces ${view}">${faces}</span>
@@ -2005,6 +2069,12 @@ function wireTogether(box, d, startView) {
   let qt; box.addEventListener("input", e => { if (!e.target.matches("input[data-tg]")) return; clearTimeout(qt); qt = setTimeout(() => { TG.hero = e.target.value; TG.shown = 20; draw(); const q = box.querySelector(".tg-q"); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }, 220); });
 }
 
+// under a board, the medals or a week: the games that aren't counted in it, and why. `into()` finds the place once the answer is here
+async function offNote(into, from = 0, to = 1e12) {
+  if (!Object.keys(SITE.off || {}).length) return; const d = await api("type=off_games", 60000).catch(() => null), box = into(), L = (d?.games || []).filter(g => !g.start || (g.start >= from && g.start < to));
+  box?.querySelector(":scope>.off-note")?.remove(); if (!box || !L.length) return; const how = g => { const s = new Set(g.rows.filter(r => !r.ns).map(r => r.won)); return t(!s.size ? "Not scored" : s.size > 1 ? "Squad vs squad" : s.has(true) ? "Win" : "Loss"); };
+  box.insertAdjacentHTML("beforeend", `<details class="off-note"><summary>${esc(t(L.length === 1 ? "One game doesn't count here" : "{n} games don't count here", { n: L.length }))}</summary><ul>${L.map(g => `<li><a href="${matchHref(g.match_id, g.rows[0]?.name)}"><span class="off-f">${g.rows.map(r => face(r.name, 56)).join("")}</span><span><b>${esc(and(g.rows.map(r => r.name)) || t("Match {id}", { id: g.match_id }))}</b><small>${esc([g.start && day(g.start), g.rows.length && how(g)].filter(Boolean).join(" · "))}</small></span>${g.why ? `<i data-own="off">${esc(g.why)}</i>` : ""}</a></li>`).join("")}</ul></details>`);
+}
 async function viewBoards(soft, key) {
   const mine = token;
   const bookOn = key === "book";
@@ -2029,7 +2099,8 @@ async function viewBoards(soft, key) {
     $(".bmenu").outerHTML = list;
     $("#board-panel").outerHTML = content;
   } else view.innerHTML = intro + `<div class="boards">${list}${content}</div>`;
-  if (bookOn) { const pn = $("#board-panel"); pn.innerHTML = `<div class="head" style="margin-bottom:16px"><div><h2 style="margin:0">${esc(title)}</h2><p class="lede" style="margin-top:4px">${esc(sub)}</p></div><span class="dc-row"><button class="btn" type="button" data-pic="/?type=records_image" data-cap="${esc(title)}">${esc(t("Picture for Discord"))}</button>${dcBtn("records")}</span></div><div id="rb">${skeleton(4, 130)}</div>`; return viewRecordBook($("#rb")); }
+  if (bookOn) { const pn = $("#board-panel"); pn.innerHTML = `<div class="head" style="margin-bottom:16px"><div><h2 style="margin:0">${esc(title)}</h2><p class="lede" style="margin-top:4px">${esc(sub)}</p></div><span class="dc-row"><button class="btn" type="button" data-pic="/?type=records_image" data-cap="${esc(title)}">${esc(t("Picture for Discord"))}</button>${dcBtn("records")}</span></div><div id="rb">${skeleton(4, 130)}</div>`; offNote(() => mine === token && $("#board-panel")); return viewRecordBook($("#rb")); }
+  if (!["rank", "peak", "movement"].includes(at)) offNote(() => mine === token && $("#board-panel"));   // rank comes from Valve: every game is in it
   if (b.together?.games?.length) wireTogether($("#tg-box"), b.together, tgStart);
 }
 
@@ -2078,7 +2149,7 @@ function memBar(d, m, shown) {
     <div class="who-pick mem-who" role="group" aria-label="${esc(t("Who's in it"))}">${d.players.map(p => `<button type="button" data-mw="${esc(p.name)}" aria-pressed="${MEMV.who.includes(p.name)}" title="${esc(p.name)}">${img(thumb(p.photo, 56, 56), p.name)}<span>${esc(p.name)}</span></button>`).join("")}${MEMV.who.length > 1 ? `<button type="button" class="mem-any" data-many aria-pressed="false">${esc(t(MEMV.every ? "All of them in it" : "Any of them in it"))}</button>` : ""}${MEMV.who.length ? `<button type="button" class="mem-any" data-mclear>${esc(t("Clear"))}</button>` : ""}</div>
     <label class="mem-sort"><span>${esc(t("Sort"))}</span><select id="mem-sort">${MEM_SORTS.map(([v, l]) => `<option value="${v}" ${MEMV.sort === v ? "selected" : ""}>${esc(t(l))}</option>`).join("")}</select></label></div>`;
 }
-const mb = b => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`;
+const mb = b => t("{n} MB", { n: (b / 1048576).toFixed(b < 10485760 ? 1 : 0) });
 const clock = s => s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "";
 let memState = { list: null, open: false, admin: false };
 // after coming back from Discord: say how it went once, then tidy the address
@@ -2088,22 +2159,23 @@ let memState = { list: null, open: false, admin: false };
   q.delete("signin"); history.replaceState(history.state, "", location.pathname + (q.toString() ? `?${q}` : ""));
   if (msg) setTimeout(() => toast(t(msg)), 300);
 })();
-function toast(text) { const el = document.createElement("div"); el.className = "toast"; el.textContent = text; document.body.appendChild(el); setTimeout(() => el.classList.add("out"), 3200); setTimeout(() => el.remove(), 3800); }
+function toast(text) { document.querySelectorAll(".toast").forEach(e => e.remove()); const el = document.createElement("div"); el.className = "toast"; el.setAttribute("role", "status"); el.textContent = text; document.body.appendChild(el); setTimeout(() => el.classList.add("out"), 3200); setTimeout(() => el.remove(), 3800); }
 // ---------- Post to Discord: the bot posts this page's picture in the squad's channel ----------
 // Signed-in squad members only (checked by the worker). One tap, no copying links.
 const DC_ICON = `<svg class="dc-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.3 4.4A19.7 19.7 0 0 0 15.4 3l-.6 1.3a18.3 18.3 0 0 0-5.5 0L8.7 3a19.6 19.6 0 0 0-4.9 1.5C.7 9.1-.2 13.6.3 18a19.8 19.8 0 0 0 6 3l1.3-2a12.8 12.8 0 0 1-2-1l.5-.4a14.1 14.1 0 0 0 12 0l.5.4c-.6.4-1.3.7-2 1l1.3 2a19.7 19.7 0 0 0 6-3c.5-5.1-.8-9.6-3.6-13.6ZM8.1 15.3c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Zm7.8 0c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Z"/></svg>`;
-const dcBtn = (card, params = {}, label = "Post to Discord", cls = "") => `<button type="button" class="btn dc-btn ${cls}" data-share="${esc(JSON.stringify({ card, ...Object.fromEntries(Object.entries(params).filter(([, v]) => v != null && v !== "")) }))}">${DC_ICON}<span>${esc(t(label))}</span></button>`;
+// (only there while teacup lets the five post from the site: the office, Discord)
+const dcBtn = (card, params = {}, label = "Post to Discord", cls = "") => !SITE.dc ? "" : `<button type="button" class="btn dc-btn ${cls}" data-share="${esc(JSON.stringify({ card, ...Object.fromEntries(Object.entries(params).filter(([, v]) => v != null && v !== "")) }))}">${DC_ICON}<span>${esc(t(label))}</span></button>`;
 async function dcShare(btn) {
   if (btn.disabled) return;
   await authReady;
-  if (!AUTH.user && !await needSquad(t("The bot posts in our channel, so it only listens to the five of us."))) return;
+  if (!AUTH.user && !await needSquad(t("Posting in our channel is for the five of us."))) return; if (!mayI("discord")) return toast(notYours());
   const label = btn.querySelector("span"), old = label.textContent;
   btn.disabled = true; btn.classList.add("busy"); label.textContent = t("Posting…");
   try {
     const r = await fetch("/?type=discord_post", { method: "POST", headers: { "Content-Type": "application/json" }, body: btn.dataset.share });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
-    btn.classList.add("done"); play("ok"); label.textContent = t("Posted"); toast(t("The bot posted it: {x}", { x: j.title || "" }));
+    if (!r.ok || j.error) throw new Error(j.error || noAnswer(r));
+    btn.classList.add("done"); play("ok"); label.textContent = t("Posted"); toast(t("It's in the channel: {x}", { x: j.title || "" }));
   } catch (e) { label.textContent = old; btn.classList.remove("busy"); btn.disabled = false; play("error"); toast(e.message); return; }
   setTimeout(() => { btn.classList.remove("busy", "done"); label.textContent = old; btn.disabled = false; }, 15000);
 }
@@ -2111,7 +2183,7 @@ document.addEventListener("click", e => { const b = e.target.closest("[data-shar
 async function memPost(q, body, headers) {
   const res = await fetch(`/?${q}`, { method: "POST", headers, body });
   let j = {}; try { j = await res.json(); } catch (e) {}
-  if (!res.ok || j.error) throw new Error(t(j.error || `HTTP ${res.status}`));
+  if (!res.ok || j.error) throw new Error(t(j.error || noAnswer(res)));
   return j;
 }
 // a still frame (videos) or a small copy (pictures) for the gallery grid, as a JPEG
@@ -2146,7 +2218,7 @@ function memUpload(file, meta, onProgress) {
     x.setRequestHeader("Content-Type", file.type);
     x.setRequestHeader("X-Memory-Meta", encodeURIComponent(JSON.stringify(meta)));
     x.upload.onprogress = e => e.lengthComputable && onProgress(e.loaded / e.total);
-    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} x.status < 300 && !j.error ? resolve(j) : reject(new Error(t(j.error || `HTTP ${x.status}`))); };
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} x.status < 300 && !j.error ? resolve(j) : reject(new Error(j.error ? t(j.error) : noAnswer(x))); };
     x.onerror = () => reject(new Error(t("The upload stopped. Check your connection and try again.")));
     x.send(file);
   });
@@ -2157,12 +2229,12 @@ function memCard(p, i) {
   const cover = memCoverSrc(p);
   const faces = p.with || [];
   return `<article class="mem ${p.kind} ${p.event ? "ev" : ""}" style="--tilt:${tilt}deg">${p.event ? `<span class="mem-ev" title="${esc(t("Winter event 2026"))}">${FLAKE}</span>` : ""}
-    <button class="mem-shot" type="button" data-mem="${esc(p.id)}" aria-label="${esc(p.title || t(p.kind === "video" ? "Play clip" : "Open picture"))}">
+    <button class="mem-shot" type="button" data-mem="${esc(p.id)}" ${p.title ? "data-own" : ""} aria-label="${esc(p.title || t(p.kind === "video" ? "Play clip" : "Open picture"))}">
       ${cover ? memPic(p) : `<span class="mem-none">${esc(t(p.kind === "video" ? "Clip" : "Picture"))}</span>`}
       ${p.kind === "video" ? `<span class="mem-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>${p.secs ? `<span class="mem-len">${L(clock(p.secs))}</span>` : ""}` : ""}
     </button>
     <div class="mem-cap">
-      <b>${esc(p.title || t(p.kind === "video" ? "Untitled clip" : "Untitled picture"))}</b>
+      <b ${p.title ? `data-own="mem:${esc(p.id)}"` : ""}>${esc(p.title || t(p.kind === "video" ? "Untitled clip" : "Untitled picture"))}</b>
       <span class="mem-meta">${faces.length ? `<span class="mem-faces">${faces.map(nm => img(thumb(photoOf(nm), 56, 56), nm)).join("")}</span>` : ""}<span>${esc(faces.join(", "))}${faces.length ? " · " : ""}${esc(day(p.when || p.at))}</span></span>
       ${p.by ? `<span class="mem-by">${esc(t("Posted by {name}", { name: p.by }))}</span>` : ""}
       ${p.match_id ? `<a class="mem-game" href="${matchHref(p.match_id)}">${esc(t("Open the game"))}</a>` : ""}
@@ -2193,14 +2265,14 @@ function memForm(d, m) {
     <div class="mem-go"><button class="btn solid" type="submit" id="mem-send">${esc(t("Post it"))}</button><span class="mem-progress" id="mem-progress" hidden><i></i></span><span class="mem-msg" id="mem-msg" role="status"></span></div>
   </form>`;
 }
-async function viewMemories(soft) {
+async function viewMemories(soft, one = "") {   // /memories/<id>: the page, with that one open
   const mine = token;
   const intro = `<div class="head"><div><h1>${esc(t("Memories"))}</h1><p class="lede">${esc(t("The squad's clips and screenshots: the plays, the throws and the nights worth keeping."))}</p></div>`;
   if (!soft) waitWith(intro + `</div>` + skeleton(3, 160));
   const [d, m] = await Promise.all([siteData(), api("type=memories", 15000)]);
   await authReady;
   if (mine !== token) return;
-  memState.admin = !!AUTH.user?.admin && m.can?.delete;
+  memState.admin = mayI("mem_del") && m.can?.delete;
   const used = m.bytes || 0, cap = m.limit_bytes || 10737418240;
   const grid = () => { const l = memList(m.posts); return l.length ? `<div class="mem-grid">${l.map(memCard).join("")}</div>` : `<div class="mem-empty"><b>${esc(t("Nothing here yet"))}</b><span>${esc(t(MEMV.kind === "event" ? "Tick “Winter event memory” when you add one and it lands here." : "Nobody caught that on film yet. Take someone off the list, or show everything."))}</span></div>`; };
   const redraw = () => { const el = $("#mem-list"); if (!el) return draw(); el.innerHTML = memBar(d, m) + grid(); wireCards(); };
@@ -2209,14 +2281,14 @@ async function viewMemories(soft) {
       ${!m.ready ? `<div class="note">${esc(t("The gallery's storage isn't connected yet. Once the R2 bucket is linked, uploads open here."))}</div>`
         : m.can?.demo ? `<div class="note">${esc(t("Test site: try the form and the event box. What you add shows only on this page and is never saved."))}</div>`
         : !m.can?.upload ? `<div class="note">${esc(t("Uploads aren't switched on yet."))}</div>` : ""}
-      ${memState.open ? (!AUTH.user ? `<div class="note">${esc(t("Memories are posted by the five of us."))} ${memberBtn()}</div>` : memForm(d, m)) : ""}
+      ${memState.open ? (!AUTH.user ? `<div class="note">${esc(t("Memories are posted by the five of us."))} ${memberBtn()}</div>` : mayI("mem_post") ? memForm(d, m) : `<div class="note">${esc(notYours())}</div>`) : ""}
       ${m.posts?.length ? `<div id="mem-list">${memBar(d, m)}${grid()}</div>`
         : m.ready ? `<div class="mem-empty"><b>${esc(t("Nothing here yet"))}</b><span>${esc(t("Post the first clip: a clutch, a team wipe, a disaster. It all counts."))}</span></div>` : ""}
       <div class="mem-foot"><span>${esc(t("{a} of {b} used", { a: mb(used), b: "10 GB" }))}</span><span class="mem-bar"><i style="width:${Math.min(100, 100 * used / cap).toFixed(1)}%"></i></span>
       </div>`;
     wire();
   };
-  const refresh = async () => { const fresh = await api("type=memories", 0); Object.assign(m, fresh); memState.admin = !!AUTH.user?.admin && m.can?.delete; draw(); };
+  const refresh = async () => { const fresh = await api("type=memories", 0); Object.assign(m, fresh); memState.admin = mayI("mem_del") && m.can?.delete; draw(); };
   const wire = () => {
     $("#mem-add")?.addEventListener("click", () => { memState.open = !memState.open; draw(); if (memState.open) $("#mem-form")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); });
     wireCards();
@@ -2281,6 +2353,8 @@ async function viewMemories(soft) {
     });
   };
   draw();
+  const p = one && !soft && m.posts?.find(x => x.id === one); if (one && !soft) try { history.replaceState(history.state, "", "/memories"); } catch (e) {}
+  if (p) { const L = memList(m.posts); memOpen(p, refresh, L.some(x => x.id === p.id) ? L : [p]); }
 }
 // ---------- test bench: every rank, slip and medal state in one place ----------
 const RANK_REPO = new Set(["Obscurus", "Seeker", "Acolyte", "Sentinel", "Mystic", "Ritualist", "Emissary", "Oracle", "Phantom", "Ascendant", "Eternus"]);
@@ -2348,7 +2422,7 @@ function wvConnect(room) {
 }
 // phones drop the connection when the browser goes to the background: reconnect the moment it's back
 // the table is in another tab: its title says it's up to you
-function wvTitle(on) { if (on && document.hidden && !WV.title) { WV.title = document.title; document.title = `${t("Your turn")} · ${t(GAMES[WV.game].name)}`; } else if (!on && WV.title) { document.title = WV.title; WV.title = ""; } }
+function wvTitle(on) { if (on && document.hidden && !WV.title) { WV.title = document.title; tabName(`${t("Your turn")} · ${t(GAMES[WV.game].name)}`); } else if (!on && WV.title) { document.title = WV.title; WV.title = ""; } }
 const wvAwake = () => { if (document.visibilityState !== "visible") return; wvTitle(false); if (!WV.room || !WV.who) return; if (!WV.ws || WV.ws.readyState > 1) { const room = WV.room; wvHang(); WV.retry = 0; wvConnect(room); } else wvPing(2500); };
 // @part party
 { document.addEventListener("visibilitychange", wvAwake); addEventListener("online", wvAwake); addEventListener("offline", () => { if (WV.room) wvStatus(t("Reconnecting…")); }); }
@@ -2479,7 +2553,7 @@ async function wvRef(box) {
             <span class="ri-art">${it.image ? `<img src="${esc(it.image)}" alt="" loading="lazy" onerror="this.remove()">` : `<b>${esc(it.name.slice(0, 2))}</b>`}</span>
             <span class="ri-txt"><b>${esc(it.name)}</b><span>${esc(t(it.slot ? it.slot[0].toUpperCase() + it.slot.slice(1) : "Item"))}${it.cost ? ` · ${n(it.cost)} ${esc(t("souls"))}` : ""}</span>${it.active ? `<em>${esc(t("Active"))}</em>` : ""}</span></div>`).join("")}</div>` : ""; }).join("") || `<p class="muted">${esc(t("No item matches."))}</p>`;
     box.innerHTML = `<div class="wv-ref-head"><h2>${esc(t("Need a hint idea?"))}</h2><p class="muted">${esc(t("Every hero you can pick and every item you can buy right now."))}</p></div>
-      <div class="wv-ref-bar"><div class="tg-tabs" role="tablist">${[["heroes", `Heroes (${d.heroes.length})`], ["items", `Items (${d.items.length})`]].map(([v, l]) => `<button type="button" role="tab" data-rt="${v}" aria-selected="${WVR.tab === v}">${esc(t(l))}</button>`).join("")}</div>
+      <div class="wv-ref-bar"><div class="tg-tabs" role="tablist">${[["heroes", `${t("Heroes")} (${d.heroes.length})`], ["items", `${t("Items")} (${d.items.length})`]].map(([v, l]) => `<button type="button" role="tab" data-rt="${v}" aria-selected="${WVR.tab === v}">${esc(t(l))}</button>`).join("")}</div>
         <input class="tg-q" type="search" id="wv-ref-q" placeholder="${esc(t("Search by name"))}" value="${esc(WVR.q)}">
         ${WVR.tab === "items" ? `<div class="seg tg-seg">${SLOTS.map(([v, l]) => `<button type="button" data-rs="${v}" aria-pressed="${WVR.slot === v}">${esc(t(l))}</button>`).join("")}</div>
           <div class="seg tg-seg">${[[0, "All tiers"], ...TIERS_ITEM.map(x => [x, TIER_NUM[x]])].map(([v, l]) => `<button type="button" data-rtier="${v}" aria-pressed="${WVR.tier === v}">${esc(t(String(l)))}</button>`).join("")}</div>` : ""}</div>
@@ -2507,8 +2581,8 @@ function viewQuestions() {
 async function wvCards(box) {
   if (!box) return;
   await authReady;
-  let data, shown = 12, q = "";
-  const canEdit = () => !!AUTH.user;
+  let data, shown = 12, q = "", at = "";
+  const canEdit = () => mayI("wave");
   const post = async body => {
     const r = await fetch("/wavelength/cards", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json(); if (!r.ok) throw new Error(j.error || "failed"); data = j; draw();
@@ -2517,18 +2591,19 @@ async function wvCards(box) {
     const list = data.cards.filter(c => !q || `${c.l} ${c.r}`.toLowerCase().includes(q.toLowerCase())).slice().reverse();
     box.innerHTML = `<p class="muted">${esc(t("{n} cards in the deck ({c} added by the squad). New ones are used from the next new deck at any table.", { n: data.cards.length, c: data.custom }))}</p>
       ${canEdit() ? `<form class="card-add" id="card-add"><input name="l" maxlength="60" placeholder="${esc(t("Left side, e.g. Item you'd want in real life"))}" required><span>↔</span><input name="r" maxlength="60" placeholder="${esc(t("Right side, e.g. Item you'd never want"))}" required><button class="btn wv-go" type="submit">${esc(t("Add question"))}</button></form>`
-        : `<div class="note">${esc(t("Only the five of us can add or remove questions."))} ${memberBtn()}</div>`}
+        : `<div class="note">${AUTH.user ? esc(notYours()) : `${esc(t("Only the five of us can add or remove questions."))} ${memberBtn()}`}</div>`}
       <input class="tg-q card-q" type="search" placeholder="${esc(t("Search the questions"))}" value="${esc(q)}">
-      <ul class="card-list">${list.slice(0, shown).map(c => `<li><span class="l">${esc(c.l)}</span><span class="r">${esc(c.r)}</span><small>${esc(c.builtin ? t("built in") : t("added by {name}", { name: c.by || "?" }))}</small>${canEdit() ? `<button type="button" data-rm="${esc(c.id)}" aria-label="${esc(t("Remove"))}">${esc(t("Remove"))}</button>` : ""}</li>`).join("")}</ul>
+      <ul class="card-list">${list.slice(0, shown).map(c => at === c.id && canEdit() ? `<li class="at"><form class="card-add" data-ed="${esc(c.id)}"><input name="l" maxlength="60" value="${esc(c.l)}" aria-label="${esc(t("Left side"))}" required><span>↔</span><input name="r" maxlength="60" value="${esc(c.r)}" aria-label="${esc(t("Right side"))}" required><button class="btn wv-go" type="submit">${esc(t("Save"))}</button><button class="btn" type="button" data-edno>${esc(t("Cancel"))}</button></form></li>` : `<li><span class="l">${esc(c.l)}</span><span class="r">${esc(c.r)}</span><small>${esc(c.builtin ? t("built in") : t("added by {name}", { name: c.by || "?" }))}</small>${canEdit() ? `<button type="button" data-ed="${esc(c.id)}">${esc(t("Change"))}</button><button type="button" data-rm="${esc(c.id)}" aria-label="${esc(t("Remove"))}">${esc(t("Remove"))}</button>` : ""}</li>`).join("")}</ul>
       ${list.length > shown ? `<button class="btn" type="button" data-more>${esc(t("Show more ({n} left)", { n: list.length - shown }))}</button>` : ""}
       ${data.hidden?.length ? `<details class="card-hidden"><summary>${esc(t("Removed built-in questions ({n})", { n: data.hidden.length }))}</summary><ul class="card-list">${data.hidden.map(c => `<li><span class="l">${esc(c.l)}</span><span class="r">${esc(c.r)}</span>${canEdit() ? `<button type="button" data-restore="${esc(c.id)}">${esc(t("Bring back"))}</button>` : ""}</li>`).join("")}</ul></details>` : ""}`;
   };
   try { data = await (await fetch("/wavelength/cards", { cache: "no-store" })).json(); if (!data?.cards) throw 0; } catch (e) { box.innerHTML = `<div class="note">${esc(t("Couldn't load the questions. Refresh the page to try again."))}</div>`; return; }
   draw();
-  box.addEventListener("submit", async e => { if (!e.target.matches("#card-add")) return; e.preventDefault(); const f = new FormData(e.target); try { await post({ action: "add", l: f.get("l"), r: f.get("r") }); toast(t("Question added.")); } catch (err) { toast(err.message); } });
+  box.addEventListener("submit", async e => { e.preventDefault(); const f = new FormData(e.target); if (e.target.dataset.ed) { const id = at; at = ""; try { await post({ action: "edit", id, l: f.get("l"), r: f.get("r") }); play("save"); } catch (err) { at = id; draw(); toast(err.message); } return; } if (!e.target.matches("#card-add")) return; try { await post({ action: "add", l: f.get("l"), r: f.get("r") }); toast(t("Question added.")); } catch (err) { toast(err.message); } });
   box.addEventListener("click", async e => {
     const rm = e.target.closest("[data-rm]"), rs = e.target.closest("[data-restore]");
     if (e.target.closest("[data-more]")) { shown += 60; draw(); }
+    const ed = e.target.closest("button[data-ed]"); if (ed) { at = ed.dataset.ed; draw(); return box.querySelector(".at input")?.focus(); } if (e.target.closest("[data-edno]")) { at = ""; return draw(); }
     if (rm) { if (rm.dataset.sure !== "1") { rm.dataset.sure = "1"; rm.textContent = t("Sure?"); return; } try { await post({ action: "remove", id: rm.dataset.rm }); } catch (err) { toast(err.message); } }
     if (rs) try { await post({ action: "restore", id: rs.dataset.restore }); } catch (err) { toast(err.message); }
   });
@@ -2545,9 +2620,9 @@ const noSeat = (game, room) => `<div class="head"><div><h1>${esc(t(GAMES[game].n
 // actually changes, so typing, animations and focus survive everyone else's moves.
 const IMP = { ref: null, q: "", pick: null, tab: "all", eye: null, queue: [], busy: false, lastTick: -1 };
 const impName = (st, id) => st.players.find(p => p.id === id)?.name || "?";
-const IMP_TURN_S = 45;
+const IMP_TURN_S = rule("imposter_secs", 45);
 const SLOT_INK = SLOT_COLOR;
-const SFX = { on: store.get("ffx-sound") !== "off" };   // the sounds themselves are in sound.js
+const SFX = { on: store.get("ffx-sound") !== "off" };   // the sounds themselves are in sound.js; a page inside the office keeps quiet there
 // ---- art: hero cards and item tiles ----
 function impThing(name) {
   const h = IMP.ref?.heroes?.find(x => x.name === name); if (h) return { kind: "hero", name, img: h.card || h.image || h.small };
@@ -2760,7 +2835,8 @@ function stage(c, kind, tell = () => ({})) {
 // The letters of an element, cut out of nothing: every word where the page itself has put it. draw.js lets colours run through them.
 // The element's own text stays underneath (it can be read, copied and found, and it's there before the colours are)
 function lettersOf(el, c) {
-  const box = c.getBoundingClientRect(), w = c.clientWidth, h = c.clientHeight, k = box.width / w || 1, q = Math.min(3, devicePixelRatio || 1), s = getComputedStyle(el), m = document.createElement("canvas"); m.width = Math.ceil(w * q); m.height = Math.ceil(h * q);
+  const box = c.getBoundingClientRect(), w = c.clientWidth, h = c.clientHeight; if (!w || !h) return Promise.resolve(null);   // out of sight: they get cut once they can be seen
+  const k = box.width / w || 1, q = Math.min(3, devicePixelRatio || 1), s = getComputedStyle(el), m = document.createElement("canvas"); m.width = Math.ceil(w * q); m.height = Math.ceil(h * q);
   const g = m.getContext("2d"), r = document.createRange(), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); g.scale(q, q); g.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`; if (s.letterSpacing !== "normal" && "letterSpacing" in g) g.letterSpacing = s.letterSpacing;
   const up = g.measureText("Mg").fontBoundingBoxAscent, put = (n, a, b) => { r.setStart(n, a); r.setEnd(n, b); const at = [...r.getClientRects()].filter(x => x.width); if (at.length > 1 && b - a > 1) { for (let i = a; i < b; i++) put(n, i, i + 1); return; } if (at[0]) g.fillText(n.data.slice(a, b), (at[0].left - box.left) / k, (at[0].top - box.top) / k + up); };
   for (let n; (n = walk.nextNode());) for (const x of n.data.matchAll(/\S+/g)) put(n, x.index, x.index + x[0].length);
@@ -2769,8 +2845,8 @@ function lettersOf(el, c) {
 // colours that run through a name (gold on the legendary stage)
 async function runColours(el, o) {
   if (!el || el.querySelector(".run")) return; await document.fonts?.ready; if (!el.isConnected) return;
-  const c = document.createElement("canvas"); c.className = "run"; c.setAttribute("aria-hidden", "true"); el.append(c); let cut = await lettersOf(el, c), was = c.clientWidth;
-  return stage(c, "run", () => { if (c.clientWidth !== was) { was = c.clientWidth; lettersOf(el, c).then(b => { cut = b; c.fit?.(); }); } return { ...o, cut }; });
+  const c = document.createElement("canvas"); c.className = "run"; c.setAttribute("aria-hidden", "true"); el.append(c); let cut = await lettersOf(el, c), was = cut ? c.clientWidth : 0;
+  return stage(c, "run", () => { if (c.clientWidth && c.clientWidth !== was) { was = c.clientWidth; lettersOf(el, c).then(b => { if (b) { cut = b; c.fit?.(); } }); } return { ...o, cut }; });
 }
 // each player's own winter colours: their hat, their present
 const WCOLOR = { teacup: ["#C9932B", "#FFF3D2"], zes: ["#2B6FA8", "#E8F3FB"], SamaBv: ["#B0302F", "#FBEDEA"], ali: ["#2F7A52", "#EAF6EE"], elyas: ["#7A4AA6", "#F3EAFB"] };
@@ -2804,7 +2880,7 @@ const medalsById = () => MEDALS_BY_ID ? Promise.resolve(MEDALS_BY_ID) : api("typ
 const itemIcon = (x, size = 64) => `<span class="ii s-${x.slot}" style="--sc:${SLOT_COLOR[x.slot] || "#8C7A5B"}">${x.image ? `<img src="${esc(x.image)}" alt="" loading="lazy">` : `<b>${esc(x.name.split(/\s+/).map(w => w[0]).join("").slice(0, 3))}</b>`}<i>${"◆".repeat(x.tier || 0)}</i></span>`;
 const costTxt = c => c == null ? "—" : n(c);
 // the winter event: Valve runs it from 10 December 2026 to 12 January 2027, 22:00 UTC
-const EVENT = { from: Date.UTC(2026, 11, 10) / 1000, to: Date.UTC(2027, 0, 12, 22) / 1000 };
+const EVENT = { from: Date.UTC(2026, 11, 10) / 1000, to: rule("event_to", Date.UTC(2027, 0, 12, 22) / 1000) };
 const eventLeft = () => { const s = EVENT.to - Date.now() / 1000, d = Math.floor(s / 86400), h = Math.floor(s / 3600);
   return s <= 0 ? "" : d >= 1 ? t(d === 1 ? "1 day left" : "{n} days left", { n: d }) : t(h === 1 ? "1 hour left" : "{n} hours left", { n: Math.max(1, h) }); };
 const eventEnds = () => new Date(EVENT.to * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
@@ -3004,6 +3080,13 @@ async function viewTest() {
 // blind guess): 3 items from the build 53% · 6 items 66% · the whole build with K/D/A and souls 75% ·
 // when and with whom 81% · the hero 84%. The hero alone is 72%, the strongest single clue, so it's last.
 // The first items are the cheapest of their final build: they give the least away. Guess early for more points.
+// for the office's guest book: after the first answer, now and then, at the end, and when somebody leaves in the middle of it
+function wgTell(leaving) {
+  const q = WG.log.length; if (!WG.run || !q || WG.told === q) return; WG.told = q; const b = JSON.stringify({ run: WG.run, q, ok: WG.right, pts: WG.score });
+  try { if (!leaving || !navigator.sendBeacon?.("/play/log", b)) fetch("/play/log", { method: "POST", headers: { "Content-Type": "application/json" }, body: b, keepalive: true }).catch(() => {}); } catch (e) {}
+}
+// @part party
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") wgTell(true); });
 const WG = { rounds: 10, round: 0, score: 0, right: 0, streak: 0, cur: null, next: null, done: false, log: [] }, WG_BEST = "ffx-whose-best";
 const WG_CLUES = ["Three items from their build", "Three more items", "The whole build, K/D/A and souls", "When, and with whom", "The hero"];
 const wgSteps = () => WG_CLUES.length;
@@ -3049,7 +3132,7 @@ function wgCard(c, answered) {
   return `<div class="wg-card ${statsOn ? (r.won ? "won" : "lost") : "veiled"}">
     <div class="wg-art ${heroOn ? "" : "blank"}">${heroOn ? img(thumb(art, 360), hero[0] || "") : `<b class="wg-qm" aria-hidden="true">?</b>`}${statsOn ? `<span class="wg-res">${esc(t(r.won ? "Win" : "Loss"))}</span>` : ""}</div>
     <div class="wg-info">
-      <div class="wg-hero">${heroOn ? `<b>${esc(hero[0] || "?")}</b>` : `<b class="wg-mys">${esc(t("Mystery game"))}</b>`}${statsOn && r.mvp === 1 ? `<span class="tag">MVP</span>` : ""}${!answered ? `<span class="wg-worth">${esc(t(wgWorth(c) === 1 ? "Worth 1 point" : "Worth {n} points", { n: wgWorth(c) }))}</span>` : ""}</div>
+      <div class="wg-hero">${heroOn ? `<b>${esc(hero[0] || "?")}</b>` : `<b class="wg-mys">${esc(t("Mystery game"))}</b>`}${statsOn && r.mvp === 1 ? `<span class="tag">${esc(t("MVP"))}</span>` : ""}${!answered ? `<span class="wg-worth">${esc(t(wgWorth(c) === 1 ? "Worth 1 point" : "Worth {n} points", { n: wgWorth(c) }))}</span>` : ""}</div>
       ${c.items.length >= 6 ? clue(1, () => named(c.byCost.slice(0, 3))) + clue(2, () => named(c.byCost.slice(3, 6))) : ""}
       ${clue(3, () => `${c.items.length ? items(c.items) : ""}<div class="wg-stat"><div class="wg-kda"><b>${r.k}</b><i>/</i><b class="d">${r.d}</b><i>/</i><b>${r.a}</b></div>
         <div class="wg-row">${g ? `<span class="gc-seal" style="--g:${g.color}">${esc(g.grade)}</span><span><b>${r.rating.toFixed(1)}</b><small>${esc(t("rating"))}</small></span>` : ""}${r.souls != null ? `<span><b>${k(r.souls)}</b><small>${esc(t("souls"))}</small></span>` : ""}<span><b>${clock(r.dur)}</b><small>${esc(t("long"))}</small></span></div></div>`)}
@@ -3092,7 +3175,7 @@ async function viewWhose() {
     const c = await (WG.next || wgNext(pool)); WG.next = wgNext(pool);
     busy = false; WG.cur = c; return c;
   };
-  const start = async () => { Object.assign(WG, { round: 1, score: 0, right: 0, streak: 0, done: false, log: [], cur: null }); $("#wg").innerHTML = skeleton(2, 220); await deal(); wgDraw(d); };
+  const start = async () => { Object.assign(WG, { round: 1, score: 0, right: 0, streak: 0, done: false, log: [], cur: null, told: 0, run: Math.random().toString(36).slice(2, 12).padEnd(8, "0") }); $("#wg").innerHTML = skeleton(2, 220); await deal(); wgDraw(d); };
   await start();
   $("#wg-page").onclick = async e => {
     if (busy) return;
@@ -3100,7 +3183,7 @@ async function viewWhose() {
     if (f && WG.cur && !WG.cur.answer) {
       const c = WG.cur, ok = f.dataset.who === c.who.name; c.answer = f.dataset.who; c.got = ok ? wgWorth(c) : 0; WG.log.push(c.got);
       if (ok) { WG.score += c.got; WG.right++; WG.streak++; if (WG.streak > (Number(store.get(WG_BEST)) || 0)) store.set(WG_BEST, String(WG.streak)); } else WG.streak = 0;
-      play(ok ? "right" : "wrong");
+      play(ok ? "right" : "wrong"); if ([1, 3, 6, WG.rounds].includes(WG.log.length)) wgTell();
       if (WG.round >= WG.rounds && WG.score > (Number(store.get(wgBestKey())) || 0)) store.set(wgBestKey(), String(WG.score));
       wgDraw(d); return;
     }
@@ -3125,8 +3208,8 @@ const msFmt = (key, v) => key === "souls" ? (v >= 1e6 ? `${(v / 1e6).toFixed(v %
 const onRecord = r => r.mode !== 2 && !r.void;   // custom lobbies and called-off matches (not scored for anyone) aren't games played
 const msVal = (key, r) => !onRecord(r) ? 0 : key === "games" ? 1 : key === "wins" ? (r.won && !r.ns ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mvp === 1 ? 1 : 0) : key === "souls" ? r.souls || 0 : r[key] || 0;
 function pulseOf(p, h) {
-  // streaks and form count real, scored games only: no Street Brawl, no custom lobbies, nothing Valve forgave
-  const asc = h.rows.slice().sort((a, b) => a.start - b.start), normal = asc.filter(r => (r.mode === 0 || r.mode === 1) && !r.ns), desc = normal.slice().reverse();
+  // streaks and form count real, scored games only: no Street Brawl, no custom lobbies, nothing Valve forgave, nothing off the books
+  const asc = h.rows.slice().sort((a, b) => a.start - b.start), normal = asc.filter(r => (r.mode === 0 || r.mode === 1) && !r.ns && !r.off), desc = normal.slice().reverse();
   let streak = 0; for (const r of desc) { if (r.won !== desc[0].won) break; streak++; }
   const weekAgo = Date.now() / 1000 - 7 * 86400, ahead = [], hits = [];
   for (const [key, unit, step] of MILESTONES) {
@@ -3166,6 +3249,7 @@ async function homePulse(box, d) {
 }
 
 // ---------- the Yearbook (was "the Almanac"): the year in review ----------
+const almInks = A => { for (const p of A.players || []) p.color = SITE.squad?.c?.[p.name] || (p.was ||= p.color); };                 // everyone's colour, or the one teacup gave them
 // One answer from the worker (?type=almanac) feeds the squad's year (/yearbook) and each player's
 // (/yearbook/<name>), so the pages and the bot's pictures always say the same thing.
 // December and January: the home page carries the Almanac's ribbon (the year it covers)
@@ -3178,7 +3262,7 @@ const almPct = v => `${Math.round((v || 0) * 100)}%`;
 const almK = v => v >= 1000 ? `${(v / 1000).toFixed(1)}k` : n(v);
 const almDay = s => new Date((s + 10800) * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const almIsoDay = iso => new Date(iso + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-const almHour = h => `${h % 12 || 12} ${h < 12 ? "am" : "pm"}`;
+const almHour = h => t(h < 12 ? "{n} am" : "{n} pm", { n: h % 12 || 12 });
 const almFaces = nm => `<span class="alm-face" style="--c:${esc(ALM.color[nm] || "#9C8763")}">${img(thumb(photoOf(nm), 120, 120), nm)}</span>`;
 const ALM = { color: {} };
 // the picker: five faces in their own colours, the squad's year first
@@ -3221,7 +3305,7 @@ function almTogether(A) {
 async function viewAlmanac(soft, who, year = 0) {
   const mine = token; YB.given = year; if (!soft) YB.draft = null;
   if (!soft) waitWith(`<div class="head"><div><h1>${esc(t("The Fairfax Yearbook"))}</h1></div></div>${skeleton(5, 110)}`);
-  const [d, A] = await Promise.all([siteData(), api(`type=almanac${year ? `&year=${year}` : ""}`, 300000), authReady]); await ybSoon(A.year);
+  const [d, A] = await Promise.all([siteData(), api(`type=almanac${year ? `&year=${year}` : ""}`, 300000), authReady]); await ybSoon(A.year); almInks(A);
   if (mine !== token) return;
   A.players.forEach(p => { ALM.color[p.name] = p.color; });
   if (ybShut(A) && A.squad.games < 50) { view.innerHTML = `<div class="head"><div><h1>${esc(t("No yearbook of {y}", { y: A.year }))}</h1><p class="lede">${esc(t("The five of us hadn't played enough games that year to fill one."))}</p></div></div><div class="row"><a class="btn" href="/yearbook">${esc(t("To the yearbook"))}</a></div>`; return; }
@@ -3291,14 +3375,14 @@ function almPlayer(A, p, d) {
     </section>
     ${ybOnPage(p, A)}
     ${top3.length ? `<h2 class="wk-sec">${esc(t("Their heroes"))}</h2><div class="alm-podium">${top3.map((h, i) => `<div class="alm-hcard p${i + 1}"><span class="alm-hart">${img(thumb(h.gloat || h.card, 400), h.hero)}</span><span class="alm-hplace">${i + 1}</span>
-      <span class="alm-htxt"><b>${esc(h.hero)}</b><span>${h.games} ${esc(t("games"))} · ${almPct(h.wr)} ${esc(t("wins"))}</span><span>${h.rating != null ? `${h.rating.toFixed(1)}% ${esc(t("avg rating"))} · ` : ""}KDA ${h.kda.toFixed(2)}</span><span class="alm-wrbar"><i style="width:${(h.wr * 100).toFixed(1)}%"></i></span></span></div>`).join("")}</div>
+      <span class="alm-htxt"><b>${esc(h.hero)}</b><span>${h.games} ${esc(t("games"))} · ${almPct(h.wr)} ${esc(t("wins"))}</span><span>${h.rating != null ? `${h.rating.toFixed(1)}% ${esc(t("avg rating"))} · ` : ""}${esc(t("KDA {x}", { x: h.kda.toFixed(2) }))}</span><span class="alm-wrbar"><i style="width:${(h.wr * 100).toFixed(1)}%"></i></span></span></div>`).join("")}</div>
       ${pool.length ? `<div class="alm-pool">${pool.map(h => `<span ${tip(`<b>${esc(h.hero)}</b> · ${h.games} ${esc(t("games"))} · ${almPct(h.wr)} ${esc(t("wins"))}`)}>${img(thumb(h.card, 96, 96), h.hero)}<em>${h.games}</em></span>`).join("")}${p.heroes_played > p.heroes.length ? `<span class="alm-more">+${p.heroes_played - p.heroes.length}</span>` : ""}</div>` : ""}` : ""}
     <h2 class="wk-sec">${esc(t("The year, month by month"))}</h2>
     <section class="alm-card alm-chart">${almMonths(months)}<div class="alm-legend"><span><i style="background:var(--win)"></i>${esc(t("winning month"))}</span><span><i style="background:var(--brass)"></i>${esc(t("about even"))}</span><span><i style="background:var(--loss)"></i>${esc(t("losing month"))}</span></div></section>
     <div class="alm-two">
       <section class="alm-card"><h3>${esc(t("When they play"))}</h3>
         <div class="alm-clock">${p.clock.map((c, h) => `<span class="${h === p.fav_hour ? "fav" : h < 5 ? "night" : ""}" ${tip(`<b>${esc(almHour(h))}</b> · ${c} ${esc(t("games"))}`)}><i style="height:${(100 * c / maxClock).toFixed(1)}%"></i></span>`).join("")}</div>
-        <div class="alm-clockx"><span>12 am</span><span>6 am</span><span>12 pm</span><span>6 pm</span><span>11 pm</span></div>
+        <div class="alm-clockx">${[0, 6, 12, 18, 23].map(h => `<span>${esc(almHour(h))}</span>`).join("")}</div>
         <p class="alm-note">${p.fav_hour != null ? esc(t("Favourite hour: {h}.", { h: almHour(p.fav_hour) })) : ""} ${esc(t("{p} of games start after midnight.", { p: almPct(p.night) }))}</p>
         <div class="alm-week">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((dname, i) => `<span><i style="width:${(100 * p.week[i] / maxWeek).toFixed(1)}%"></i><b>${esc(t(dname))}</b><em>${p.week[i]}</em></span>`).join("")}</div></section>
       <section class="alm-card"><h3>${esc(t("Teammates"))}</h3><ul class="alm-duos">${mates.map(m => `<li><a href="/vs/${slug(p.name)}/${slug(m.name)}">${almFaces(m.name)}<span><b>${esc(m.name)}</b><span class="alm-sbar"><i style="width:${(100 * m.games / maxMate).toFixed(1)}%;background:${esc(ALM.color[m.name] || "var(--brass)")}"></i></span><small>${n(m.games)} ${esc(t("games together"))}</small></span><em class="${m.wr >= .5 ? "up" : "down"}">${m.games ? almPct(m.wr) : "—"}</em></a></li>`).join("")}</ul>
@@ -3317,13 +3401,12 @@ function almPlayer(A, p, d) {
 // ---------- head to head: any two of the five, face to face ----------
 // Built from both players' full match history (the same file the History tab uses), joined on match id.
 // Same result in a shared game = same team; different results = they were on opposite sides.
-const VS_COLOR = ["#C9A227", "#2B6FA8"];
 const HXA = new WeakMap();   // the rows of a history that is still in memory are only unpacked once
 // a history only changes when its player has played again, or when the last game's rating was still being worked out
 const hxGood = name => (h, age) => { const last = player(name)?.last_game?.match_id, g = h.games || [], at = last ? g.findIndex(x => String(x[0]) === String(last)) : 0; return age < 6 * 36e5 && at >= 0 && (!g[at] || g[at][10] != null || g[at][9] === 3); };
 const hxAll = async name => { const h = await api(`type=history_all&player=${encodeURIComponent(name)}`, 60000, hxGood(name)); if (!HXA.has(h)) HXA.set(h, h.games.map(hxRow)); return { ...h, rows: HXA.get(h) }; };
 // head to head compares regular matchmade games: no Street Brawl, no custom lobbies; forgiven games are neither won nor lost
-const vsReal = r => r.mode === 0 || r.mode === 1;
+const vsReal = r => (r.mode === 0 || r.mode === 1) && !r.off;
 function vsSummary(rows) {
   const g = rows.filter(vsReal), sc = g.filter(scored), w = sc.filter(r => r.won).length, rated = g.filter(r => r.rating != null), sum = key => g.reduce((s, r) => s + (r[key] || 0), 0);
   let run = 0, best = 0; [...sc].sort((a, b) => a.start - b.start).forEach(r => { run = r.won ? run + 1 : 0; best = Math.max(best, run); });
@@ -3386,7 +3469,7 @@ async function viewVs(soft, a, b) {
     return navigate(`/vs/${slug(A.name)}/${slug(B.name)}`, true);
   }
   const pickRow = (cur, other, side) => `<div class="vs-pick s${side}" role="group" aria-label="${esc(t(side ? "Right corner" : "Left corner"))}">${d.players.map(p => `<a href="/vs/${slug(side ? other.name : p.name)}/${slug(side ? p.name : other.name)}" class="${p === cur ? "on" : ""} ${p === other ? "off" : ""}" ${p === other ? 'aria-disabled="true" tabindex="-1"' : ""} title="${esc(p.name)}">${img(thumb(p.photo, 64, 64), p.name)}</a>`).join("")}</div>`;
-  const top = `<div class="vs-stage" style="--ca:${VS_COLOR[0]};--cb:${VS_COLOR[1]}">${vsFace(A, 0)}<div class="vs-badge"><span class="vs-word">VS</span><span class="vs-tape" id="vs-score"></span><a class="vs-swap" href="/vs/${slug(B.name)}/${slug(A.name)}" title="${esc(t("Swap corners"))}" aria-label="${esc(t("Swap corners"))}">⇄</a></div>${vsFace(B, 1)}</div>
+  const top = `<div class="vs-stage" style="--ca:${VS_COLOR[0]};--cb:${VS_COLOR[1]}">${vsFace(A, 0)}<div class="vs-badge"><span class="vs-word">${esc(t("VS"))}</span><span class="vs-tape" id="vs-score"></span><a class="vs-swap" href="/vs/${slug(B.name)}/${slug(A.name)}" title="${esc(t("Swap corners"))}" aria-label="${esc(t("Swap corners"))}">⇄</a></div>${vsFace(B, 1)}</div>
     <div class="vs-picks">${pickRow(A, B, 0)}${pickRow(B, A, 1)}</div>
     <div class="dc-row vs-dc"><button class="btn" type="button" data-pic="/?type=vs_image&a=${slug(A.name)}&b=${slug(B.name)}" data-cap="${esc(t("{a} vs {b} for Discord", { a: A.name, b: B.name }))}">${esc(t("Discord picture"))}</button>${dcBtn("vs", { a: A.name, b: B.name })}</div>`;
   if (!soft || !$("#vs-body")) view.innerHTML = `<div class="head vs-head"><div><h1>${esc(t("Head to head"))}</h1><p class="lede">${esc(t("Pick any two of the five. Every game on record, side by side."))}</p></div></div>${top}<div id="vs-body">${skeleton(5, 64)}</div>`;
@@ -3461,7 +3544,7 @@ async function tabRivals(box, p) {
   const sp = vsSummary(hp.rows);
   box.innerHTML = `<div class="rv-grid">${others.map((o, i) => { if (!ho[i]) return ""; const J = vsJoin(hp, ho[i]), so = vsSummary(ho[i].rows), tape = vsTape(p, o, sp, so), n2 = J.same.length;
     return `<a class="rv" href="/vs/${slug(p.name)}/${slug(o.name)}" style="--ca:${VS_COLOR[0]};--cb:${VS_COLOR[1]}">
-      <span class="rv-faces">${img(thumb(p.photo, 160, 160), p.name)}<i>VS</i>${img(thumb(o.photo, 160, 160), o.name)}</span>
+      <span class="rv-faces">${img(thumb(p.photo, 160, 160), p.name)}<i>${esc(t("VS"))}</i>${img(thumb(o.photo, 160, 160), o.name)}</span>
       <b class="rv-name">${esc(o.name)}</b>
       <span class="rv-tape ${tape.wa > tape.wb ? "up" : tape.wa < tape.wb ? "down" : ""}">${esc(t("Tape {a}–{b}", { a: tape.wa, b: tape.wb }))}</span>
       <span class="rv-stats"><span><small>${esc(t("Together"))}</small><b>${n2 ? L(`${J.wins}–${n2 - J.wins}`) : "—"}</b></span><span><small>${esc(t("Rating duel"))}</small><b>${J.duelN ? L(`${J.duelA}–${J.duelB}`) : "—"}</b></span><span><small>${esc(t("Opposite sides"))}</small><b>${J.opp.length ? L(`${J.oppA}–${J.opp.length - J.oppA}`) : "—"}</b></span></span>
@@ -3472,7 +3555,7 @@ let token = 0, lastSection = null;
 const sectionOf = parts => { const top = parts[0] || ""; return top === "p" ? `p:${(parts[1] || "").toLowerCase()}` : top === "match" ? `match:${parts[1]}` : top === "yearbook" ? `yearbook:${parts.slice(1, 3).join("/").toLowerCase()}` : top === "site" ? "" : top; };
 function navigate(href, replace, from) {
   try { history.replaceState({ ...(history.state || {}), y: scrollY }, ""); } catch (e) {}
-  if (replace) history.replaceState({ y: 0 }, "", href); else history.pushState({ y: 0 }, "", href);
+  if (replace || FRAMED) history.replaceState({ y: 0 }, "", href); else history.pushState({ y: 0 }, "", href);
   if (sectionOf(location.pathname.split("/").filter(Boolean).map(decodeURIComponent)) === lastSection) return route();
   from === false ? route() : turnTo(() => route(), from);   // false: something of its own moves already
 }
@@ -3483,6 +3566,7 @@ async function route(restoreY) {
   if (/^\/items\/build\/?$/.test(location.pathname) && /[?&](b|add|h)=/.test(location.search)) try { history.replaceState(history.state, "", `/items/build/edit${location.search}`); } catch (e) {}   // links from the old builder
   const parts = location.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const top = parts[0] === "site" ? "" : (parts[0] || "");
+  document.documentElement.dataset.at = AT = top || "home";       // what teacup changed on this page only goes by it
   const section = sectionOf(parts);
   const soft = section === lastSection;          // same page, different tab/filter: keep the scroll position
   lastSection = section;
@@ -3513,7 +3597,7 @@ async function route(restoreY) {
     else if (top === "codename" && parts[1]) await viewCodeName(parts[1]);
     else if (top === "edit") await viewCards();
     else if (top === "yearbook") { const y = /^20\d\d$/.test(parts[1] || "") ? Number(parts[1]) : 0, x = parts[y ? 2 : 1]; await (x === "book" ? viewBook(y) : viewAlmanac(soft, x, y)); }
-    else if (top === "memories") await viewMemories(soft);
+    else if (top === "memories") await viewMemories(soft, parts[1]);
     else if (top === "play" && parts[1] === "questions") await viewQuestions();
     else if (top === "play" && parts[1] === "whose") await viewWhose();
     else if (top === "play" || (["wavelength", "codename", "imposter"].includes(top) && !parts[1])) await viewPlay();
@@ -3529,7 +3613,7 @@ async function route(restoreY) {
     else await viewHome(soft);
     if (!site) siteData().catch(() => {});   // the header's "newest squad game" and your name, on every page
     const titles = { admin: "The office", yearbook: "The Yearbook", vs: "Head to head", games: "History", medals: "Medals", weekly: "Weekly", boards: "Boards", match: "Scoreboard", memories: "Memories", wavelength: "Wavelength", imposter: "Imposter", codename: "Code Name", edit: "Code Name cards", winter: "Winter workshop", b: "Build", play: "Party games", test: "Test bench", items: "Items" };
-    document.title = `${(top === "p" || top === "yearbook") && parts[1] ? parts.slice(1, top === "p" ? 2 : 3).reverse().join(" ") + " · " : ""}${top !== "p" && Object.hasOwn(titles, top) ? t(titles[top]) + " · " : ""}Fairfax Squad Ledger`;
+    tabName(`${(top === "p" || top === "yearbook") && parts[1] ? parts.slice(1, top === "p" ? 2 : 3).reverse().join(" ") + " · " : ""}${top !== "p" && Object.hasOwn(titles, top) ? t(titles[top]) + " · " : ""}${t("Fairfax Squad Ledger")}`);
     if (restoreY != null && me === token) window.scrollTo({ top: restoreY });
   } catch (e) {
     if (me !== token) return;
@@ -3562,14 +3646,60 @@ if (location.hash.startsWith("#/")) history.replaceState({ y: 0 }, "", location.
 /*@MORE@*/
 applyLang();
 snowInit();
-// texts that don't come from the script's own words (names, headlines, what the server wrote) and pictures that aren't drawn by img():
-// changed as they arrive on the page, and only if teacup changed any
-const NOT_WORDS = "script,style,textarea,input,.office";
-function swapIn(root) {
-  if (SITE.texts) { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); for (let x = root.nodeType === 3 ? root : w.nextNode(); x; x = root.nodeType === 3 ? null : w.nextNode()) { const s = x.data.trim(), to = s && SITE.texts[s]; if (to != null && to !== s && !x.parentElement?.closest(NOT_WORDS)) { x.data = x.data.replace(s, () => to); x.was = s; } } }
-  if (SITE.pics && root.querySelectorAll) for (const im of root.matches?.("img") ? [root] : root.querySelectorAll("img")) { if (im.closest(".office")) continue; const to = swapped(picName(im.getAttribute("src"))); if (to && im.getAttribute("src") !== to) im.src = to; }
+// ---------- teacup's words, over everything else that's written ----------
+// t() already speaks in his words. What comes with the data (a hero, an award, an answer of the server) and any word he swapped everywhere
+// is changed as it arrives on the page: in the writing, the grey words of a box, what shows when you point at something, what is read aloud.
+//   SITE.texts  a whole line, or one part of a line that has " · " in it. {a} stands for whatever the site fills in there
+//   SITE.names  a word or a name wherever it stands. Written small, it changes the one with a capital too
+// What the five wrote themselves ([data-own]: notes, titles, builds) stays the way they wrote it.
+const NOT_WORDS = "script,style,.office,.ed-pop,.ed-bar,[data-own]", SAID_IN = ["placeholder", "title", "aria-label", "alt"];
+const RW = { on: false, lines: new Map(), holes: [], first: new Map(), done: new WeakMap(), eye: null }, A_WORD = /[\p{L}\p{N}]+/gu, LETTER = /[\p{L}\p{N}]/u, big = s => s.charAt(0).toUpperCase() + s.slice(1);
+function wordsSet() {
+  const X = Object.entries(SITE.texts || {}), N = Object.entries(SITE.names || {}), hole = /\{\w+\}/;
+  RW.lines = new Map(X.filter(([a]) => !hole.test(a)));
+  RW.holes = X.filter(([a]) => hole.test(a)).map(([a, b]) => { const ks = []; return [new RegExp("^" + a.split(/(\{\w+\})/).map(p => hole.test(p) ? (ks.push(p.slice(1, -1)), "(.+?)") : p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("") + "$", "s"), b, ks]; });
+  RW.first = new Map(); const add = (a, b) => { const w = a.match(A_WORD)?.[0].toLowerCase(); if (w) (RW.first.get(w) || RW.first.set(w, []).get(w)).push([a, b]); };
+  for (const [a, b] of N) { add(a, b); if (/^\p{Ll}/u.test(a)) add(big(a), big(b)); }
+  for (const [a, b] of N) { add(b, b); if (/^\p{Ll}/u.test(a)) add(big(b), big(b)); }     // what has been swapped already isn't swapped again
+  for (const l of RW.first.values()) l.sort((p, q) => q[0].length - p[0].length); RW.on = X.length + N.length > 0;
 }
-if (SITE.texts || SITE.pics) { swapIn(document.body); new MutationObserver(L => { for (const m of L) for (const x of m.addedNodes) swapIn(x); }).observe(document.body, { childList: true, subtree: true }); }
+function swapNames(s) {
+  let out = "", last = 0, m; A_WORD.lastIndex = 0;
+  while ((m = A_WORD.exec(s))) {
+    const hit = RW.first.get(m[0].toLowerCase())?.find(([a]) => s.startsWith(a, m.index) && !LETTER.test(s[m.index + a.length] || "")); if (!hit) continue;
+    out += s.slice(last, m.index) + hit[1]; last = A_WORD.lastIndex = m.index + hit[0].length;
+  }
+  return last ? out + s.slice(last) : s;
+}
+function say(s) {
+  if (!RW.on || !s || !/\p{L}/u.test(s)) return s; const core = s.trim(), known = RW.lines.size || RW.holes.length;
+  const one = x => { const hit = RW.lines.get(x); if (hit != null) return hit; for (const [re, to, ks] of RW.holes) { const m = re.exec(x); if (m) return to.replace(/\{(\w+)\}/g, (_, k0) => m[ks.indexOf(k0) + 1] ?? ""); } return null; };
+  let out = known ? one(core) : null; if (out == null && known && core.includes(" · ")) { const P = core.split(" · "), Q = P.map(p => one(p.trim()) ?? p); if (Q.some((q, i) => q !== P[i])) out = Q.join(" · "); }
+  if (out != null) s = s.replace(core, () => out); return RW.first.size ? swapNames(s) : s;
+}
+const tabName = s => { document.title = say(s); };
+const sayText = x => { const p = x.parentElement; if (!p || p.tagName === "TEXTAREA" || RW.done.get(x)?.now === x.data || p.closest(NOT_WORDS)) return; const was = x.data, now = say(was); if (now !== was) { RW.done.set(x, { was, now }); x.data = now; } };
+const sayAttr = el => { if (el.closest(NOT_WORDS)) return; for (const a of SAID_IN) { const v = el.getAttribute(a), D = RW.done.get(el) || {}; if (!v || D[a]?.now === v) continue; const now = say(v); if (now !== v) { RW.done.set(el, { ...D, [a]: { was: v, now } }); el.setAttribute(a, now); } } };
+function swapIn(root) {
+  if (RW.on) {
+    if (root.nodeType === 3) return sayText(root); if (root.nodeType !== 1) return;
+    for (let w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), x; (x = w.nextNode());) sayText(x);
+    const Q = SAID_IN.map(a => `[${a}]`).join(","); if (root.matches(Q)) sayAttr(root); root.querySelectorAll(Q).forEach(sayAttr);
+  }
+  if (SITE.pics && root.querySelectorAll) for (const im of root.matches?.("img,image") ? [root] : root.querySelectorAll("img,image")) { if (im.closest(".office")) continue; const at = im.tagName === "IMG" ? "src" : "href", was = im.getAttribute(at), to = swapped(picName(was)); if (to && was !== to) { RW.done.set(im, { ...RW.done.get(im), [at]: { was, now: to } }); im.setAttribute(at, to); } }
+}
+const unsay = root => { for (let w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT), x; (x = w.nextNode());) { const D = RW.done.get(x); if (!D) continue; RW.done.delete(x); if (x.nodeType === 3) { if (x.data === D.now) x.data = D.was; } else for (const a in D) if (x.getAttribute(a) === D[a].now) x.setAttribute(a, D[a].was); } };
+// at the start, and again after something was changed in the office
+function rewordOn() {
+  RW.eye?.disconnect(); if (RW.any) unsay(document.body); wordsSet(); if (!RW.on && !SITE.pics) return; RW.any = true; swapIn(document.body); document.title = say(document.title);
+  RW.eye ||= new MutationObserver(L => { for (const m of L) if (m.type === "childList") m.addedNodes.forEach(swapIn); else if (m.type === "characterData") sayText(m.target); else sayAttr(m.target); });
+  RW.eye.observe(document.body, { childList: true, subtree: true, characterData: RW.on, ...(RW.on ? { attributes: true, attributeFilter: SAID_IN } : {}) });
+}
+rewordOn(); arrangeOn();
+// a page shown inside the office listens to it: where to go, and what teacup is changing but hasn't saved yet
+if (FRAMED) self.$frame = { rec: SITE.rec, done: RW.done, pic: picName, go: u => navigate(u, true, false), door: () => openDoor(), dress(S, css) {
+  for (const k0 in SITE) if (k0 !== "rec") delete SITE[k0]; Object.assign(SITE, S); let el = $("#own-css"); if (!el) document.head.append(el = Object.assign(document.createElement("style"), { id: "own-css" })); el.textContent = css;
+  inks(); applyLang(); rewordOn(); arrangeOn(); lastSection = null; return route(scrollY); } };
 $("#notice button")?.addEventListener("click", e => { const x = e.target.closest("#notice"); document.cookie = `ffx_n=${x.dataset.id};path=/;max-age=31536000;samesite=lax`; x.classList.add("gone"); setTimeout(() => x.remove(), 320); });
 if (sessionStorage.getItem("ffx-edit")) wordsOn();
 // keep the status line honest while the page stays open
