@@ -56,9 +56,13 @@ export const mayDo = (b, what, u) => { if (!u) return false; if (u.admin) return
 // ---- colours that stand for something: they're in the script, not in the styles ----
 export const PAINT = { legendary: ["Legendary", "#B8862B"], rare: ["Rare", "#A3262A"], uncommon: ["Uncommon", "#2C4F8F"], common: ["Common", "#2F6B4A"], team0: ["The Hidden King", "#C9A227"], team1: ["The Archmother", "#2B6FA8"], yellow: ["Yellow lane", "#C9A227"], blue: ["Blue lane", "#2B6FA8"], green: ["Green lane", "#3D8B4F"], weapon: ["Weapon items", "#DE8A1F"], vitality: ["Vitality items", "#4F9F3C"], spirit: ["Spirit items", "#8F55D8"], vs0: ["Head to head, left", "#C9A227"], vs1: ["Head to head, right", "#2B6FA8"] };
 
+// ---- games teacup took off the books: { match id: { r: why, at: when } }. They stay in everybody's history and totals, but give no medals and count on no
+// board, in no record, award or yearbook. The key says which ones they are: what was worked out for other games than these is worked out again
+export const offKey = off => { const L = Object.keys(off || {}).sort().join(); if (!L) return ""; let h = 5381; for (let i = 0; i < L.length; i++) h = ((h * 33) ^ L.charCodeAt(i)) >>> 0; return h.toString(36); };
+
 // what the page itself needs; the rest stays on the server
 export function publicBook(b) {
-  const now = Date.now() / 1000, o = { rev: b.rev || 0 }; for (const k of ["words", "texts", "names", "pics", "medals", "sounds", "games", "snow", "book", "nums", "may", "paint", "squad"]) if (b[k] && Object.keys(b[k]).length) o[k] = b[k];
+  const now = Date.now() / 1000, o = { rev: b.rev || 0 }; for (const k of ["words", "texts", "names", "pics", "medals", "sounds", "games", "snow", "book", "nums", "may", "paint", "squad", "off"]) if (b[k] && Object.keys(b[k]).length) o[k] = b[k];
   const P = pageOrder(b.pages); if (Object.keys(P).length) o.pages = P;
   if (b.head?.h && !b.head.off && (!b.head.until || now < b.head.until)) o.head = { h: b.head.h, p: b.head.p, link: b.head.link };
   const B = (b.blocks?.list || []).filter(x => !x.off); if (B.length) o.blocks = B;

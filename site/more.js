@@ -38,7 +38,8 @@ const countUps = (root = view) => { if (countIO && !calm()) root.querySelectorAl
 // ---- the five players' whole histories, once ----
 const DAY0 = 8 * 3600;                                                   // a squad night runs from 8 am to 8 am, Riyadh time
 const nightOf = s => Math.floor((s + 10800 - DAY0) / 86400);
-const isGame = r => (r.mode === 0 || r.mode === 1) && !r.void;           // matchmade games: no Street Brawl, no custom lobbies
+const isMatch = r => (r.mode === 0 || r.mode === 1) && !r.void;          // matchmade games: no Street Brawl, no custom lobbies
+const isGame = r => isMatch(r) && !r.off;                                // …and nothing teacup took off the books
 const heroOf = (h, id) => h.heroes[id] || [];
 const artOf = (h, r) => { const x = heroOf(h, r.hero); return (r.ns ? x[1] : r.won ? x[2] : x[3]) || x[1]; };
 async function squadRows() {
@@ -164,10 +165,10 @@ function paintHeat(P) {
 }
 // everything the last night gave us, as stories with a weight: the heaviest one is the headline
 function nightNews(P, mc, mem, onStage) {   // `onStage`: the legendaries that stand above the headline already
-  const all = P.flatMap(x => x.rows.map(r => ({ ...r, x }))); if (!all.length) return null;
+  const whole = P.flatMap(x => x.rows.map(r => ({ ...r, x }))), all = whole.filter(r => !r.off); if (!all.length) return null;
   const last = Math.max(...all.map(r => nightOf(r.start))), today = nightOf(Date.now() / 1000), from = (last * 86400) - 10800 + DAY0;
   // Street Brawl is played for laughs: mentioned, but not in the score (the same as in streaks and records)
-  const played = all.filter(r => nightOf(r.start) === last), rows = played.some(isGame) ? played.filter(isGame) : played, brawls = rows === played ? 0 : new Set(played.filter(r => !isGame(r)).map(r => r.id)).size, so = last === today, by = new Map(); for (const r of rows) by.set(r.id, [...(by.get(r.id) || []), r]);
+  const played = all.filter(r => nightOf(r.start) === last), rows = played.some(isGame) ? played.filter(isGame) : played, brawls = rows === played ? 0 : new Set(played.filter(r => !isMatch(r)).map(r => r.id)).size, out = whole.filter(r => r.off && nightOf(r.start) === last), so = last === today, by = new Map(); for (const r of rows) by.set(r.id, [...(by.get(r.id) || []), r]);
   const games = [...by.values()].sort((a, b) => a[0].start - b[0].start), one = games.map(a => a.find(r => !r.ns) || a[0]), split = a => new Set(a.filter(scored).map(r => !!r.won)).size > 1;
   const [w, l] = recOf(one.filter((r, i) => !split(games[i]))), S = [], T = (s, kind, head, sub, r, nm) => S.push({ s, kind, head, sub, r, nm });
   const label = last === today ? t("Today so far") : last === today - 1 ? t("Last night") : new Date((last * 86400 + 43200) * 1000).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
@@ -195,7 +196,7 @@ function nightNews(P, mc, mem, onStage) {   // `onStage`: the legendaries that s
   S.sort((a, b) => b.s - a.s);
   // the briefs under the headline: no kind twice, nobody more than twice
   const used = {}, kinds = new Set(), pick = S.filter(e => { if (kinds.has(e.kind) || (e.nm && (used[e.nm] || 0) >= 2)) return false; kinds.add(e.kind); if (e.nm) used[e.nm] = (used[e.nm] || 0) + 1; return true; });
-  return { label, games, split, w, l, lead: pick[0], briefs: pick.slice(1, 7), rows, brawls };
+  return { label, games, split, w, l, lead: pick[0], briefs: pick.slice(1, 7), rows, brawls, out };
 }
 const FP = { head: "", sub: "" };   // the last headline, so a refresh in the background doesn't blank it
 async function homeFront(d) {
@@ -213,7 +214,8 @@ async function homeFront(d) {
       <ol class="fp-games">${N.games.map(a => { const r = a.slice().sort((x, y) => (y.rating ?? -1) - (x.rating ?? -1))[0], cls = N.split(a) ? "split" : resOf(a.find(scored) || a[0]);
         return `<li><a class="${cls}" href="${matchHref(r.id, r.x.p.name)}" ${tip(`<b>${esc(N.split(a) ? t("Squad against squad") : resTxt(a.find(scored) || a[0]))}</b> · ${esc(clockOf(r.start))}<br>${a.map(x => `${esc(x.x.p.name)}: ${esc(heroOf(x.x.h, x.hero)[0] || "?")} ${x.k}/${x.d}/${x.a}`).join("<br>")}`)} aria-label="${esc(`${N.split(a) ? t("Split") : resTxt(a[0])}, ${and(a.map(x => x.x.p.name))}`)}"><span class="fp-hero">${img(thumb(artOf(r.x.h, r), 110, 130), "")}</span><span class="fp-faces">${a.map(x => face(x.x.p.name, 40)).join("")}</span></a></li>`; }).join("")}</ol>
       ${N.brawls ? `<p class="fp-more">${esc(t(N.brawls === 1 ? "And a Street Brawl, which doesn't count towards the score." : "And {n} Street Brawls, which don't count towards the score.", { n: N.brawls }))}</p>` : ""}
-      ${mine.length ? `<p class="fp-you">${face(me(), 56)}<span>${esc(t("You went"))} <b>${recTxt(recOf(mine))}</b>${(() => { const rp = mine.reduce((s, r) => s + (r.mode === 1 ? r.rp || 0 : 0), 0); return rp ? ` ${esc(t("and"))} <b class="${rp > 0 ? "up" : "down"}">${signed(rp)}</b> ${esc(t("rank points"))}` : ""; })()}</span></p>` : ""}</div>
+      ${(ids => ids.length ? `<p class="fp-more">${esc(t(ids.length === 1 ? "And a game that doesn't count" : "And {n} games that don't count", { n: ids.length }))}${ids.length === 1 && offWhy(ids[0]) ? `: ${esc(offWhy(ids[0]))}` : ""}. ${ids.map((id, i) => `<a href="${matchHref(id)}">${esc(t(ids.length === 1 ? "Open it" : "Open {n}", { n: i + 1 }))}</a>`).join(" ")}</p>` : "")([...new Set(N.out.map(r => r.id))])}
+      ${mine.length ? `<p class="fp-you">${face(me(), 56)}<span>${esc(t("You went"))} <b>${recTxt(recOf(mine))}</b>${(() => { const rp = [...mine, ...N.out.filter(r => r.x.p.name === me())].reduce((s, r) => s + (r.mode === 1 ? r.rp || 0 : 0), 0); return rp ? ` ${esc(t("and"))} <b class="${rp > 0 ? "up" : "down"}">${signed(rp)}</b> ${esc(t("rank points"))}` : ""; })()}</span></p>` : ""}</div>
     <div class="fp-briefs">${N.briefs.map(e => `<a class="fp-brief k-${e.kind}" href="${href(e)}"><span class="fp-pic">${pic(e)}</span><span class="fp-t"><b>${esc(e.head)}</b><i>${esc(e.sub)}</i></span></a>`).join("")}</div>`;
   wireTips(box);
   const ch = $("#chase"), cs = recordChases(P);

@@ -2,7 +2,7 @@
 
 Cloudflare Worker behind https://api.fairfaxstats.com and https://fairfaxstats.com.
 
-- Code: `worker.js` (API, bot, images, cron) and `server/*.mjs` (builds, Code Name, the yearbook's notes, the office)
+- Code: `worker.js` (API, bot, images, cron) and `server/*.mjs` (builds, Code Name, the yearbook's notes, the office, the rows behind the medals)
 - Website: `site/` - turned into small files by `tools/build.mjs`, which Cloudflare runs before every deploy (see
   "Website files"), served at https://fairfaxstats.com
 - Config: `wrangler.jsonc` (KV binding, 10-minute cron, custom domains)
@@ -44,6 +44,20 @@ saved builds. The test site has its own, so nothing made there reaches the live 
   4 January its numbers are kept for good in KV (`yearbook:final:<year>`, one write a year). On the test site a button shows the
   shelf before it's time.
 
+- **Games that don't count**: teacup takes a game out with the button on its page or in the office (`/admin/off`), and puts it back the same way.
+  It's one more list in the office's book: `off` = `{ match id: { r: why, at } }`. The game stays in the histories, in everybody's in-game
+  totals and in rank (that's Valve's), marked "Doesn't count". It gives no medals and is in no board, record, award, streak, average, head to
+  head, week or yearbook, on the site and in the bot. Milestones and personal records keep it, since the game itself counts it too.
+  - In `worker.js`: `offGames(env)` (which ones, and a short key for them), `counted(list, off)` (a match list without them), `medalIndex(env)`
+    (the medal index without them, for whoever *shows* medals), `offRows` and `lessRows` (out of totals that come added up). In the script:
+    `isOff(id)`, `r.off` on every row of a history, `isGame(r)`.
+  - What is saved is always the whole medal index (`updateBadgeIndex`); never save what `medalIndex` gives. The key goes into everything that's
+    remembered (memory, edge, pictures, a saved board's `off`), so a change shows at once. A saved board that was worked out with other games
+    is worked out again for whoever asks, and the ten-minute run saves it once. Pages say which games they know of (`&off=<key>`).
+  - Taking a game out of the medals needs to know every other game. `server/ledger.mjs` keeps one short row per player and game in an object of
+    its own (`__ledger__`). It fills itself: from the last medal recount, the week log, and what's still missing from deadlock-api. The
+    ten-minute run keeps it complete. `?type=off_games` lists the games, with the medals that had come from them.
+  - A yearbook that has been printed for good (`yearbook:final:<year>`) doesn't change any more.
 - **The office** (`/admin`, teacup only): everything on the site is changed from here. `POST /site/admin` answers nobody else; what a change
   may contain is decided in `server/admin.mjs`, never in the page. What can be changed, and what that does to a page, is written once for
   both sides in `server/house.mjs`: the sections of every page (`PAGES`), the house rules (`RULES`, read with `ruleOf`, on the page with

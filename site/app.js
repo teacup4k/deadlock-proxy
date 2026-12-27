@@ -131,17 +131,25 @@ const SHELF = "ffx-data-1";   // another number when the answers change shape
 const KEEP = /^type=(site_data|memories|history_all|medal_case|weekly_report|items_lib|site_board|almanac|player_stats|broker|wave_ref|match_data|hero_kit)(&|$)/;
 const memo = new Map(), flying = new Map(), shelf = "caches" in window && !/Lighthouse/.test(navigator.userAgent) ? caches.open(SHELF).catch(() => null) : Promise.resolve(null);
 const shelfKey = q => `/kept?${q.replace(/&b=[^&]*/, "")}`, same = x => x.replace(/"(generated_at|updated_at|checked_at|age_s)":\d+,?/g, "");
+// ---- games off the books: teacup took them out, so they give no medals and count on no board (worker.js, offGames) ----
+// SITE.off = { match id: { r: why, at } }. The answers it makes a difference to are asked for with the key of the games we know about.
+const OFF_DATA = /^type=(site_data|medal_case|weekly_report|site_board|almanac|match_data|off_games)\b/, isOff = id => !!SITE.off?.[id];
+const offQ = q => OFF_DATA.test(q) ? `&off=${offKey(SITE.off) || 0}` : "";
+function offTake(off) { if (!off || offKey(off) === offKey(SITE.off)) return false; SITE.off = off; for (const q of [...memo.keys()]) if (OFF_DATA.test(q) && !q.startsWith("type=site_data")) forget(q); return true; }
+// teacup switched some: whatever is on this page about them is asked for again
+const offNews = off => { if (offTake(off || {})) { forget("type=site_data"); siteData(true).catch(() => {}); } };
+const offWhy = id => SITE.off?.[id]?.r || "", offTag = id => isOff(id) ? `<span class="mode nocount" title="${esc(t("No medals and no boards from this one"))}">${esc(t("Doesn't count"))}</span>` : "";
 async function grab(q) {
   if (flying.has(q)) return flying.get(q);
   const p = (async () => {
     let res, text, body;
-    try { res = await fetch(`/?${q}`); }
+    try { res = await fetch(`/?${q}${offQ(q)}`); }
     catch (e) { throw new Error(t("The ledger couldn't be reached. Check your connection and try again.")); }
     try { text = await res.text(); body = JSON.parse(text); } catch (e) { throw new Error(noAnswer(res)); }
     if (!res.ok || body?.error) throw new Error(t(body?.error || noAnswer(res)));
     const was = memo.get(q); memo.set(q, { t: Date.now(), data: body, text: KEEP.test(q) ? same(text) : null });
     if (q === "type=site_data") document.cookie = "ffx_k=1;path=/;max-age=1814400;samesite=lax";   // tells the server this browser already has something to show
-    if (KEEP.test(q) && !(body.week_ready === false)) shelf.then(c => c?.put(shelfKey(q), new Response(text, { headers: { "X-T": String(Date.now()), "Content-Type": "application/json" } }))).catch(() => {});
+    if (KEEP.test(q) && !(body.week_ready === false)) shelf.then(c => c?.put(shelfKey(q), new Response(text, { headers: { "X-T": String(Date.now()), "X-O": offQ(q), "Content-Type": "application/json" } }))).catch(() => {});
     if (q === "type=site_data") siteTake(body);
     return { data: body, changed: !!was && was.text !== same(text) };
   })().finally(() => flying.delete(q));
@@ -149,7 +157,7 @@ async function grab(q) {
 }
 async function kept(q) {
   if (!KEEP.test(q)) return null;
-  try { const r = await (await shelf)?.match(shelfKey(q)); if (!r) return null; const at = Number(r.headers.get("X-T")) || 0, text = await r.text(); return Date.now() - at < 21 * 864e5 ? { t: at, data: JSON.parse(text), text: same(text) } : null; } catch (e) { return null; }
+  try { const r = await (await shelf)?.match(shelfKey(q)); if (!r || (OFF_DATA.test(q) && (r.headers.get("X-O") || "&off=0") !== offQ(q))) return null; const at = Number(r.headers.get("X-T")) || 0, text = await r.text(); return Date.now() - at < 21 * 864e5 ? { t: at, data: JSON.parse(text), text: same(text) } : null; } catch (e) { return null; }
 }
 async function api(q, ttl = 60000, good) {
   let hit = memo.get(q);
@@ -197,7 +205,7 @@ function watchStill() { stillT = 0; view.querySelectorAll(STILL).forEach(el => {
 if (stillEye) new MutationObserver(() => { stillT ||= setTimeout(watchStill, 250); }).observe(view, { childList: true, subtree: true });
 
 let site = null;
-function siteTake(d) { site = d; syncMedalItems(site.medal_items); setStatus(site); meChip(); }
+function siteTake(d) { site = d; offTake(d.off); syncMedalItems(site.medal_items); setStatus(site); meChip(); }
 async function siteData(force) {
   if (force) return (await grab("type=site_data")).data;
   if (!site) { const d = await api("type=site_data", 30000); if (!site) siteTake(d); }
@@ -268,7 +276,7 @@ function gameSlip(g, compact = false) {
   return `<a class="slip ${g.result} ${compact ? "compact" : ""}" href="${matchHref(g.match_id, lead?.name)}" style="--n:${Math.min(n, 5)}" aria-label="${esc(t("Open the scoreboard: {who}, {res}", { who: tx(g.together), res: word }))}">
     <span class="fan" aria-hidden="true">${fan}</span>
     <span class="slip-body">
-      <span class="slip-head"><span class="size">${esc(sizeWord(n))}</span>${modeTag(g.mode)}${g.late ? `<span class="mode late" title="${esc(t("The full report for this game isn't in yet. The rating comes with it."))}">${esc(t("Not rated yet"))}</span>` : ""}<span class="when">${esc(ago(g.start))} · ${L(esc(g.duration))}</span></span>
+      <span class="slip-head"><span class="size">${esc(sizeWord(n))}</span>${modeTag(g.mode)}${offTag(g.match_id)}${g.late ? `<span class="mode late" title="${esc(t("The full report for this game isn't in yet. The rating comes with it."))}">${esc(t("Not rated yet"))}</span>` : ""}<span class="when">${esc(ago(g.start))} · ${L(esc(g.duration))}</span></span>
       <ul class="who">${lines}</ul>
       ${badges.length ? `<span class="g-badges">${badges.slice(0, 4).map(b => `<span class="chip"><span class="dot" style="background:${TIER_COLOR[b.tier]}"></span>${esc(b.who)}: ${esc(medalName(b.id, b.name))}</span>`).join("")}${badges.length > 4 ? `<span class="chip">+${badges.length - 4}</span>` : ""}</span>` : ""}
     </span>
@@ -361,7 +369,7 @@ async function viewGames(soft) {
       ${d.players.map(p => `<button type="button" data-who="${esc(p.name)}" aria-pressed="${gamesWho === p.name}" title="${esc(p.name)}">${img(thumb(p.photo, 72, 72), p.name)}<span>${esc(p.name)}</span></button>`).join("")}</div>`;
     const res = `<div class="filters" role="group" aria-label="${esc(t("Result"))}">${[["all", "All"], ["win", "Wins"], ["loss", "Losses"]].map(([key, l]) => `<button type="button" data-res="${key}" aria-pressed="${gamesRes === key}">${esc(t(l))}</button>`).join("")}</div>`;
     view.innerHTML = intro + `<div class="toolbar games-tools">${faces}${res}</div>
-      ${days.length ? days.map(dd => { const w = dd.games.filter(g => g.result === "win").length, l = dd.games.filter(g => g.result === "loss").length;
+      ${days.length ? days.map(dd => { const [w, l] = ["win", "loss"].map(x => dd.games.filter(g => g.result === x && !isOff(g.match_id)).length);
         return `<section class="day"><h3 class="day-head"><span>${esc(dayLabel(dd.games))}</span><small>${L(esc(t("{w}–{l} that day", { w, l })))}</small></h3><div class="slips">${dd.games.map(g => gameSlip(g)).join("")}</div></section>`; }).join("")
         : `<div class="note">${esc(d.games.length ? t("No games match this filter.") : t("No squad games in the ledger yet."))}</div>`}
       <p class="muted num" style="margin-top:18px">${esc(t("The last {n} squad games are kept here. For older games, open a player's match history.", { n: d.games.length }))}</p>`;
@@ -488,7 +496,7 @@ function mxBanner(m, fp) {
   return `<section class="mx-banner ${fp ? (fp.won ? "is-win" : "is-loss") : ""}">
     ${side(0)}
     <div class="mx-mid">
-      <h1 class="mx-verdict">${esc(verdict)}</h1>${nsWho.length ? `<span class="mx-ns" ${tip(esc(t("Someone on the team left, so Valve didn't count this game as a loss for {who}. It isn't in their record or win rate.", { who: nsWho.join(", ") })))}>${esc(t("Not scored"))}</span>` : ""}
+      <h1 class="mx-verdict">${esc(verdict)}</h1>${nsWho.length ? `<span class="mx-ns" ${tip(esc(t("Someone on the team left, so Valve didn't count this game as a loss for {who}. It isn't in their record or win rate.", { who: nsWho.join(", ") })))}>${esc(t("Not scored"))}</span>` : ""}${isOff(m.match_id) ? offStamp(m.match_id) : ""}
       <div class="mx-score"><b style="color:${TEAM_COLOR[0]}">${m.teams[0].kills}</b><i></i><b style="color:${TEAM_COLOR[1]}">${m.teams[1].kills}</b></div>
       <span class="mx-sub">${esc(t("kills"))}</span>
       <div class="mx-meta"><span>${esc(m.duration)}</span><span>${modeTag(modeOf(m.mode)) || esc(m.mode || t("Match"))}</span>${m.start ? `<span>${esc(day(m.start))}</span>` : ""}${m.avg_rank ? `<span>${esc(t("Lobby avg {r}", { r: m.avg_rank }))}</span>` : ""}</div>
@@ -789,6 +797,43 @@ function mxLanes(m) {
   }).join("")}</div>`;
 }
 
+// ---- a game that doesn't count: the stamp on it, and the button and the window only teacup gets (the server checks it: server/admin.mjs, "off") ----
+const offStamp = (id, why = offWhy(id)) => `<span class="mx-off" ${tip(esc(t("It stays in the history and in everybody's totals, but gives no medals and counts on no board.")))}><b>${esc(t("Doesn't count"))}</b><i ${why ? "" : "hidden"} data-own="off">${esc(why)}</i></span>`;
+const OFF_WHY = ["Someone threw it", "Someone left", "Just for fun", "A cheater in the lobby"];
+async function offSet(id, v, label) {   // v: { r: why }, or null: it counts again
+  const r = await fetch("/site/admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ a: "set", part: "off", put: { [id]: v }, label }) }), j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.book) throw new Error(t(j.error || "That wasn't saved. Try again."));
+  document.cookie = `ffx_rev=${j.book.rev};path=/;max-age=240;samesite=lax`; offNews(j.book.off);
+}
+function offButton(m, fresh) {
+  const row = $(".mx-topbar .dc-row"), id = String(m.match_id), off = isOff(id); if (!row || !AUTH.user?.admin || !m.players.some(p => p.squad)) return;
+  row.querySelector(".mx-offb")?.remove(); row.insertAdjacentHTML("beforeend", `<button type="button" class="btn mx-offb">${esc(t(off ? "Count this game again" : "Don't count this game"))}</button>`);
+  const label = `${m.start ? day(m.start) : `Game ${id}`}, ${m.players.filter(p => p.squad).map(p => p.name).join(" & ")}`;
+  // the stamp comes down (or off) at once; the numbers on the page follow when the server has worked them out
+  const seen = say => { $(".mx-banner .mx-off")?.remove(); if (!off) { ($(".mx-banner .mx-ns") || $(".mx-verdict"))?.insertAdjacentHTML("afterend", offStamp(id)); $(".mx-banner .mx-off")?.classList.add("hit"); wireTips($(".mx-mid")); } toast(t(say)); offButton(m, fresh); fresh(); };
+  row.querySelector(".mx-offb").addEventListener("click", async e => {
+    if (!off) return openOff(m, why => offSet(id, { r: why }, `Doesn't count: ${label}`), () => seen("Out of the medals and the boards."));
+    const b = e.currentTarget; b.disabled = true; try { await offSet(id, null, `Counts again: ${label}`); play("remove"); seen("It counts again."); } catch (x) { b.disabled = false; play("error"); toast(x.message); }
+  });
+}
+// why it doesn't count, and what that takes away. `save(why)` keeps it, `then()` comes after the window has closed
+async function openOff(m, save, then) {
+  const id = String(m.match_id), mc = await api("type=medal_case", 120000).catch(() => null), gone = {}, stay = {};
+  for (const b of mc?.badges || []) for (const [nm, x] of Object.entries(b.players || {})) if (String(x.first_match) === id) ((x.times > 1 ? stay : gone)[nm] ||= []).push(medalName(b.id, b.name));
+  const says = (o, f) => Object.entries(o).map(([nm, L]) => t(f, { name: nm, m: and(L) })).join(" "), dlg = document.createElement("dialog"); dlg.className = "off-dlg"; dlg.setAttribute("aria-labelledby", "off-h"); document.body.append(dlg);
+  dlg.innerHTML = `<form><div class="off-top"><h2 id="off-h">${esc(t("Don't count this game?"))}</h2>${offStamp(id, "")}</div>
+      <p>${esc(t("It gives no medals, and no board, record, award or yearbook counts it. It stays in the history, in everybody's in-game totals and in their rank."))}</p>
+      ${Object.keys(gone).length ? `<p class="off-lose">${esc(says(gone, "{name} loses {m}."))}</p>` : ""}${Object.keys(stay).length ? `<p class="muted">${esc(says(stay, "{name} keeps {m}, from another game."))}</p>` : ""}
+      <fieldset><legend>${esc(t("Why? Everybody can read it."))}</legend><div class="off-why">${OFF_WHY.map(w => `<button type="button" class="btn" data-why="${esc(t(w))}" aria-pressed="false">${esc(t(w))}</button>`).join("")}</div>
+      <input name="why" maxlength="80" autocomplete="off" placeholder="${esc(t("Or in your own words"))}" aria-label="${esc(t("Why it doesn't count"))}"></fieldset>
+      <p class="off-msg" role="status"></p><div class="row"><button class="btn solid" type="submit">${esc(t("Don't count it"))}</button><button class="btn" type="button" data-shut>${esc(t("Cancel"))}</button></div></form>`;
+  const box = dlg.querySelector("input"), says1 = dlg.querySelector(".mx-off i"), msg = dlg.querySelector(".off-msg");
+  const show = () => { const v = box.value.trim(); says1.textContent = v; says1.hidden = !v; dlg.querySelectorAll("[data-why]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.why === v))); };
+  dlg.addEventListener("click", e => { if (e.target === dlg || e.target.closest("[data-shut]")) return dlg.close(); const w = e.target.closest("[data-why]"); if (w) { box.value = box.value.trim() === w.dataset.why ? "" : w.dataset.why; play("tap"); show(); } });
+  box.addEventListener("input", show); dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("submit", async e => { e.preventDefault(); const b = dlg.querySelector("[type=submit]"); b.disabled = true; msg.textContent = t("Saving…"); try { await save(box.value.trim()); play("save"); dlg.close(); then(); } catch (x) { b.disabled = false; msg.textContent = x.message; play("error"); } });
+  dlg.showModal(); play("open");
+}
 async function viewMatch(soft, id, who) {
   const mine = token;
   if (!soft) waitWith(`<a class="back" href="${who ? `/p/${slug(who)}` : "/games"}">${esc(t("Back"))}</a><div style="height:14px"></div>${skeleton(3, 150)}`);
@@ -811,6 +856,7 @@ async function viewMatch(soft, id, who) {
     ${m.lanes?.length ? `<h2 class="mx-h2">${esc(t("Lanes at 10:00"))}</h2>${mxLanes(m)}` : ""}
     <p class="muted mx-note" style="margin-top:22px">${esc(t("Match {id}", { id: m.match_id }))}${m.notes?.length ? ` · ${m.notes.map(esc).join(" · ")}` : ""}</p>`;
   wireTips(view); inkLead(m, mxTale(m)?.turn); inkMarks(view);
+  authReady.then(() => mine === token && offButton(m, () => siteData().then(() => mine === token && viewMatch(true, id, who)).catch(() => {})));
   const cmp = $("#mx-compare");
   cmp.addEventListener("click", e => { const b = e.target.closest("[data-metric]"); if (!b) return; mxMetric = b.dataset.metric; cmp.innerHTML = mxCompare(m); });
   // clips and pictures the squad linked to this game
@@ -925,11 +971,11 @@ async function pfForm(p) {
   try {
     const h = await playerHistory(p), last = h.rows.filter(r => r.mode === 0 || r.mode === 1).sort((a, b) => b.start - a.start).slice(0, 12);
     if (!last.length || !$("#pf-form")) return;
-    const sc = last.filter(scored), w = sc.filter(r => r.won).length;
+    const sc = last.filter(r => scored(r) && !r.off), w = sc.filter(r => r.won).length;
     let streak = 0; for (const r of sc) { if (r.won !== sc[0].won) break; streak++; }
     el.innerHTML = `<div class="pf-head"><b>${esc(t("Last {n} games", { n: last.length }))}</b><span>${w}–${sc.length - w}</span>${streak >= 3 ? `<em class="${sc[0].won ? "up" : "down"}">${esc(t(sc[0].won ? "{n} wins in a row" : "{n} losses in a row", { n: streak }))}</em>` : ""}</div>
       <div class="pf-strip">${last.slice().reverse().map((r, i) => { const hero = h.heroes[r.hero] || [];
-        return `<a href="${matchHref(r.id, p.name)}" class="${r.ns ? "v" : r.won ? "w" : "l"}" style="--i:${i}" ${tip(`<b>${esc(resTxt(r))}</b>${r.ns ? ` · ${esc(t("a teammate left, so it didn't count"))}` : ""} · ${esc(hero[0] || "")}<br>${r.k}/${r.d}/${r.a}${r.rating != null ? ` · ${r.rating.toFixed(1)}%` : ""} · ${esc(ago(r.start))}`)}>${img(thumb(hero[1], 80, 80), hero[0] || "")}<i>${esc(t(r.ns ? "–" : r.won ? "W" : "L"))}</i></a>`; }).join("")}</div>`;
+        return `<a href="${matchHref(r.id, p.name)}" class="${r.ns || r.off ? "v" : r.won ? "w" : "l"}" style="--i:${i}" ${tip(`<b>${esc(resTxt(r))}</b>${r.off ? ` · ${esc(t("doesn't count"))}` : ""}${r.ns ? ` · ${esc(t("a teammate left, so it didn't count"))}` : ""} · ${esc(hero[0] || "")}<br>${r.k}/${r.d}/${r.a}${r.rating != null ? ` · ${r.rating.toFixed(1)}%` : ""} · ${esc(ago(r.start))}`)}>${img(thumb(hero[1], 80, 80), hero[0] || "")}<i>${esc(t(r.ns || r.off ? "–" : r.won ? "W" : "L"))}</i></a>`; }).join("")}</div>`;
     wireTips();
   } catch (e) { el.remove(); }
 }
@@ -953,7 +999,7 @@ async function fillTab(box, p, tab, arg) {
 // History loads every game the player has on record once; filters, sorting and pages all run here.
 const HS = { who: null, mode: "all", result: "all", hero: 0, sort: "date", dir: -1, per: 20 };
 const HX_ITEMS = new Map(); // "player:match" -> items in buy order
-const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1, pts: g[16] ?? null, void: g[17] === 1 });
+const hxRow = g => ({ id: g[0], start: g[1], hero: g[2], won: g[3], k: g[4], d: g[5], a: g[6], souls: g[7], dur: g[8], mode: g[9], rating: g[10], rp: g[11], mvp: g[12], badge: g[13] ?? null, ns: g[14] === 1, left: g[15] === 1, pts: g[16] ?? null, void: g[17] === 1, get off() { return isOff(g[0]); } });
 // Ranked hero points, like the Heroes tab of the in-game profile: 30 points unlock a hero for ranked.
 // The server works out what each game gave (win 2, loss 1; Street Brawl, custom lobbies, abandoned and
 // low-priority games give nothing; checked hero by hero against the game), so the site just adds them up.
@@ -970,12 +1016,12 @@ function hxCards(rows, h, p) {
     const kda = (r.k + r.a) / Math.max(1, r.d), dt = r.start ? new Date(r.start * 1000) : null;
     // a day heading whenever the date changes (only when the list is in date order)
     let head = "";
-    if (HS.sort === "date" && dt) { const label = dt.toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }); if (label !== day) { day = label; const same = rows.filter(x => x.start && new Date(x.start * 1000).toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }) === label); const w = same.filter(x => x.won).length; head = `<div class="gc-day"><b>${esc(label)}</b><span>${esc(t("{w}–{l} on this page", { w, l: same.length - w }))}</span></div>`; } }
+    if (HS.sort === "date" && dt) { const label = dt.toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }); if (label !== day) { day = label; const same = rows.filter(x => x.start && new Date(x.start * 1000).toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }) === label); const sc = same.filter(x => scored(x) && !x.off), w = sc.filter(x => x.won).length; head = `<div class="gc-day"><b>${esc(label)}</b><span>${esc(t("{w}–{l} on this page", { w, l: sc.length - w }))}</span></div>`; } }
     const tag = href ? "a" : "div", rating = r.rating != null ? gradeOf(r.rating) : null;
-    return `${head}<${tag} class="gc ${r.ns ? "ns" : r.won ? "won" : "lost"} ${brawl ? "brawl" : ""}" ${href ? `href="${href}"` : ""} style="--i:${i}" ${r.ns ? `title="${esc(t("Not scored: someone on the team left, so the game didn't count"))}"` : ""}>
+    return `${head}<${tag} class="gc ${r.ns ? "ns" : r.won ? "won" : "lost"} ${brawl ? "brawl" : ""} ${r.off ? "nc" : ""}" ${href ? `href="${href}"` : ""} style="--i:${i}" ${r.ns ? `title="${esc(t("Not scored: someone on the team left, so the game didn't count"))}"` : ""}>
       <div class="gc-art">${img(thumb(art, 300), hero[0] || "")}<span class="gc-res">${esc(resTxt(r))}</span></div>
       <div class="gc-main"><div class="gc-hero"><b>${esc(hero[0] || "?")}</b>${r.mvp === 1 ? `<span class="tag">${esc(t("MVP"))}</span>` : r.mvp === 2 ? `<span class="tag key">${esc(t("KEY"))}</span>` : ""}</div>
-        <div class="gc-meta">${hxModeTag(r)}<span>${esc(r.start ? ago(r.start) : "")}</span><span class="dot">·</span><span>${clock(r.dur)}</span></div></div>
+        <div class="gc-meta">${hxModeTag(r)}${offTag(r.id)}<span>${esc(r.start ? ago(r.start) : "")}</span><span class="dot">·</span><span>${clock(r.dur)}</span></div></div>
       <div class="gc-kda"><div class="gc-line"><b>${r.k}</b><i>/</i><b class="d">${r.d}</b><i>/</i><b>${r.a}</b></div><small>${esc(t("KDA {x}", { x: kda.toFixed(1) }))}${r.souls != null ? ` · ${esc(t("{n} souls", { n: k(r.souls) }))}` : ""}</small></div>
       <div class="gc-rate">${rating ? `<span class="gc-seal" style="--g:${rating.color}">${esc(rating.grade)}</span><span><b>${r.rating.toFixed(1)}</b><small>${esc(t("rating"))}</small></span>` : `<span class="gc-seal none">–</span><span><b>—</b><small>${esc(t(brawl ? "not rated" : "no rating"))}</small></span>`}${r.rp != null && r.rp !== 0 ? `<em class="gc-rp ${r.rp > 0 ? "up" : "down"}">${r.rp > 0 ? "▲" : "▼"} ${Math.abs(r.rp)} ${esc(t("pts"))}</em>` : ""}</div>
       <div class="gc-items" data-items="${esc(r.id)}">${brawl ? `<span class="gc-noitems">${esc(t("Street Brawl has no shop build"))}</span>` : HX_ITEMS.has(`${p.name}:${r.id}`) ? hxItems(HX_ITEMS.get(`${p.name}:${r.id}`)) : `<span class="hx-load"></span>`}</div>
@@ -1058,7 +1104,7 @@ async function tabHeroes(box, p) {
   for (const r of h.rows) { const v = heroPts(r); if (v || r.mode === 0 || r.mode === 1) pts[r.hero] = (pts[r.hero] || 0) + v; }
   for (const r of h.rows.filter(onRecord)) {   // like the in-game hero page: Street Brawl games count too
     const e = per[r.hero] || (per[r.hero] = { id: r.hero, n: 0, w: 0, sc: 0, k: 0, d: 0, a: 0, souls: 0, sn: 0, rs: 0, rn: 0, last: 0, mvp: 0 });
-    e.n++; if (!r.ns) { e.sc++; e.w += r.won; } e.k += r.k; e.d += r.d; e.a += r.a; if (r.souls != null) { e.souls += r.souls; e.sn++; } if (r.rating != null) { e.rs += r.rating; e.rn++; } e.last = Math.max(e.last, r.start); e.mvp += r.mvp === 1;
+    e.n++; if (!r.ns) { e.sc++; e.w += r.won; } e.k += r.k; e.d += r.d; e.a += r.a; if (r.souls != null) { e.souls += r.souls; e.sn++; } if (r.rating != null && !r.off) { e.rs += r.rating; e.rn++; } e.last = Math.max(e.last, r.start); e.mvp += r.mvp === 1;
   }
   const COLS = [["hero", "Hero"], ["games", "Games"], ["pts", "Ranked points"], ["wr", "Win rate"], ["kda", "K / D / A"], ["souls", "Avg souls"], ["rating", "Avg rating"], ["spm", "Souls / min"], ["dpm", "Damage / min"], ["acc", "Accuracy"], ["last", "Last played"]];
   const val = (e, k) => { const x = ext[e.id] || {}; return k === "games" ? e.n : k === "pts" ? pts[e.id] || 0 : k === "wr" ? e.w / Math.max(1, e.sc) : k === "kda" ? (e.k + e.a) / Math.max(1, e.d) : k === "souls" ? (e.sn ? e.souls / e.sn : -1) : k === "rating" ? (e.rn ? e.rs / e.rn : -1) : k === "spm" ? x.networth_per_min ?? -1 : k === "dpm" ? x.damage_per_min ?? -1 : k === "acc" ? x.accuracy ?? -1 : k === "last" ? e.last : 0; };
@@ -1257,14 +1303,16 @@ function rankChart(games, h, p, width = 1000) {
 async function tabStats(box, p) {
   const [h, st] = await Promise.all([playerHistory(p), api(`type=player_stats&player=${encodeURIComponent(p.name)}`, 1800000)]);
   // career totals match the in-game profile: every matchmade game, Street Brawl included, custom lobbies left out
-  const rows = h.rows, normal = rows.filter(onRecord), sc = normal.filter(scored), w = sc.filter(r => r.won).length, rated = normal.filter(r => r.rating != null);
-  let streak = 0, best = 0; [...sc].sort((a, b) => a.start - b.start).forEach(r => { streak = r.won ? streak + 1 : 0; best = Math.max(best, streak); });
+  const rows = h.rows, normal = rows.filter(onRecord), sc = normal.filter(scored), w = sc.filter(r => r.won).length;
+  // the bests and the averages leave out what's off the books
+  const fair = normal.filter(r => !r.off), offN = normal.length - fair.length, rated = fair.filter(r => r.rating != null);
+  let streak = 0, best = 0; fair.filter(scored).sort((a, b) => a.start - b.start).forEach(r => { streak = r.won ? streak + 1 : 0; best = Math.max(best, streak); });
   const nsN = normal.length - sc.length;
-  const top = (key, fn = r => r[key]) => normal.reduce((b, r) => (fn(r) ?? -1) > (fn(b) ?? -1) ? r : b, normal[0] || {});
+  const top = (key, fn = r => r[key]) => fair.reduce((b, r) => (fn(r) ?? -1) > (fn(b) ?? -1) ? r : b, fair[0] || {});
   const hs = st.heroes || [], hsum = key => hs.reduce((s, x) => s + (Number(x[key]) || 0), 0);
   const career = [
     ["Games played", n(normal.length)], ["Wins", n(w)], ["Losses", n(sc.length - w)], ["Win rate", sc.length ? `${Math.round(100 * w / sc.length)}%` : "—"], ["Hours played", n(Math.round(normal.reduce((s, r) => s + r.dur, 0) / 3600))],
-    ["Street Brawls", n(rows.filter(r => r.mode === 3).length)], ...(nsN ? [["Not scored (a teammate left)", n(nsN)]] : []), ["Custom games (not counted)", n(rows.filter(r => r.mode === 2).length)], ...(rows.some(r => r.void) ? [["Called-off matches (not counted)", n(rows.filter(r => r.void).length)]] : []),
+    ["Street Brawls", n(rows.filter(r => r.mode === 3).length)], ...(nsN ? [["Not scored (a teammate left)", n(nsN)]] : []), ["Custom games (not counted)", n(rows.filter(r => r.mode === 2).length)], ...(offN ? [["Out of medals and boards", n(offN)]] : []), ...(rows.some(r => r.void) ? [["Called-off matches (not counted)", n(rows.filter(r => r.void).length)]] : []),
     ["Ranked games", n(rows.filter(r => r.mode === 1).length)], ["Rank points won and lost", signed(rows.reduce((s, r) => s + (r.rp || 0), 0))],
     ["Kills", n(normal.reduce((s, r) => s + r.k, 0))], ["Deaths", n(normal.reduce((s, r) => s + r.d, 0))], ["Assists", n(normal.reduce((s, r) => s + r.a, 0))],
     ["Souls earned", k(normal.reduce((s, r) => s + (r.souls || 0), 0))], ["MVPs", n(normal.filter(r => r.mvp === 1).length)], ["Longest win streak", n(best)],
@@ -1488,6 +1536,7 @@ async function viewMedals(soft, tier) {
         return medalTicket(b, { label: `${b.holders}/5`, holders: holderRow(b, m.squad), close: c, owned: !!b.holders });
       }).join("") || `<div class="note">${esc(t("Nothing to show with this filter."))}</div>`}</div>`;
     view.querySelectorAll("[data-f]").forEach(btn => btn.addEventListener("click", () => { squadShow = btn.dataset.f; draw(); }));
+    offNote(() => mine === token && view);
   };
   draw();
 }
@@ -1705,7 +1754,7 @@ async function viewWeekly(soft, which = "last") {
     <h2 class="wk-sec">${esc(t("Pictures for Discord"))}</h2><div class="dc-row wk-dc">${dcBtn("weekly", { week: which === "current" ? "current" : "" }, which === "current" ? "Post the week so far to Discord" : "Post the Weekly to Discord")}</div>
     <div class="shots">${shot(r.report_image_url, t("The weekly report"), r.report_image_url)}${shot(r.funny_image_url, t("Hall of Fame & Shame"), r.funny_image_url)}</div>
   </article>`;
-  wireTips();
+  wireTips(); offNote(() => mine === token && view.querySelector(".wk"), r.start, r.end);
   view.querySelectorAll("[data-w]").forEach(b => b.addEventListener("click", () => navigate(`/weekly/${b.dataset.w}`)));
 }
 
@@ -2020,6 +2069,12 @@ function wireTogether(box, d, startView) {
   let qt; box.addEventListener("input", e => { if (!e.target.matches("input[data-tg]")) return; clearTimeout(qt); qt = setTimeout(() => { TG.hero = e.target.value; TG.shown = 20; draw(); const q = box.querySelector(".tg-q"); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }, 220); });
 }
 
+// under a board, the medals or a week: the games that aren't counted in it, and why. `into()` finds the place once the answer is here
+async function offNote(into, from = 0, to = 1e12) {
+  if (!Object.keys(SITE.off || {}).length) return; const d = await api("type=off_games", 60000).catch(() => null), box = into(), L = (d?.games || []).filter(g => !g.start || (g.start >= from && g.start < to));
+  box?.querySelector(":scope>.off-note")?.remove(); if (!box || !L.length) return; const how = g => { const s = new Set(g.rows.filter(r => !r.ns).map(r => r.won)); return t(!s.size ? "Not scored" : s.size > 1 ? "Squad vs squad" : s.has(true) ? "Win" : "Loss"); };
+  box.insertAdjacentHTML("beforeend", `<details class="off-note"><summary>${esc(t(L.length === 1 ? "One game doesn't count here" : "{n} games don't count here", { n: L.length }))}</summary><ul>${L.map(g => `<li><a href="${matchHref(g.match_id, g.rows[0]?.name)}"><span class="off-f">${g.rows.map(r => face(r.name, 56)).join("")}</span><span><b>${esc(and(g.rows.map(r => r.name)) || t("Match {id}", { id: g.match_id }))}</b><small>${esc([g.start && day(g.start), g.rows.length && how(g)].filter(Boolean).join(" · "))}</small></span>${g.why ? `<i data-own="off">${esc(g.why)}</i>` : ""}</a></li>`).join("")}</ul></details>`);
+}
 async function viewBoards(soft, key) {
   const mine = token;
   const bookOn = key === "book";
@@ -2044,7 +2099,8 @@ async function viewBoards(soft, key) {
     $(".bmenu").outerHTML = list;
     $("#board-panel").outerHTML = content;
   } else view.innerHTML = intro + `<div class="boards">${list}${content}</div>`;
-  if (bookOn) { const pn = $("#board-panel"); pn.innerHTML = `<div class="head" style="margin-bottom:16px"><div><h2 style="margin:0">${esc(title)}</h2><p class="lede" style="margin-top:4px">${esc(sub)}</p></div><span class="dc-row"><button class="btn" type="button" data-pic="/?type=records_image" data-cap="${esc(title)}">${esc(t("Picture for Discord"))}</button>${dcBtn("records")}</span></div><div id="rb">${skeleton(4, 130)}</div>`; return viewRecordBook($("#rb")); }
+  if (bookOn) { const pn = $("#board-panel"); pn.innerHTML = `<div class="head" style="margin-bottom:16px"><div><h2 style="margin:0">${esc(title)}</h2><p class="lede" style="margin-top:4px">${esc(sub)}</p></div><span class="dc-row"><button class="btn" type="button" data-pic="/?type=records_image" data-cap="${esc(title)}">${esc(t("Picture for Discord"))}</button>${dcBtn("records")}</span></div><div id="rb">${skeleton(4, 130)}</div>`; offNote(() => mine === token && $("#board-panel")); return viewRecordBook($("#rb")); }
+  if (!["rank", "peak", "movement"].includes(at)) offNote(() => mine === token && $("#board-panel"));   // rank comes from Valve: every game is in it
   if (b.together?.games?.length) wireTogether($("#tg-box"), b.together, tgStart);
 }
 
@@ -3142,8 +3198,8 @@ const msFmt = (key, v) => key === "souls" ? (v >= 1e6 ? `${(v / 1e6).toFixed(v %
 const onRecord = r => r.mode !== 2 && !r.void;   // custom lobbies and called-off matches (not scored for anyone) aren't games played
 const msVal = (key, r) => !onRecord(r) ? 0 : key === "games" ? 1 : key === "wins" ? (r.won && !r.ns ? 1 : 0) : key === "hours" ? r.dur / 3600 : key === "mvp" ? (r.mvp === 1 ? 1 : 0) : key === "souls" ? r.souls || 0 : r[key] || 0;
 function pulseOf(p, h) {
-  // streaks and form count real, scored games only: no Street Brawl, no custom lobbies, nothing Valve forgave
-  const asc = h.rows.slice().sort((a, b) => a.start - b.start), normal = asc.filter(r => (r.mode === 0 || r.mode === 1) && !r.ns), desc = normal.slice().reverse();
+  // streaks and form count real, scored games only: no Street Brawl, no custom lobbies, nothing Valve forgave, nothing off the books
+  const asc = h.rows.slice().sort((a, b) => a.start - b.start), normal = asc.filter(r => (r.mode === 0 || r.mode === 1) && !r.ns && !r.off), desc = normal.slice().reverse();
   let streak = 0; for (const r of desc) { if (r.won !== desc[0].won) break; streak++; }
   const weekAgo = Date.now() / 1000 - 7 * 86400, ahead = [], hits = [];
   for (const [key, unit, step] of MILESTONES) {
@@ -3340,7 +3396,7 @@ const HXA = new WeakMap();   // the rows of a history that is still in memory ar
 const hxGood = name => (h, age) => { const last = player(name)?.last_game?.match_id, g = h.games || [], at = last ? g.findIndex(x => String(x[0]) === String(last)) : 0; return age < 6 * 36e5 && at >= 0 && (!g[at] || g[at][10] != null || g[at][9] === 3); };
 const hxAll = async name => { const h = await api(`type=history_all&player=${encodeURIComponent(name)}`, 60000, hxGood(name)); if (!HXA.has(h)) HXA.set(h, h.games.map(hxRow)); return { ...h, rows: HXA.get(h) }; };
 // head to head compares regular matchmade games: no Street Brawl, no custom lobbies; forgiven games are neither won nor lost
-const vsReal = r => r.mode === 0 || r.mode === 1;
+const vsReal = r => (r.mode === 0 || r.mode === 1) && !r.off;
 function vsSummary(rows) {
   const g = rows.filter(vsReal), sc = g.filter(scored), w = sc.filter(r => r.won).length, rated = g.filter(r => r.rating != null), sum = key => g.reduce((s, r) => s + (r[key] || 0), 0);
   let run = 0, best = 0; [...sc].sort((a, b) => a.start - b.start).forEach(r => { run = r.won ? run + 1 : 0; best = Math.max(best, run); });

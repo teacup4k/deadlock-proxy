@@ -3185,6 +3185,27 @@ a.wk-aw2{text-decoration:none;color:inherit}
 @media (max-width:600px){.alm-tile.kda b{font-size:19px;padding-top:6px}.alm-tile.kda b .muted{margin:0 1px}}
 
 /* match page: the squad's loss was forgiven (a teammate left) */
+.mx-off{position:relative;z-index:1;display:inline-flex;flex-direction:column;align-items:center;gap:1px;margin:9px auto 5px;padding:7px 15px 6px;max-width:250px;border:3px solid #A3262A;border-radius:7px;background:var(--paper-hi);color:#A3262A;box-shadow:inset 0 0 0 2px var(--paper-hi),inset 0 0 0 3.5px #A3262A,0 7px 18px rgba(0,0,0,.4);transform:rotate(-4deg)}
+.mx-off b{font:700 20px/1.15 var(--cond);letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
+.mx-off i{font:400 22px/1.05 "Caveat",cursive;color:#33271C;text-align:center;overflow-wrap:anywhere}.mx-off i[hidden]{display:none}
+.mx-off.hit{animation:off-hit .4s cubic-bezier(.3,.7,.3,1) both}
+@keyframes off-hit{0%{opacity:0;transform:rotate(5deg) scale(2.2)}55%{opacity:1;transform:rotate(-5deg) scale(.93)}100%{transform:rotate(-4deg) scale(1)}}
+.mode.nocount{color:#A3262A;box-shadow:inset 0 0 0 1.5px #A3262A}
+.gc.nc .gc-art img{filter:grayscale(.5) brightness(.9)}
+.off-dlg{width:min(628px,calc(100vw - 20px));max-height:calc(100dvh - 24px);padding:24px 26px 22px;border:0;border-radius:14px;overflow:auto;overscroll-behavior:contain;background:var(--paper-hi);color:var(--ink);font:500 17px/1.45 var(--body);box-shadow:0 30px 80px rgba(3,10,16,.6)}
+.off-dlg::backdrop{background:rgba(4,12,19,.76)}
+.off-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 16px;min-height:78px}.off-top h2{margin:0;font-size:28px}.off-top .mx-off{margin:2px 4px 2px 0;max-width:216px;box-shadow:inset 0 0 0 2px var(--paper-hi),inset 0 0 0 3.5px #A3262A}
+.off-dlg p{margin:12px 0 0;max-width:60ch}.off-lose{padding-inline-start:13px;border-inline-start:4px solid #A3262A;font-weight:600}
+.off-dlg fieldset{margin:18px 0 0;padding:0;border:0;min-width:0}.off-dlg legend{padding:0;margin-bottom:9px;font:600 18px var(--cond)}
+.off-why{display:flex;flex-wrap:wrap;gap:8px}.off-why .btn{min-height:44px}.off-why [aria-pressed="true"]{background:#A3262A;border-color:#A3262A;color:#fff}
+.off-dlg input{width:100%;min-height:46px;margin-top:10px;padding:8px 12px;border:1.5px solid var(--ink-3);border-radius:8px;background:#fff;color:#1B1108;font:500 17px var(--body)}
+.off-dlg .off-msg{min-height:1.45em;margin-top:10px;color:#A3262A;font-weight:600}.off-dlg .row{gap:10px;margin-top:4px}.off-dlg .row .btn{min-height:44px}
+.off-note{margin:22px 0 0;color:var(--ink-2)}.off-note summary{display:inline-flex;align-items:center;min-height:40px;cursor:pointer;font:600 16px var(--cond);text-decoration:underline;text-decoration-color:#A3262A;text-decoration-thickness:2px;text-underline-offset:5px;list-style:none}.off-note summary::-webkit-details-marker{display:none}
+.off-note ul{margin:6px 0 0;padding:0;list-style:none;border-top:1.5px solid var(--line)}.off-note li{border-bottom:1.5px solid var(--line)}.off-note a{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;min-height:56px;padding:8px 4px;color:inherit;text-decoration:none}.off-note a:hover b{text-decoration:underline}
+.off-f{display:inline-flex}.off-f img{width:38px;height:38px;object-fit:cover;object-position:50% 10%;border-radius:50%;border:2px solid var(--paper-hi)}.off-f img+img{margin-inline-start:-11px}
+.off-note a>span:nth-child(2){display:grid;font:500 15px/1.3 var(--cond)}.off-note b{font:600 18px/1.2 var(--cond);color:var(--ink)}.off-note small{font-size:15px}.off-note i{margin-inline-start:auto;font:400 22px/1.1 "Caveat",cursive;color:#A3262A}
+@media (max-width:640px){.off-dlg{padding:20px 18px}.off-top{grid-template-columns:minmax(0,1fr);justify-items:start}.off-top h2{font-size:25px}.off-top .mx-off{margin:4px 6px 6px;max-width:250px}.off-dlg .row .btn{flex:1;justify-content:center}.off-note i{margin-inline-start:0;flex-basis:100%}}
+@media (prefers-reduced-motion:reduce){.mx-off.hit{animation:none}}
 .mx-ns{display:inline-block;margin:4px auto 2px;padding:3px 10px 2px;border-radius:5px;background:var(--void);color:#FFFDF7;font:400 15px/1.2 var(--display);letter-spacing:.05em;transform:rotate(-3deg);border:1.5px solid rgba(255,253,247,.5)}
 
 /* profile Heroes tab: ranked hero points, like the in-game Heroes tab (30 points unlock a hero) */

@@ -28,9 +28,10 @@ const ENTRY = {
   pics: v => own(v),                                                                                            // a picture, by its name
   medals: v => { const o = tight({ n: line(v?.n, 60), d: line(v?.d, 160) }); return Object.keys(o).length ? o : null; },
   sounds: v => { const s = v?.s === "off" ? "off" : own(v?.s) || (/^[a-z]+\/[a-z-]+$/.test(v?.s || "") ? v.s : ""), o = tight({ s, v: v?.v == null || Number(v.v) === 1 ? undefined : num(v.v, 0, 2, 1), g: s && s !== "off" ? num(v?.g, .05, 12, 1) : undefined }); return Object.keys(o).length ? o : null; },
-  meta: v => { const o = tight({ t: line(v?.t, 120), d: line(v?.d, 300) }); return Object.keys(o).length ? o : null; }
+  meta: v => { const o = tight({ t: line(v?.t, 120), d: line(v?.d, 300) }); return Object.keys(o).length ? o : null; },
+  off: (v, key) => /^\d{6,12}$/.test(key) && v && typeof v === "object" ? tight({ r: line(v.r, 80), at: Math.round(num(v.at, 1.7e9, 4e9, Date.now() / 1000)) }) : null      // a game that doesn't count, and why
 };
-const MOST = { words: 3000, texts: 1500, names: 800, marks: 300, pics: 300, medals: 200, sounds: 300, meta: 60 };
+const MOST = { words: 3000, texts: 1500, names: 800, marks: 300, pics: 300, medals: 200, sounds: 300, meta: 60, off: 400 };
 // ---- the parts that are saved whole ----
 const WHOLE = {
   tabs: v => tight({ order: list(v?.order, TABS), off: list(v?.off, TABS), extra: (Array.isArray(v?.extra) ? v.extra : []).map(x => ({ n: line(x?.n, 24), u: /^(https:\/\/|\/)[^\s"'<>]{1,300}$/.test(x?.u || "") ? x.u : "" })).filter(x => x.n && x.u).slice(0, 8) }),
