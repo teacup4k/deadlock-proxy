@@ -370,7 +370,7 @@ async function viewGames(soft) {
     const res = `<div class="filters" role="group" aria-label="${esc(t("Result"))}">${[["all", "All"], ["win", "Wins"], ["loss", "Losses"]].map(([key, l]) => `<button type="button" data-res="${key}" aria-pressed="${gamesRes === key}">${esc(t(l))}</button>`).join("")}</div>`;
     view.innerHTML = intro + `<div class="toolbar games-tools">${faces}${res}</div>
       ${days.length ? days.map(dd => { const [w, l] = ["win", "loss"].map(x => dd.games.filter(g => g.result === x && !isOff(g.match_id)).length);
-        return `<section class="day"><h3 class="day-head"><span>${esc(dayLabel(dd.games))}</span><small>${L(esc(t("{w}–{l} that day", { w, l })))}</small></h3><div class="slips">${dd.games.map(g => gameSlip(g)).join("")}</div></section>`; }).join("")
+        return `<section class="day"><h3 class="day-head"><span>${esc(dayLabel(dd.games))}</span><small>${w + l ? L(esc(t("{w}–{l} that day", { w, l }))) : ""}</small></h3><div class="slips">${dd.games.map(g => gameSlip(g)).join("")}</div></section>`; }).join("")
         : `<div class="note">${esc(d.games.length ? t("No games match this filter.") : t("No squad games in the ledger yet."))}</div>`}
       <p class="muted num" style="margin-top:18px">${esc(t("The last {n} squad games are kept here. For older games, open a player's match history.", { n: d.games.length }))}</p>`;
     view.querySelectorAll("[data-who]").forEach(btn => btn.addEventListener("click", () => { gamesWho = btn.dataset.who; draw(); }));
@@ -1016,7 +1016,7 @@ function hxCards(rows, h, p) {
     const kda = (r.k + r.a) / Math.max(1, r.d), dt = r.start ? new Date(r.start * 1000) : null;
     // a day heading whenever the date changes (only when the list is in date order)
     let head = "";
-    if (HS.sort === "date" && dt) { const label = dt.toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }); if (label !== day) { day = label; const same = rows.filter(x => x.start && new Date(x.start * 1000).toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }) === label); const sc = same.filter(x => scored(x) && !x.off), w = sc.filter(x => x.won).length; head = `<div class="gc-day"><b>${esc(label)}</b><span>${esc(t("{w}–{l} on this page", { w, l: sc.length - w }))}</span></div>`; } }
+    if (HS.sort === "date" && dt) { const label = dt.toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }); if (label !== day) { day = label; const same = rows.filter(x => x.start && new Date(x.start * 1000).toLocaleDateString(undefined, innerWidth < 600 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "long", day: "numeric", month: "long" }) === label); const sc = same.filter(x => scored(x) && !x.off), w = sc.filter(x => x.won).length; head = `<div class="gc-day"><b>${esc(label)}</b><span>${sc.length ? esc(t("{w}–{l} on this page", { w, l: sc.length - w })) : ""}</span></div>`; } }
     const tag = href ? "a" : "div", rating = r.rating != null ? gradeOf(r.rating) : null;
     return `${head}<${tag} class="gc ${r.ns ? "ns" : r.won ? "won" : "lost"} ${brawl ? "brawl" : ""} ${r.off ? "nc" : ""}" ${href ? `href="${href}"` : ""} style="--i:${i}" ${r.ns ? `title="${esc(t("Not scored: someone on the team left, so the game didn't count"))}"` : ""}>
       <div class="gc-art">${img(thumb(art, 300), hero[0] || "")}<span class="gc-res">${esc(resTxt(r))}</span></div>
@@ -1312,7 +1312,7 @@ async function tabStats(box, p) {
   const hs = st.heroes || [], hsum = key => hs.reduce((s, x) => s + (Number(x[key]) || 0), 0);
   const career = [
     ["Games played", n(normal.length)], ["Wins", n(w)], ["Losses", n(sc.length - w)], ["Win rate", sc.length ? `${Math.round(100 * w / sc.length)}%` : "—"], ["Hours played", n(Math.round(normal.reduce((s, r) => s + r.dur, 0) / 3600))],
-    ["Street Brawls", n(rows.filter(r => r.mode === 3).length)], ...(nsN ? [["Not scored (a teammate left)", n(nsN)]] : []), ["Custom games (not counted)", n(rows.filter(r => r.mode === 2).length)], ...(offN ? [["Out of medals and boards", n(offN)]] : []), ...(rows.some(r => r.void) ? [["Called-off matches (not counted)", n(rows.filter(r => r.void).length)]] : []),
+    ["Street Brawls", n(rows.filter(r => r.mode === 3).length)], ...(nsN ? [["Not scored (a teammate left)", n(nsN)]] : []), ["Custom games (not counted)", n(rows.filter(r => r.mode === 2).length)], ...(offN ? [["Games that don't count", n(offN)]] : []), ...(rows.some(r => r.void) ? [["Called-off matches (not counted)", n(rows.filter(r => r.void).length)]] : []),
     ["Ranked games", n(rows.filter(r => r.mode === 1).length)], ["Rank points won and lost", signed(rows.reduce((s, r) => s + (r.rp || 0), 0))],
     ["Kills", n(normal.reduce((s, r) => s + r.k, 0))], ["Deaths", n(normal.reduce((s, r) => s + r.d, 0))], ["Assists", n(normal.reduce((s, r) => s + r.a, 0))],
     ["Souls earned", k(normal.reduce((s, r) => s + (r.souls || 0), 0))], ["MVPs", n(normal.filter(r => r.mvp === 1).length)], ["Longest win streak", n(best)],
