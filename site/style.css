@@ -1759,7 +1759,7 @@ dialog.mem-lb [data-lbdel]{border-color:#E0645A;color:#F0867C}
 .btn.discord-btn{background:#4E5AC8;border-color:#4E5AC8;color:#fff;text-decoration:none;display:inline-flex;align-items:center;gap:8px;font-size:16px;padding:8px 16px}
 .btn.discord-btn:hover{background:#3F49A8}
 
-.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:200;background:var(--ink);color:var(--paper-hi);border:1px solid var(--brass);padding:10px 18px;border-radius:10px;font:600 16px var(--cond);box-shadow:0 10px 24px rgba(0,0,0,.4);transition:opacity .4s}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:200;box-sizing:border-box;width:max-content;max-width:min(92vw,600px);text-align:center;background:var(--ink);color:var(--paper-hi);border:1px solid var(--brass);padding:10px 18px;border-radius:10px;font:600 16px var(--cond);box-shadow:0 10px 24px rgba(0,0,0,.4);transition:opacity .4s}
 .toast.out{opacity:0}
 .wv-cards{margin-top:22px;background:var(--paper-hi);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:14px 20px 18px}
 .wv-cards .mx-h2{margin-top:0}

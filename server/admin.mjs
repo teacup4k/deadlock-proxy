@@ -107,6 +107,7 @@ export class Office {
       const src = a.a === "clear" ? (part && part !== "all" ? { ...this.b, [part]: {} } : {}) : a.v; if (!src || typeof src !== "object") return bad("There's nothing in that file.");
       const before = Object.fromEntries(PARTS.map(p => [p, this.b[p]])), put = {}, next = {};
       for (const p of PARTS) { const v = src[p]; next[p] = !v || typeof v !== "object" ? {} : WHOLE[p] ? (Object.keys(v).length ? WHOLE[p](v) : {}) : Object.fromEntries(Object.entries(v).slice(0, MOST[p]).map(([k, x]) => [k, ENTRY[p](x, k)]).filter(([k, x]) => x !== null && k !== "__proto__")); put[`site:${p}`] = next[p]; }
+      for (const [k, p] of Object.entries(next.posts)) if (p.on) p.on = before.posts?.[k]?.on || Math.floor(Date.now() / 1000);   // a message that comes on with a copy tells what happens from now on
       Object.assign(this.b, next); await this.keep(who, "all", a.label || (a.a === "clear" ? "Everything back to how it was built" : "Settings from a file"), before, put); return { ok: true, did: 1 };
     }
     if (a.a === "dropfile") {

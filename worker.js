@@ -7068,8 +7068,8 @@ function evenThumb(u) {
 const PUBLIC_ORIGIN = "https://api.fairfaxstats.com";
 const NEWS_GAMES = ["legendary", "rare", "great", "low", "game"], NEWS_OLD = 12 * 3600;   // a game that turns up later than this isn't news any more
 const wireAsk = async (env, body) => { const r = await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/wire", { method: "POST", body: JSON.stringify(body) }); return r.json().catch(() => ({ error: "The post room didn't answer. Try again." })); };
-// since when teacup wants to hear about this (0: he doesn't)
-const newsSince = (B, kind) => B?.hooked && B.posts?.[kind]?.on ? num(B.posts[kind].on) : 0;
+// since when teacup wants to hear about this (0: he doesn't): since he switched it on, and not from before he pasted the webhook
+const newsSince = (B, kind) => B?.hooked && B.posts?.[kind]?.on ? Math.max(num(B.posts[kind].on), num(B.hooked)) : 0;
 
 function gameImageUrls(matchId, accountId, origin = PUBLIC_ORIGIN) {
   // (off the books: a picture of its own, without the medals. The image service keeps what it has seen once)
@@ -7123,8 +7123,10 @@ async function newsGames(env, idx) {
 function wireRank(id, prev, curr, idx, origin = PUBLIC_ORIGIN) {
   const up = curr.rank > prev.rank || (curr.rank === prev.rank && curr.subrank > prev.subrank);
   return { v: { player: wkName(id), moved: !num(prev.rank) ? "got placed at" : up ? "climbed to" : "fell to", rank: curr.rank_name, before: prev.rank_name, points: curr.rank_points != null ? num(curr.rank_points).toLocaleString("en-US") : "" },
-    url: `${SITE_ORIGIN}/boards/rank`, pic: [posterImageUrl(origin, "type=leaderboard_svg&board=rank", picStamp(idx), { bucketMs: 1800000 })], thumb: RANK_BADGE_IMAGES[curr.rank] || undefined, c: up ? "#2F6B3F" : "#9A2B22", at: Math.floor(num(curr.ts) / 1000), who: [SQUAD_DISCORD_IDS[id]].filter(Boolean) };
+    url: `${SITE_ORIGIN}/boards/rank`, pic: [posterImageUrl(origin, "type=leaderboard_svg&board=rank", picStamp(idx), { bucketMs: 1800000 })], thumb: rankPicture(curr.rank), c: up ? "#2F6B3F" : "#9A2B22", at: Math.floor(num(curr.ts) / 1000), who: [SQUAD_DISCORD_IDS[id]].filter(Boolean) };
 }
+// our own copy of the badge (deadlock.wiki doesn't show its pictures anywhere else); the lowest one we don't have comes through the picture service
+const rankPicture = r => RANK_NAMES[r] ? RANK_NAMES[r] === "Initiate" ? `https://wsrv.nl/?url=${encodeURIComponent(RANK_BADGE_IMAGES[r])}&w=120&output=png` : `${BASE_URL}${RANK_NAMES[r]}.png` : undefined;
 const rankMoved = (a, b) => !!a && !!b && num(b.rank) > 0 && (a.rank !== b.rank || a.subrank !== b.subrank);       // (a season that starts over takes everybody's rank away: that's no news)
 async function newsRank(env, id, history, idx) {
   const on = newsSince(await siteBook(env), "rank"), [prev, curr] = (Array.isArray(history) ? history : []).slice(-2); if (!on || !rankMoved(prev, curr) || curr.ts / 1000 < Math.max(on, Date.now() / 1000 - NEWS_OLD)) return;
@@ -9670,7 +9672,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "126";
+const SITE_BUILD = "127";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -13044,7 +13046,7 @@ export class WaveRoom {
   }
   async officeFetch(request, url) {
     const st = this.ctx.storage, out = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }), O = await (this.office ||= new Office(st)).load();
-    const W = await this.postRoom(), book = () => ({ ...O.b, hooked: isTestSite(this.env) || W.open() });
+    const W = await this.postRoom(), book = () => ({ ...O.b, hooked: isTestSite(this.env) ? 1 : W.open() ? W.hook.at || 1 : 0 });   // hooked: since when there's a webhook
     if (url.pathname === "/book") { await this.sweep(); return out(book()); }
     if (url.pathname === "/sitefile") {
       if (request.method === "POST") { const r = await O.addFile(url.searchParams.get("name"), await request.arrayBuffer()); return out(r, r.status || 200); }
