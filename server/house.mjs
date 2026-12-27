@@ -7,7 +7,6 @@ export const PARTY = ["codename", "imposter", "wavelength", "whose"];
 // a game teacup is still working on: gray on the wall for everybody else, and only he gets in, until he opens it in the office
 const UNFINISHED = ["codename"];
 export const shutGames = G => PARTY.filter(k => (G?.only?.includes(k) || UNFINISHED.includes(k)) && !G?.open?.includes(k));
-export const POSTS = ["new_game", "special", "weekly", "milestone", "almanac", "share"];
 export const LOOKS = ["telegram", "ribbon", "stamp", "note"]; export const HIDE = ["snow", "lights", "pines", "caps", "hats", "corners", "grain"];
 export const VARS = ["--paper", "--paper-hi", "--paper-lo", "--ink", "--ink-2", "--ink-3", "--gold", "--gold-dk", "--brass", "--brass-lt", "--win", "--loss", "--leather", "--leather-2", "--leather-3", "--sky-1", "--sky-2", "--sky-3"];
 export const FACES = ["Limelight", "Playfair Display SC", "Old Standard TT", "UnifrakturMaguntia", "Josefin Sans", "Barlow", "Barlow Condensed", "Rock Salt", "Caveat"];
@@ -39,7 +38,8 @@ export const RULES = {
   note_max: [320, 40, 600, "Longest note in the yearbook", "letters"],
   builds_max: [80, 5, 200, "Builds one of us can keep", "builds"],
   ban_hours: [24, 1, 168, "An auto clicker sits out", "hours"],
-  s_tier: [90, 60, 100, "The bot celebrates a game from this rating", "%"],
+  s_tier: [90, 60, 100, "Discord hears of a great game from this rating", "%"],
+  low_tier: [20, 0, 50, "Discord hears of a game to forget up to this rating", "%"],
   share_wait: [15, 5, 600, "Wait between two posts from the site to Discord", "seconds"],
   share_day: [60, 1, 200, "Posts from the site to Discord in a day", "posts"],
   imposter_secs: [45, 15, 180, "Imposter: time to give a clue", "seconds"],
@@ -68,7 +68,7 @@ export function publicBook(b) {
   const B = (b.blocks?.list || []).filter(x => !x.off); if (B.length) o.blocks = B;
   const shut = shutGames(b.games); if (shut.length) o.games = { ...o.games, shut };
   if (b.volume?.v != null && b.volume.v !== 1) o.volume = b.volume.v; if (b.look?.flakes != null) o.flakes = b.look.flakes;
-  if (b.notice?.text && !b.notice.all && noticeOn(b.notice, now)) o.notice = 1; return o;
+  if (b.hooked && b.posts?.share?.on) o.dc = 1; if (b.notice?.text && !b.notice.all && noticeOn(b.notice, now)) o.notice = 1; return o;
 }
 // a page's sections in teacup's order: for each group a list of selectors. Only what was moved
 export const pageOrder = P => { const o = {}; for (const [k, v] of Object.entries(P || {})) { if (!PAGES[k] || !v.order) continue; const G = PAGES[k][2].map(([, all]) => { const ks = Object.keys(all), mine = v.order.filter(x => all[x]), L = [...mine, ...ks.filter(x => !mine.includes(x))]; return L.join() === ks.join() ? null : L.map(x => all[x][1]); }).filter(Boolean); if (G.length) o[k] = G; } return o; };

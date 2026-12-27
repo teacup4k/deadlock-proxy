@@ -52,6 +52,7 @@ function openDoor({ only = "", why = "" } = {}) {
             : AUTH.configured ? `<a class="btn discord-btn" href="${esc(signInHref())}">${DC_ICON}<span>${esc(t("Sign in with Discord"))}</span></a>` : `<p class="note">${esc(t("Discord sign-in isn't set up yet."))}</p>`}</section>
         ${only ? "" : `<section class="door-g"><h3>${esc(t("Guests"))}</h3><p>${esc(t("Pick a name and a face and play the party games with us."))}</p>
           <div id="door-pass"></div>
+          <p class="door-note">${esc(t("Your name, your face and the games you play go in teacup's guest book."))}</p>
           <form id="door-form"><label class="door-name"><span>${esc(t("Name"))}</span><input name="n" maxlength="16" autocomplete="nickname" value="${esc(S.name)}" placeholder="${esc(t("2 to 16 letters"))}" required></label>
             <div class="door-arts" role="group" aria-label="${esc(t("Which picture"))}"></div>
             <input class="tg-q door-q" type="search" placeholder="${esc(t("Search heroes"))}" aria-label="${esc(t("Search heroes"))}"><div class="door-heroes"></div>

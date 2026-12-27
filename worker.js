@@ -3,10 +3,13 @@ import { PAGE, FILES, APP, PARTS, ART, FONT, DYED, OFFICE } from "./dist/site.mj
 // what the Durable Object does for the builds and the word game
 import { Builds, fromGame, countItems } from "./server/builds.mjs";
 import { notesOf, noteWrite, noteDrop, closesAt, BOOK_CLOSES } from "./server/yearbook.mjs";
-import { Office, EMPTY as NO_BOOK, dressPage, dressPost, dressManifest } from "./server/admin.mjs";
-import { POSTS as POST_KINDS, shutGames, ruleOf, mayDo, ownCss, offKey } from "./server/house.mjs";
+import { Office, EMPTY as NO_BOOK, cleanPosts, dressPage, dressManifest } from "./server/admin.mjs";
+import { shutGames, ruleOf, mayDo, ownCss, offKey } from "./server/house.mjs";
+import { WIRE, WIRE_FROM, wirePost, wirePlain } from "./server/wire.mjs";
+import { Wire, packHook, unpackHook } from "./server/post.mjs";
+import { Visitors } from "./server/visitors.mjs";
 import { Ledger, withoutGames, lostWith } from "./server/ledger.mjs";
-import { cnInit, cnView, cnMessage, cnMissing, cnDeal, cnSeat, cnTimeUp, cardsOf, cardsEdit, cardsFirst, cardsPublic, cardPicPut, cardPicGet } from "./server/codename.mjs";
+import { cnInit, cnView, cnResult, cnMessage, cnMissing, cnDeal, cnSeat, cnTimeUp, cardsOf, cardsEdit, cardsFirst, cardsPublic, cardPicPut, cardPicGet } from "./server/codename.mjs";
 // ============================================================
 // GLOBAL CONFIGURATION & TUNING
 // Optimized for Cache-First Architecture (~10 players)
@@ -476,11 +479,10 @@ function slimHeroAssets(raw) {
   return out;
 }
 
-let heroArtInFlight = null;
+// Every request loads it for itself (getEndpointData already shares a lookup, with a time limit). Sharing the promise here
+// broke pages now and then: when the request that started it ended first, everybody else waiting on it got an error.
 async function ensureOfficialHeroArt(env, ctx) {
-  if (OFFICIAL_HERO_ART) return OFFICIAL_HERO_ART;
-  if (!heroArtInFlight) heroArtInFlight = loadOfficialHeroArt(env, ctx).finally(() => { heroArtInFlight = null; });
-  return heroArtInFlight;
+  return OFFICIAL_HERO_ART || loadOfficialHeroArt(env, ctx);
 }
 async function loadOfficialHeroArt(env, ctx) {
   try {
@@ -1433,94 +1435,6 @@ async function appendRankHistorySnapshot(id, normalized, env) {
   }
 
   return history;
-}
-
-// ============================================================
-// NEW: RANK-UP / DERANK ALERTS (posts to a Discord webhook from the cron)
-// ============================================================
-// The cron already snapshots everyone's rank every ~10 min (see
-// appendRankHistorySnapshot above). This announces an actual TIER change
-// (rank up or derank) to a Discord webhook - your "spam room". Set the
-// webhook URL as a Worker environment variable / secret named
-// RANK_ALERT_WEBHOOK_URL (Cloudflare dashboard -> your Worker -> Settings ->
-// Variables). If it's not set, this is a silent no-op, so nothing breaks
-// before you configure it.
-//
-// Design choices (all deliberate):
-//   - Only announces when rank or SUBRANK changed, NOT a pure rank_points
-//     wiggle (points move every game; that's not a "rank up").
-//   - DEDUP: stores the last-announced change timestamp per player in KV
-//     (rank_announce_last:${id}). A change is announced once, never re-posted
-//     on the next 10-min tick while the same two snapshots stay newest.
-//   - BASELINE on first run: the very first time this sees a player (no
-//     stored timestamp yet), it records the current change silently WITHOUT
-//     posting - so deploying this doesn't dump a burst of old, already-
-//     happened rank changes into the channel. Only changes AFTER that
-//     baseline get announced.
-//   - The webhook POST is awaited (fire-and-forget network calls in a CF
-//     cron can be dropped when the execution context ends - same lesson as
-//     the KV writes).
-async function maybeAnnounceRankChange(id, history, env) {
-  const webhook = env.RANK_ALERT_WEBHOOK_URL;
-  if (!webhook) return; // feature off until the secret is set
-  if (!Array.isArray(history) || history.length < 2) return;
-
-  const kvBinding = env.DEADLOCK_KV || env.KV;
-  if (!kvBinding) return;
-
-  const curr = history[history.length - 1];
-  const prev = history[history.length - 2];
-
-  // Only a real tier change - ignore point-only movements.
-  const rankChanged = curr.rank !== prev.rank || curr.subrank !== prev.subrank;
-  if (!rankChanged) return;
-
-  const dedupKey = `rank_announce_last:${id}`;
-  let lastAnnouncedTs = null;
-  try {
-    const raw = await kvBinding.get(dedupKey);
-    if (raw != null) lastAnnouncedTs = Number(raw);
-  } catch (e) { /* treat as unset */ }
-
-  // First time we've ever looked at this player: record a baseline and do
-  // NOT announce (avoids spamming historical changes on first deploy).
-  if (lastAnnouncedTs == null) {
-    try { await kvBinding.put(dedupKey, String(curr.ts)); } catch (e) { /* ignore */ }
-    return;
-  }
-
-  // Already announced this exact change (or an older one)? Skip.
-  if (curr.ts <= lastAnnouncedTs) return;
-
-  const up = curr.rank > prev.rank || (curr.rank === prev.rank && curr.subrank > prev.subrank);
-  const nickname = SQUAD_MAP[id] || `Player ${id}`;
-  const mention = discordMention(id);
-
-  const embed = {
-    title: `${up ? "📈" : "📉"} ${nickname} ${up ? "ranked up" : "deranked"}!`,
-    description: `${prev.rank_name} → **${curr.rank_name}**`,
-    color: up ? 3908957 : 10038562, // green / red
-    thumbnail: { url: RANK_BADGE_IMAGES[curr.rank] || undefined }
-  };
-  const payload = { embeds: [embed] };
-  if (mention) payload.content = mention; // ping them in the spam room
-
-  try {
-    const resp = await fetch(webhook, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    // Only advance the dedup marker if Discord actually accepted the post
-    // (2xx). If it failed, leave the marker so the next cron tick retries.
-    if (resp.ok) {
-      await kvBinding.put(dedupKey, String(curr.ts));
-    } else {
-      log("RANK ALERT ERR", `webhook returned ${resp.status} for ${id}`);
-    }
-  } catch (e) {
-    log("RANK ALERT ERR", `webhook post failed for ${id}: ${e.message}`);
-  }
 }
 
 // NEW: shared rank sort-score formula, matching normalizeRankData's more
@@ -3043,7 +2957,7 @@ async function getEndpointData(key, url, baseTtlMs, env, ctx, forceRefresh = fal
   if (pend && Date.now() - pend.t < 8000) {
     log("DEDUPE", `Awaiting existing promise for ${key}`);
     const SKIP = {};
-    const r = await Promise.race([pend.p, new Promise(res => setTimeout(() => res(SKIP), 4000))]);
+    const r = await Promise.race([(async () => { try { return await pend.p; } catch (_) { return SKIP; } })(), new Promise(res => setTimeout(() => res(SKIP), 4000))]);
     if (r !== SKIP) return r;
   }
 
@@ -6224,7 +6138,7 @@ for (const b of BADGES_V2) { b.orig_name = b.name; b.orig_desc = b.desc; if (MED
 // It's in the lobby object. Each copy of the worker remembers it for half a minute and leaves it in the data centre's own cache for the next
 // copy, so a page hardly ever waits for it: what's there is used, and a newer one is fetched behind the visitor's back.
 const BOOK_MEM = { v: null, at: 0, busy: 0 };
-const bookTake = v => { if (v?.words && (v.rev || 0) >= (BOOK_MEM.v?.rev || 0)) BOOK_MEM.v = v; BOOK_MEM.at = Date.now(); return BOOK_MEM.v || NO_BOOK; };
+const bookTake = v => { if (v?.words && (v.rev || 0) >= (BOOK_MEM.v?.rev || 0)) BOOK_MEM.v = v; BOOK_MEM.at = Date.now(); if (BOOK_MEM.v) BOOK_CLOSES.set(BOOK_MEM.v.book?.closes, BOOK_MEM.v.nums?.note_max); return BOOK_MEM.v || NO_BOOK; };
 async function siteBook(env, want = 0, hurry = false) {
   if (!env?.WAVE) return NO_BOOK; const near = `office:${isTestSite(env) ? "test" : "site"}`;
   if (!BOOK_MEM.v) { const v = await edgeGet(near); if (v?.words && !BOOK_MEM.v) BOOK_MEM.v = v; }
@@ -7143,24 +7057,19 @@ function evenThumb(u) {
 
 
 // ============================================================
-// AUTOMATIC GAME POSTS (cron -> Discord webhook)
+// NEWS FOR DISCORD: what there is to tell (the cron and the site -> server/post.mjs -> the squad's channel)
 // ============================================================
-// Every cron run, new squad games (found by the badge-index scan) are checked:
-//   - an S-tier game (any squad member rated 90+, grade S- or better)  -> posted
-//   - a new Rare badge     -> posted, pings the player(s) who unlocked it
-//   - a new Legendary badge -> posted, pings @everyone
-// Webhook: Worker secret GAME_POST_WEBHOOK_URL (falls back to RANK_ALERT_WEBHOOK_URL).
-// First run only records a baseline (no backlog dump); games older than 12 h are skipped.
-// Max 3 posts per run so the cron stays inside the free plan's subrequest budget.
+// What a message says is written in server/wire.mjs, and teacup can put his own words in its place in the office. How it gets to Discord, and
+// that nothing is said twice, is server/post.mjs. This part finds the news and fills in the numbers. Every kind is off until teacup switches it
+// on, and only what happens after that is told:
+//   after a game    legendary, rare, great, low or game: one message, the first of them that's on and fits (gameNews)
+//   the cron        rank, milestone, weekly (Fridays, an hour after the week is closed), yearbook (New Year), memory (if its cover never came)
+//   right away      memory, table (the lobby object, when one of the five sits down), share (the five's own "Post to Discord" buttons)
 const PUBLIC_ORIGIN = "https://api.fairfaxstats.com";
-const GAME_POST_KEY = "game_posts:v1";
-const GAME_POST_MAX_AGE_S = 12 * 3600;
-
-function gamePostQualifies(entry) {
-  const s = entry.rows.some(r => r.rating >= houseRule("s_tier"));
-  const tiers = entry.rows.flatMap(r => r.new.map(id => BADGES_V2.find(b => b.id === id)?.tier)).filter(Boolean);
-  return { s_tier: s, legendary: tiers.includes("legendary"), rare: tiers.includes("rare"), any: s || tiers.includes("legendary") || tiers.includes("rare") };
-}
+const NEWS_GAMES = ["legendary", "rare", "great", "low", "game"], NEWS_OLD = 12 * 3600;   // a game that turns up later than this isn't news any more
+const wireAsk = async (env, body) => { const r = await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/wire", { method: "POST", body: JSON.stringify(body) }); return r.json().catch(() => ({ error: "The post room didn't answer. Try again." })); };
+// since when teacup wants to hear about this (0: he doesn't)
+const newsSince = (B, kind) => B?.hooked && B.posts?.[kind]?.on ? num(B.posts[kind].on) : 0;
 
 function gameImageUrls(matchId, accountId, origin = PUBLIC_ORIGIN) {
   // (off the books: a picture of its own, without the medals. The image service keeps what it has seen once)
@@ -7184,215 +7093,59 @@ function squadTogether(entry) {
   return { names, short: joinNames(names), line: `**${joinNames(names)}** played together` };
 }
 
-// Every new squad game: a plain message, nobody pinged.
-// (S-tier / Rare / Legendary games get the special post from buildGamePost instead.)
-function buildNewGamePost(entry, idx, origin = PUBLIC_ORIGIN) {
-  const rows = [...entry.rows].sort((a, b) => b.rating - a.rating);
-  const name = id => SQUAD_MAP[id] || id;
-  const tg = squadTogether(entry);
-  const allWon = entry.rows.every(r => r.won === 1), allLost = entry.rows.every(r => r.won !== 1);
-  // Valve forgave it (someone on their team left): say so instead of "Defeat"
-  const result = entry.rows.every(r => r.ns) ? "Not scored (loss forgiven)" : allWon ? "Victory" : allLost ? "Defeat" : "Squad vs squad";
-  const emotes = rows.map(r => heroEmojiTag(r.hero_id)).filter(Boolean).join(" ");
-  const lines = [`${emotes ? emotes + " " : ""}**${result}** · ${fmtTime(entry.dur_s)}${entry.start ? ` · <t:${entry.start}:R>` : ""}`, tg.line, ""];
-  for (const r of rows) {
-    const gr = gradeFor(r.rating);
-    lines.push(`${heroEmojiTag(r.hero_id) ? heroEmojiTag(r.hero_id) + " " : ""}**${name(r.id)}** · ${heroName(r.hero_id)} · ${r.k}/${r.d}/${r.a} · **${Number(r.rating).toFixed(1)}%** ${gr.grade}`);
-  }
-  const n = entry.rows.reduce((c, r) => c + r.new.length, 0);
-  if (n) lines.push(`-# ${n} new badge${n > 1 ? "s" : ""} unlocked in this game`);
-  const { image, page } = gameImageUrls(entry.match_id, rows[0].id, origin);
-  return {
-    allowed_mentions: { parse: [] },
-    embeds: [{
-      title: `New game · ${tg.short}`, url: page,
-      description: lines.join("\n"),
-      color: allWon ? 3908957 : allLost ? 10038562 : 9807270,
-      image: { url: image },
-      footer: { text: `Match ${entry.match_id} · Fairfax Industries` },
-      timestamp: entry.start ? new Date(entry.start * 1000).toISOString() : undefined
-    }]
-  };
+// ---- a game ----
+// which messages a game is good for, the best news first
+function gameNews(entry) {
+  const tiers = new Set(entry.rows.flatMap(r => (r.new || []).map(id => BADGES_V2.find(b => b.id === id)?.tier))), rated = entry.rows.filter(r => r.rating != null);
+  const fits = { legendary: tiers.has("legendary"), rare: tiers.has("rare"), great: rated.some(r => r.rating >= houseRule("s_tier")), low: rated.some(r => !r.ns && r.rating <= houseRule("low_tier")), game: true }; return NEWS_GAMES.filter(k => fits[k]);
+}
+const NTH = ["First", "Second", "Third", "Fourth", "Fifth"], wirePct = v => Number(v).toFixed(1), wireWeek = (a, b) => { const d = s => new Date((s + LOCAL_TZ_OFFSET_S) * 1000), [x, y] = [d(a), d(b)], m = q => q.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" }); return m(x) === m(y) ? `${x.getUTCDate()} to ${y.getUTCDate()} ${m(y)}` : `${x.getUTCDate()} ${m(x)} to ${y.getUTCDate()} ${m(y)}`; };
+const wireDay = s => new Date((s + LOCAL_TZ_OFFSET_S) * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+const wireLine = r => `**${wkName(r.id)}** as ${heroName(r.hero_id)}, ${num(r.k)}/${num(r.d)}/${num(r.a)}${r.rating != null ? `, ${wirePct(r.rating)}% (${gradeFor(num(r.rating)).grade})` : ""}`;
+const wireResult = r => r.ns ? "game that wasn't scored" : r.won === 1 || r.won === true ? "win" : "loss";
+function wireGame(entry, idx, kind, origin = PUBLIC_ORIGIN) {
+  const rows = [...entry.rows].sort((a, b) => num(b.rating) - num(a.rating)), got = rows.flatMap(r => (r.new || []).map(id => ({ r, b: BADGES_V2.find(b => b.id === id) }))).filter(x => x.b).sort((x, y) => y.b.order - x.b.order);
+  const big = got.filter(x => x.b.tier === kind), who = [...new Set(big.map(x => x.r.id))], focus = big[0]?.r || (kind === "low" ? rows.filter(r => r.rating != null && !r.ns).at(-1) : null) || rows[0], first = x => Object.entries(idx?.firsts || {}).filter(([id, f]) => id !== String(x.r.id) && f[x.b.id] && num(f[x.b.id][0]) < num(entry.match_id)).length;
+  const medal = x => `${who.length > 1 ? `${wkName(x.r.id)}: ` : ""}**${x.b.name}** (${medalText(x.b)}). ${NTH[first(x)] || "Another"} of us to get it.`, rest = got.filter(x => !big.includes(x)), more = [...new Set(rest.map(x => x.r.id))].map(id => `${wkName(id)} got ${joinNames(rest.filter(x => x.r.id === id).map(x => `${x.b.name} (${medalText(x.b)})`))}`);
+  const won = entry.rows.filter(r => r.won === 1 && !r.ns).length, lost = entry.rows.filter(r => r.won !== 1 && !r.ns).length, how = !won && !lost ? ["Not scored", "#6A5E4C"] : won && lost ? ["Us against us", "#D4A62A"] : won ? ["Won", "#2F6B3F"] : ["Lost", "#9A2B22"], tg = squadTogether(entry), n = big.length, count = ["", "a", "two", "three", "four", "five", "six"][n] || n;
+  return { v: { player: joinNames((who.length ? who : [focus.id]).map(wkName)), hero: heroName(focus.hero_id), kda: `${num(focus.k)}/${num(focus.d)}/${num(focus.a)}`, rating: focus.rating != null ? wirePct(focus.rating) : "", grade: focus.rating != null ? gradeFor(num(focus.rating)).grade : "", result: wireResult(focus), length: fmtTime(num(entry.dur_s)), match: String(entry.match_id),
+      lines: rows.map(wireLine).join("\n"), others: rows.filter(r => r !== focus).map(wireLine).join("\n"), players: won && lost ? tg.short : joinNames(tg.names), outcome: how[0], what: n ? `${count} ${kind} medal${n > 1 ? "s" : ""}` : "", medal: joinNames(big.map(x => x.b.name)), medals: [...big.map(medal), ...(more.length ? [`${big.length ? "Also new" : "New medals"}: ${more.join("; ")}.`] : [])].join("\n") },
+    url: `${SITE_ORIGIN}/match/${entry.match_id}/${encodeURIComponent(wkName(focus.id).toLowerCase())}`, pic: [gameImageUrls(entry.match_id, focus.id, origin).image], c: kind === "game" ? how[1] : "", at: entry.start || undefined, who: (kind === "game" ? entry.rows.map(r => r.id) : who.length ? who : [focus.id]).map(id => SQUAD_DISCORD_IDS[id]).filter(Boolean) };
+}
+// new squad games, oldest first, three at most each time: the rest go out with the next run
+async function newsGames(env, idx) {
+  const B = await siteBook(env), now = Date.now() / 1000, on = k => newsSince(B, k); if (!idx || !NEWS_GAMES.some(on)) return;
+  const L = [...(idx.recent || [])].filter(e => e.start && !e.off).sort((a, b) => a.match_id - b.match_id).map(e => ({ e, end: e.start + num(e.dur_s) })).filter(x => x.end > now - NEWS_OLD).map(x => ({ ...x, key: `game:${x.e.match_id}`, kind: gameNews(x.e).find(k => on(k) && x.end > on(k)) })).filter(x => x.kind); if (!L.length) return;
+  const { keys = [] } = await wireAsk(env, { a: "fresh", keys: L.map(x => x.key) }); for (const x of L.filter(x => keys.includes(x.key)).slice(0, 3)) { const r = await wireAsk(env, { a: "send", kind: x.kind, key: x.key, x: wireGame(x.e, idx, x.kind) }); if (r.error) { log("NEWS", `${x.key}: ${r.error}`); if (r.later) break; } }
 }
 
-// The post a game gets: the special one (S-tier / Rare / Legendary, with pings) or the plain new-game one.
-function postForGame(entry, idx, env) {
-  const q = gamePostQualifies(entry);
-  if (q.any) return { kind: "special", payload: buildGamePost(entry, idx), hook: env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL };
-  if (env.NEW_GAME_POSTS === "off") return null;
-  return { kind: "new_game", payload: buildNewGamePost(entry, idx), hook: env.NEW_GAME_WEBHOOK_URL || env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL };
+// ---- a rank ----
+function wireRank(id, prev, curr, idx, origin = PUBLIC_ORIGIN) {
+  const up = curr.rank > prev.rank || (curr.rank === prev.rank && curr.subrank > prev.subrank);
+  return { v: { player: wkName(id), moved: !num(prev.rank) ? "got placed at" : up ? "climbed to" : "fell to", rank: curr.rank_name, before: prev.rank_name, points: curr.rank_points != null ? num(curr.rank_points).toLocaleString("en-US") : "" },
+    url: `${SITE_ORIGIN}/boards/rank`, pic: [posterImageUrl(origin, "type=leaderboard_svg&board=rank", picStamp(idx), { bucketMs: 1800000 })], thumb: RANK_BADGE_IMAGES[curr.rank] || undefined, c: up ? "#2F6B3F" : "#9A2B22", at: Math.floor(num(curr.ts) / 1000), who: [SQUAD_DISCORD_IDS[id]].filter(Boolean) };
+}
+const rankMoved = (a, b) => !!a && !!b && num(b.rank) > 0 && (a.rank !== b.rank || a.subrank !== b.subrank);       // (a season that starts over takes everybody's rank away: that's no news)
+async function newsRank(env, id, history, idx) {
+  const on = newsSince(await siteBook(env), "rank"), [prev, curr] = (Array.isArray(history) ? history : []).slice(-2); if (!on || !rankMoved(prev, curr) || curr.ts / 1000 < Math.max(on, Date.now() / 1000 - NEWS_OLD)) return;
+  const r = await wireAsk(env, { a: "send", kind: "rank", key: `rank:${id}:${curr.ts}`, x: wireRank(id, prev, curr, idx) }); if (r.error) log("NEWS", `rank ${id}: ${r.error}`);
 }
 
-function buildGamePost(entry, idx, origin = PUBLIC_ORIGIN) {
-  const q = gamePostQualifies(entry);
-  const byId = id => BADGES_V2.find(b => b.id === id);
-  const rows = [...entry.rows].sort((a, b) => b.rating - a.rating);
-  const unlocks = rows.flatMap(r => r.new.map(id => ({ r, b: byId(id) }))).filter(x => x.b)
-    .sort((x, y) => y.b.order - x.b.order);
-  const big = unlocks.filter(x => x.b.tier === "legendary" || x.b.tier === "rare");
-  const focus = big[0]?.r || rows[0];
-  const name = id => SQUAD_MAP[id] || id;
-  const won = focus.won === 1;
-  const g = gradeFor(focus.rating);
-
-  const title = q.legendary ? `🟡 LEGENDARY UNLOCKED · ${name(big[0].r.id)} — ${big[0].b.name}`
-    : q.rare ? `🔴 RARE UNLOCKED · ${name(big[0].r.id)} — ${big[0].b.name}${big.length > 1 ? ` +${big.length - 1}` : ""}`
-    : `⭐ S-TIER GAME · ${name(focus.id)} — ${Number(focus.rating).toFixed(1)} ${g.grade}`;
-
-  const lines = [`**${focus.ns ? "Not scored" : won ? "Victory" : "Defeat"}** · ${fmtTime(entry.dur_s)}`, squadTogether(entry).line];
-  for (const r of rows) {
-    const gr = gradeFor(r.rating);
-    lines.push(`${heroEmojiTag(r.hero_id) ? heroEmojiTag(r.hero_id) + " " : ""}**${name(r.id)}** · ${heroName(r.hero_id)} · ${r.k}/${r.d}/${r.a} · **${Number(r.rating).toFixed(1)}** ${gr.grade}${r.rating >= houseRule("s_tier") ? " ⭐" : ""}`);
-  }
-  if (big.length) {
-    lines.push("");
-    for (const { r, b } of big) {
-      const earlier = Object.entries(idx?.firsts || {}).filter(([id, f]) => id !== r.id && f[b.id] && f[b.id][0] < entry.match_id).length;
-      lines.push(`${b.emoji} **${b.name}** — ${medalText(b)} · ${name(r.id)} · ${earlier === 0 ? "🥇 first in the squad" : `${ordinal(earlier + 1)} in the squad`}`);
-    }
-  }
-  const small = unlocks.length - big.length;
-  if (small > 0) {
-    const c = t => unlocks.filter(x => x.b.tier === t).length;
-    lines.push(`-# +${small} more new badge${small > 1 ? "s" : ""}${c("uncommon") ? ` · 🔵 ${c("uncommon")}` : ""}${c("common") ? ` · 🟢 ${c("common")}` : ""}`);
-  }
-
-  const rarePeople = [...new Set(big.filter(x => x.b.tier === "rare").map(x => x.r.id))].map(discordMention).filter(Boolean);
-  const content = q.legendary ? "@everyone" : q.rare ? rarePeople.join(" ") : "";
-  const { image, page } = gameImageUrls(entry.match_id, focus.id, origin);
-  return {
-    content: content || undefined,
-    allowed_mentions: { parse: q.legendary ? ["everyone", "users"] : ["users"] },
-    embeds: [{
-      title, url: page,
-      description: lines.join("\n"),
-      color: q.legendary ? BADGE_TIER_INT.legendary : q.rare ? BADGE_TIER_INT.rare : 0x18C8F0,
-      image: { url: image },
-      footer: { text: `Match ${entry.match_id} · Fairfax Industries` },
-      timestamp: entry.start ? new Date(entry.start * 1000).toISOString() : undefined
-    }]
-  };
+// Every line of the report without its little pictures, and with commas instead of dots: that's how the messages are written
+const wireWords = s => String(s ?? "").replace(/<a?:\w+:\d+> ?/g, "").replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\uFE0F\u200D]+ ?/gu, "").replace(/\*\* — /g, "**: ").replace(/ — /g, ", ").replace(/ · /g, ", ").replace(/ - /g, ", ").replace(/^-# /gm, "").replace(/[ \t]+$/gm, "");
+function wireWeekly(rep, origin = PUBLIC_ORIGIN, stamp = 0) {
+  const T = rep.summary || {}, line = a => a ? `${wireWords(a.line)}.`.replace(/([.!?])\.$/, "$1") : "", imgs = weeklyImageUrls(rep.week, origin, stamp);
+  return { v: { week: wireWeek(rep.start, rep.end - 1), games: String(num(T.games)), won: String(num(T.wins)), lost: String(num(T.losses)), hours: String(Math.round(num(T.secs) / 3600)), best: line(rep.awards?.[0]), worst: line(rep.funny_awards?.[0]), awards: (rep.awards || []).map(line).join("\n"), shame: (rep.funny_awards || []).map(line).join("\n"), squad: wireWords(rep.players_text) },
+    url: `${SITE_ORIGIN}/weekly${rep.week === "current" ? "/current" : ""}`, pic: [imgs.report, imgs.funny], at: rep.end };
 }
 
-// ---- BotGhost route ----------------------------------------------------------
-// When the Worker secrets BOTGHOST_WEBHOOK_URL + BOTGHOST_API_KEY are set, game posts go to a
-// BotGhost webhook event instead of a Discord webhook, so the BOT itself sends the message
-// (its hero emotes work, and it looks like every other bot message). The post is handed over
-// as BotGhost variables that the custom event's "send message" action uses:
-//   {post_content} pings (empty for plain posts)   {post_title}   {post_description}
-//   {post_color} embed colour (number)   {post_color_hex}   {post_image} match image link
-//   {post_url} match page link   {post_footer}   {post_kind} new_game / special / weekly   {post_match_id}
-//   {post_image_2} second image (weekly only: the Hall of Fame & Shame)
-const viaBotGhost = env => !!(env.BOTGHOST_WEBHOOK_URL && env.BOTGHOST_API_KEY);
-function botGhostVariables(kind, payload) {
-  const e = payload.embeds?.[0] || {};
-  const v = {
-    post_kind: kind, post_content: payload.content || "", post_title: e.title || "", post_description: e.description || "",
-    post_color: String(e.color ?? ""), post_color_hex: e.color != null ? "#" + Number(e.color).toString(16).padStart(6, "0").toUpperCase() : "",
-    post_image: e.image?.url || "", post_image_2: payload.embeds?.[1]?.image?.url || "", post_url: e.url || "", post_footer: e.footer?.text || "",
-    post_match_id: String((e.footer?.text || "").match(/Match (\d+)/)?.[1] || "")
-  };
-  return Object.entries(v).map(([k, val]) => ({ name: k, variable: `{${k}}`, value: val }));
-}
-async function sendGamePost(env, kind, hook, payload, as = kind) {
-  const mine = (await siteBook(env)).posts[as]; if (mine?.off) return true;   // switched off in the office: counts as sent, so it isn't sent later either
-  payload = dressPost(mine, payload);
-  const warm = payload.embeds?.[0]?.image?.url;
-  if (!viaBotGhost(env)) return postToWebhook(hook, payload, warm);
-  if (warm) { try { await fetch(warm, { cf: { cacheTtl: 3600 } }); } catch (e) {} }
-  // the Friday report can have its own BotGhost event (two images): BOTGHOST_WEEKLY_WEBHOOK_URL
-  const target = kind === "weekly" && env.BOTGHOST_WEEKLY_WEBHOOK_URL ? env.BOTGHOST_WEEKLY_WEBHOOK_URL : env.BOTGHOST_WEBHOOK_URL;
-  const res = await fetch(target, { method: "POST", headers: { "Content-Type": "application/json", "Authorization": env.BOTGHOST_API_KEY },
-    body: JSON.stringify({ variables: botGhostVariables(kind, payload) }) });
-  return res.ok;
-}
-
-async function postToWebhook(hook, payload, warmImage) {
-  // warm the image first, so Discord finds it ready instead of timing out on the first render
-  if (warmImage) { try { await fetch(warmImage, { cf: { cacheTtl: 3600 } }); } catch (e) {} }
-  const res = await fetch(hook, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-  return res.ok;
-}
-
-async function runGamePosts(env, ctx, idx) {
-  const hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL || env.NEW_GAME_WEBHOOK_URL;
-  const kv = env.DEADLOCK_KV || env.KV;
-  if ((!hook && !viaBotGhost(env)) || !kv || !idx) return { skipped: !hook && !viaBotGhost(env) ? "no webhook set" : "no index" };
-  let state = null;
-  try { state = JSON.parse((await kv.get(GAME_POST_KEY)) || "null"); } catch (e) {}
-  const recent = [...(idx.recent || [])].sort((a, b) => a.match_id - b.match_id);
-  if (!state) {
-    // first run: baseline only, so the channel doesn't get a pile of old games
-    state = { last: recent.at(-1)?.match_id || idx.cursor || 0, posted: [] };
-    await kv.put(GAME_POST_KEY, JSON.stringify(state));
-    return { baseline: state.last };
-  }
-  const now = Date.now() / 1000;
-  let posted = 0, changed = false;
-  for (const e of recent.filter(x => x.match_id > state.last)) {
-    const post = e.off ? null : postForGame(e, idx, env);   // teacup was quicker than the bot: a game off the books isn't news
-    if (post && (post.hook || viaBotGhost(env)) && (!e.start || now - e.start < GAME_POST_MAX_AGE_S)) {
-      if (posted >= 3) break; // the rest go out next run
-      const ok = await sendGamePost(env, post.kind, post.hook, post.payload);
-      if (!ok) break; // retry next run
-      posted++;
-      state.posted = [...(state.posted || []), e.match_id].slice(-30);
-    }
-    state.last = e.match_id; changed = true;
-  }
-  if (changed) await kv.put(GAME_POST_KEY, JSON.stringify(state));
-  return { posted, last: state.last };
-}
-
-// ?type=game_posts                     - status: webhook set?, last posted, the recent games and which qualify
-// ?type=game_posts&preview=<match_id>  - the exact message that game would post (nothing is sent)
-// ?type=game_posts&test=1              - sends the newest qualifying game to the webhook now, marked TEST (once per 10 min)
+// ?type=game_posts                 which message each of the last games is good for, and which of them are switched on. Nothing is sent from here
+// ?type=game_posts&preview=<id>    the message a game would get, as Discord gets it (or &preview=latest)
 async function handleGamePosts(url, env, ctx, headers) {
-  const kv = env.DEADLOCK_KV || env.KV;
-  const idx = await medalIndex(env, ctx, 0);
-  const hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL || env.NEW_GAME_WEBHOOK_URL;
-  const recent = [...(idx?.recent || [])].sort((a, b) => b.match_id - a.match_id);
-  const pv = url.searchParams.get("preview");
-  const wantPlain = url.searchParams.get("kind") === "new_game"; // &kind=new_game forces the plain new-game message
-  const pick = e => wantPlain ? { kind: "new_game", payload: buildNewGamePost(e, idx) } : (postForGame(e, idx, env) || { kind: "new_game", payload: buildNewGamePost(e, idx) });
-  if (pv) {
-    const e = pv === "latest" ? recent[0] : recent.find(x => String(x.match_id) === pv);
-    if (!e) return new Response(JSON.stringify({ error: `Match ${pv} isn't in the recent games list (it keeps the last 25 squad games).` }), { status: 404, headers });
-    const p = pick(e);
-    return new Response(JSON.stringify({ kind: p.kind, ...p.payload, botghost_variables: Object.fromEntries(botGhostVariables(p.kind, p.payload).map(x => [x.variable, x.value])) }), { headers });
-  }
-  if (url.searchParams.get("test") === "1") {
-    if (!hook && !viaBotGhost(env)) return new Response(JSON.stringify({ error: "No webhook yet - add BOTGHOST_WEBHOOK_URL + BOTGHOST_API_KEY (or GAME_POST_WEBHOOK_URL) as Worker secrets first." }), { status: 400, headers });
-    const last = Number((kv && await kv.get("game_posts:last_test")) || 0);
-    if (Date.now() - last < 10 * 60 * 1000) return new Response(JSON.stringify({ error: "A test was sent in the last 10 minutes - try again shortly." }), { status: 429, headers });
-    const e = wantPlain ? recent[0] : (recent.find(x => gamePostQualifies(x).any) || recent[0]);
-    if (!e) return new Response(JSON.stringify({ error: "No recent squad games to test with yet." }), { status: 404, headers });
-    const p = pick(e), payload = p.payload;
-    payload.content = "🧪 **TEST POST** (nobody was pinged)";
-    payload.allowed_mentions = { parse: [] };
-    const testHook = p.kind === "new_game" ? (env.NEW_GAME_WEBHOOK_URL || hook) : hook;
-    const ok = await sendGamePost(env, p.kind, testHook, payload);
-    if (kv) await kv.put("game_posts:last_test", String(Date.now()));
-    return new Response(JSON.stringify({ sent: ok, match_id: e.match_id }), { headers });
-  }
-  let state = null;
-  try { state = JSON.parse((kv && await kv.get(GAME_POST_KEY)) || "null"); } catch (e) {}
-  return new Response(JSON.stringify({
-    webhook_set: !!hook || viaBotGhost(env),
-    sending_via: viaBotGhost(env) ? "BotGhost webhook event (BOTGHOST_WEBHOOK_URL)" : hook ? "Discord channel webhook" : "nothing yet - no webhook secret set",
-    webhook_secret_used: env.GAME_POST_WEBHOOK_URL ? "GAME_POST_WEBHOOK_URL" : env.RANK_ALERT_WEBHOOK_URL ? "RANK_ALERT_WEBHOOK_URL (fallback)" : env.NEW_GAME_WEBHOOK_URL ? "NEW_GAME_WEBHOOK_URL" : null,
-    new_game_posts: env.NEW_GAME_POSTS === "off" ? "off (NEW_GAME_POSTS = off)" : `on${env.NEW_GAME_WEBHOOK_URL ? " - own channel (NEW_GAME_WEBHOOK_URL)" : ""}`,
-    rules: `Every new squad game (Street Brawl not included) gets one post. A plain "new game" message (who played, who with, nobody pinged) - or, if someone rates ${houseRule("s_tier")}+ (S- or better) or unlocks a Rare / Legendary, the special post instead (Rare pings the player, Legendary pings @everyone). Checked every cron run (~10 min).`,
-    last_checked_match: state?.last ?? null,
-    recently_posted: state?.posted ?? [],
-    recent_games: recent.slice(0, 10).map(e => {
-      const q = gamePostQualifies(e);
-      return { match_id: e.match_id, when: e.start ? new Date(e.start * 1000).toUTCString() : null,
-        players: e.rows.map(r => `${SQUAD_MAP[r.id]} ${Number(r.rating).toFixed(1)}`).join(", "),
-        together: squadTogether(e).short,
-        post: q.any ? `special (${[q.legendary && "Legendary", q.rare && "Rare", q.s_tier && "S-tier"].filter(Boolean).join(" + ")})` : env.NEW_GAME_POSTS === "off" ? "none" : "new game" };
-    })
-  }), { headers: { ...headers, "Cache-Control": "no-store" } });
+  const [idx, B] = await Promise.all([medalIndex(env, ctx, 0), siteBook(env)]), recent = [...(idx?.recent || [])].sort((a, b) => b.match_id - a.match_id), pv = url.searchParams.get("preview"), out = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...headers, "Cache-Control": "no-store" } });
+  if (pv) { const e = pv === "latest" ? recent[0] : recent.find(x => String(x.match_id) === pv); if (!e) return out({ error: `Match ${pv} isn't in the recent games list (it keeps the last 25 squad games).` }, 404); const kind = gameNews(e)[0]; return out({ kind, ...wirePost(kind, B.posts?.[kind], wireGame(e, idx, kind)) }); }
+  return out({ sending: !!B.hooked, switched_on: Object.keys(WIRE).filter(k => newsSince(B, k)), rules: `One message a game, the first of these that's switched on in the office and fits: a legendary medal, a rare medal, a rating of ${houseRule("s_tier")}% or more, a rating of ${houseRule("low_tier")}% or less, any other game. Looked at every ten minutes.`,
+    recent_games: recent.slice(0, 10).map(e => ({ match_id: e.match_id, when: e.start ? new Date(e.start * 1000).toUTCString() : null, players: e.rows.map(r => `${wkName(r.id)} ${wirePct(num(r.rating))}`).join(", "), together: squadTogether(e).short, good_for: gameNews(e)[0], would_send: gameNews(e).find(k => newsSince(B, k)) || null })) });
 }
 
 
@@ -8476,28 +8229,20 @@ function buildWeeklyPost(rep, origin = PUBLIC_ORIGIN, stamp = 0) {
   };
 }
 
-// cron: posts last week's report once, an hour after the Friday checkpoint (late games get scanned first)
-async function runWeeklyPost(env, ctx, idx) {
-  const kv = env.DEADLOCK_KV || env.KV;
-  const hook = env.WEEKLY_WEBHOOK_URL || env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL;
-  if (!kv || (!hook && !viaBotGhost(env)) || env.WEEKLY_POSTS === "off") return { skipped: true };
-  const lastFri = getLastFridayCheckpointSeconds(), now = Date.now() / 1000;
-  if (now - lastFri < 3600 || now - lastFri > 36 * 3600) return { waiting: true };
-  let state = null;
-  try { state = JSON.parse((await kv.get(WEEKLY_POST_KEY)) || "null"); } catch (e) {}
-  if (state?.posted_for === lastFri) return { already: true };
-  const log = await seedWeekLog(env, ctx, idx);
-  if (!log.seed?.done) return { seeding: log.seed };
-  const rep = await buildWeeklyReport(env, ctx, "last");
-  const ok = await sendGamePost(env, "weekly", hook, buildWeeklyPost(rep, PUBLIC_ORIGIN, lastFri));
-  if (ok) await kv.put(WEEKLY_POST_KEY, JSON.stringify({ posted_for: lastFri, summary: rep.summary, prev_summary: state?.posted_for === lastFri - WEEK_S ? state.summary : (state?.summary ?? null) }));
-  return { posted: ok };
+// cron: an hour after the Friday checkpoint, when the late games are in. The week's totals are written down once, so the next report can compare
+// itself with them, and the paper goes out to Discord (when teacup switched it on before it was due)
+async function newsWeekly(env, ctx, idx) {
+  const kv = env.DEADLOCK_KV || env.KV, lastFri = getLastFridayCheckpointSeconds(), now = Date.now() / 1000; if (!kv || now - lastFri < 3600 || now - lastFri > 36 * 3600) return;
+  let state = null; try { state = JSON.parse((await kv.get(WEEKLY_POST_KEY)) || "null"); } catch (e) {}
+  const on = newsSince(await siteBook(env), "weekly"), key = `weekly:${lastFri}`, due = on && on <= lastFri + 3600 && (await wireAsk(env, { a: "fresh", keys: [key] })).keys?.length; if (state?.posted_for === lastFri && !due) return;
+  if (!(await seedWeekLog(env, ctx, idx)).seed?.done) return; const rep = await buildWeeklyReport(env, ctx, "last");
+  if (state?.posted_for !== lastFri) await kv.put(WEEKLY_POST_KEY, JSON.stringify({ posted_for: lastFri, summary: rep.summary, prev_summary: state?.summary ?? null }));
+  if (due) { const r = await wireAsk(env, { a: "send", kind: "weekly", key, x: wireWeekly(rep, PUBLIC_ORIGIN, lastFri) }); if (r.error) log("NEWS", `weekly: ${r.error}`); }
 }
 
 // ?type=weekly_report                    - last week's report (text for the bot + image links)
 // ?type=weekly_report&week=current       - this week so far
 // ?type=weekly_report&player=zes         - one player's week
-// ?type=weekly_report&test=1             - send last week's report to the channel now, marked TEST (once per 10 min)
 async function handleWeeklyReport(url, env, ctx, headers) {
   const which = url.searchParams.get("week") === "current" ? "current" : "last";
   const rep = await buildWeeklyReport(env, ctx, which);
@@ -8509,17 +8254,6 @@ async function handleWeeklyReport(url, env, ctx, headers) {
     return new Response(JSON.stringify(weeklyPlayerView(rep, id, url.origin)), { headers: { ...headers, "Cache-Control": "no-store" } });
   }
   const post = buildWeeklyPost(rep, url.origin, stamp);
-  if (url.searchParams.get("test") === "1") {
-    const kv = env.DEADLOCK_KV || env.KV;
-    const hook = env.WEEKLY_WEBHOOK_URL || env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL;
-    if (!hook && !viaBotGhost(env)) return new Response(JSON.stringify({ error: "No webhook set yet." }), { status: 400, headers });
-    const last = Number((kv && await kv.get("weekly_post:last_test")) || 0);
-    if (Date.now() - last < 10 * 60 * 1000) return new Response(JSON.stringify({ error: "A test was sent in the last 10 minutes - try again shortly." }), { status: 429, headers });
-    post.content = "🧪 **TEST POST**";
-    const ok = await sendGamePost(env, "weekly", hook, post);
-    if (kv) await kv.put("weekly_post:last_test", String(Date.now()));
-    return new Response(JSON.stringify({ sent: ok }), { headers });
-  }
   const { players, awards, funny_awards, ...rest } = rep;
   const imgs = weeklyImageUrls(which, url.origin, stamp);
   return new Response(JSON.stringify({
@@ -9936,7 +9670,7 @@ function buildMedalCase(idx) {
 }
 
 // Website build number: changes when only the website changes (the data caches keep their version).
-const SITE_BUILD = "125";
+const SITE_BUILD = "126";
 
 // =====================================================================================
 // MEMORIES: squad clips and pictures, kept in R2 (binding MEMORIES, bucket fairfax-memories).
@@ -10099,6 +9833,7 @@ async function handleMemories(mode, request, url, env) {
       const put = await bucket.put(`m/${id}/poster.jpg`, request.body, { httpMetadata: { contentType: "image/jpeg" } });
       const now2 = Math.floor(Date.now() / 1000);
       await memUpdateIndex(bucket, idx => { const p = idx.posts.find(x => x.id === id); if (!p) return false; p.poster = true; p.poster_size = put?.size || size; if (swap) p.cover_v = now2; });
+      if (!swap) env.CTX?.waitUntil(newsMemory(env, { ...post, poster: true }).catch(e => log("NEWS ERR", e.message)));
       return memJson({ ok: true, cover_v: swap ? now2 : undefined });
     }
     if (mode === "memory_delete") {
@@ -10398,6 +10133,7 @@ async function previewOf(url, env, ctx) {
     const b = await siteTimeout(findBuild(parts[1], env, ctx).catch(() => null), 4000, null); if (!b) return null;
     return { ...base, title: `${b.name} · ${heroName(b.hero)} build`, desc: `${b.by ? `By ${b.by}. ` : ""}${countItems(b)} items${b.ab.length ? ", with the ability order" : ""}. ${b.desc}`.trim().slice(0, 240), image: posterImageUrl(PUBLIC_ORIGIN, `type=build_svg&id=${b.id}&e=${b.upd}`, 0, { bucketMs: 864e5 * 30 }) };
   }
+  if (top === "memories" && parts[1]) { const p = env.MEMORIES && (await siteTimeout(memReadIndex(env.MEMORIES), 3000, null))?.idx.posts.find(x => x.id === parts[1]); return p ? { ...base, title: `${p.title || (p.kind === "video" ? "A clip" : "A picture")} · Fairfax memories`, desc: `${p.by ? `Put up by ${p.by}. ` : ""}${(p.with || []).length ? `With ${joinNames(p.with)}.` : ""}`.trim() || "The squad's clips and screenshots.", ...(p.poster ? { image: `${PUBLIC_ORIGIN}/?type=memory_file&id=${p.id}&part=poster` } : {}) } : null; }
   if (top === "play") return { ...base, title: "Party games · Fairfax", desc: "Code Name, Imposter, Wavelength and Whose game?, right in the browser. Guests welcome." };
   if (top === "yearbook" || top === "almanac") {
     const own = /^20\d\d$/.test(parts[1] || ""), year = almanacYear(own ? parts[1] : null), rest = String(parts[own ? 2 : 1] || "").toLowerCase(), nm = Object.values(SQUAD_MAP).find(v => v.toLowerCase() === rest), over = Date.now() / 1000 >= closesAt(year);
@@ -10426,7 +10162,7 @@ async function previewOf(url, env, ctx) {
   }
   return null;
 }
-const OWN_PATH = /^\/(auth|assets|a|i|wavelength\/(rooms|cards|ws)|snowballs|winter\/settings|play\/cards|yearnotes|site\/(admin|file)|robots\.txt|manifest\.webmanifest)(\/|$)/;   // not pages
+const OWN_PATH = /^\/(auth|assets|a|i|wavelength\/(rooms|cards|ws)|snowballs|winter\/settings|play\/(cards|log)|yearnotes|site\/(admin|file)|robots\.txt|manifest\.webmanifest)(\/|$)/;   // not pages
 // what a page is going to ask for: named in the page's head, so the browser fetches it while the script is still on its way.
 // A browser that has been here before shows what it kept (ffx_k) and only asks whether there's news.
 const PAGE_DATA = { "": ["type=site_data", "type=medal_case", "type=memories", ...Object.values(SQUAD_MAP).map(n => `type=history_all&player=${encodeURIComponent(n)}`)], games: ["type=site_data"], medals: ["type=site_data", "type=medal_case"], weekly: ["type=site_data", "type=weekly_report"],
@@ -10564,9 +10300,13 @@ export default {
     const cronStartedAt = Date.now();
     await applyMedalItems(env);
     await ensureOfficialHeroArt(env, ctx);
-    // new squad games -> badge index -> automatic Discord posts (S-tier / Rare / Legendary)
-    let cronIdx = null;
-    try { const idx = await updateBadgeIndex(env, ctx, 0); cronIdx = idx; await ledgerFill(env, idx); await runGamePosts(env, ctx, await medalIndex(env, ctx).catch(() => idx)); await runWeeklyPost(env, ctx, idx); try { await runMilestonePosts(env, ctx); } catch (e) { log("MILESTONE ERR", e.message); } try { await runAlmanacPost(env, ctx); } catch (e) { log("ALMANAC POST ERR", e.message); } await warmHistoryForNewGames(env, ctx, idx); await prefillImageSlots(env); } catch (e) { log("GAME POST ERR", e.message); }
+    // new squad games -> the medal index -> news for Discord (whatever teacup switched on)
+    let cronIdx = null; const each = async (what, f) => { try { await f(); } catch (e) { log(`${what} ERR`, e.message); } };
+    await each("INDEX", async () => { cronIdx = await updateBadgeIndex(env, ctx, 0); await ledgerFill(env, cronIdx); });
+    if (cronIdx) {
+      await each("NEWS", async () => newsGames(env, await medalIndex(env, ctx).catch(() => cronIdx))); await each("NEWS", () => newsWeekly(env, ctx, cronIdx)); await each("NEWS", () => newsMilestones(env, ctx)); await each("NEWS", () => newsYearbook(env, ctx)); await each("NEWS", () => newsMemories(env));
+      await each("HISTORY", () => warmHistoryForNewGames(env, ctx, cronIdx)); await each("PICTURES", () => prefillImageSlots(env));
+    }
     log("CRON", "Initiating master background cache refresh...");
 
     let tasksOk = 0, tasksFailed = 0, cronError = null;
@@ -10595,7 +10335,7 @@ export default {
           const normalized = normalizeRankData(rankRaw, null);
           const history = await appendRankHistorySnapshot(id, normalized, env);
           await updateSeasonPeak(id, normalized, env);
-          await maybeAnnounceRankChange(id, history, env);
+          await newsRank(env, id, history, cronIdx).catch(e => log("NEWS ERR", e.message));
         }
 
         if (historyRes.data) {
@@ -10744,6 +10484,11 @@ export default {
       if (request.method === "POST" && u && !await allowed(env, "notes", u)) return new Response(JSON.stringify({ error: NOT_YOURS }), { status: 403, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
       const r = await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/yearnotes", { method: "POST", body: JSON.stringify({ text: body.text, hand: body.hand, ink: body.ink, year, write: request.method === "POST", who: u?.name || null }) }), j = await r.json();
       return new Response(JSON.stringify({ ...j, you: u?.name || null }), { status: r.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+    }
+    // "Whose game?" runs on the page alone and says how it went, for the guest book. Who that was is read from the cookie
+    if (url.pathname === "/play/log" && env.WAVE) {
+      const out = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }), from = request.headers.get("Origin"); if (request.method !== "POST") return out({ error: "Use POST." }, 405); if (from && new URL(from).host !== url.host) return out({ error: "That came from another site." }, 403);
+      const b = await request.json().catch(() => ({})), who = await whoIs(request, env); return out(await visitorsAsk(env, { a: "quiz", who, run: String(b.run || ""), d: { q: b.q, ok: b.ok, pts: b.pts } }));
     }
     if (url.pathname.startsWith("/play/cards") && env.WAVE) {
       const lobby = env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)), pic = /^\/play\/cards\/pic\/([a-z0-9]{1,16})\.\d+$/.exec(url.pathname)?.[1];
@@ -12317,10 +12062,9 @@ async function handleDiscordImages(mode, url, env, ctx, headers) {
 }
 // ---- milestone posts: the bot celebrates round numbers on its own (cron), with their own picture ----
 //   ?type=milestone_image&player=zes&key=wins&at=600&match=123   (+ _svg)   the card
-// Steps for posts are bigger than the site's, so the channel gets the big ones only. MILESTONE_POSTS = "off" stops them.
+// Steps for posts are bigger than the site's, so the channel gets the big ones only.
 const MS_POST_STEPS = { games: 100, wins: 100, k: 1000, a: 2000, hours: 100, mvp: 25, souls: 1e7 };
 const MS_UNIT = { games: "games", wins: "wins", k: "kills", a: "assists", hours: "hours", mvp: "MVPs", souls: "souls" };
-const MS_POST_KEY = "milestone_posts:v1";
 function msCrossings(rows, sinceS) {
   const asc = rows.slice().sort((a, b) => a.start - b.start), out = [];
   for (const [key, step] of Object.entries(MS_POST_STEPS)) {
@@ -12354,54 +12098,77 @@ async function buildMilestoneSvg(id, key, at, matchId, env, ctx) {
     + T(rx + 280, y + hgt - 50, r ? cut(`${hero[0] || "?"} · ${r.k}/${r.d}/${r.a}${r.rating != null ? ` · ${r.rating.toFixed(1)}%` : ""}`, 26) : "—", { anchor: "middle", size: 38, fill: K.white });
   return kit.finish(s);
 }
-// New Year: the first cron run of January posts last year's Almanac to the channel, once (one KV write).
-// ALMANAC_POST = off stops it. Goes through the same BotGhost event as the site's "Post to Discord".
-async function runAlmanacPost(env, ctx) {
-  const kv = env.DEADLOCK_KV || env.KV, hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL;
-  if (!kv || (!hook && !viaBotGhost(env)) || env.ALMANAC_POST === "off") return { skipped: true };
-  const d = new Date(Date.now() + LOCAL_TZ_OFFSET_S * 1000);
-  if (d.getUTCMonth() !== 0 || d.getUTCDate() > 7) return { skipped: "not New Year" };
-  const year = d.getUTCFullYear() - 1, key = `almanac_post:${year}`;
-  if (await kv.get(key)) return { done: true };
-  const c = await discordCard("almanac", new URLSearchParams(`year=${year}`), env, ctx, PUBLIC_ORIGIN);
-  if (c.error) return { error: c.error };
-  const ok = await sendGamePost(env, "share", hook, { content: "", allowed_mentions: { parse: [] }, embeds: [{ title: c.title, url: c.url, description: `The book of ${year} is closed and on the shelf. Take it down and read what everyone wrote in it.\n\n${c.description}`, color: c.color, image: { url: c.image },
-    footer: { text: `Happy new year from the ledger · ${c.footer}` }, timestamp: new Date().toISOString() }] }, "almanac");
-  if (ok) await kv.put(key, "1", { expirationTtl: 60 * 86400 });
-  return { posted: ok };
+// ---- the rest of the news for Discord (see NEWS FOR DISCORD) ----
+function wireMilestone(id, c, heroes, origin = PUBLIC_ORIGIN) {
+  const name = SQUAD_MAP[id], r = c.r, hero = heroes?.[r.hero]?.[0] || "?";
+  return { v: { player: name, number: c.key === "souls" ? `${Math.round(c.at / 1e6)}M` : Math.round(c.at).toLocaleString("en-US"), what: MS_UNIT[c.key], hero, kda: `${num(r.k)}/${num(r.d)}/${num(r.a)}`, rating: r.rating != null ? wirePct(r.rating) : "", result: wireResult(r), length: fmtTime(num(r.dur)) },
+    url: `${SITE_ORIGIN}/match/${r.id}/${name.toLowerCase()}`, pic: [posterImageUrl(origin, `type=milestone_svg&player=${encodeURIComponent(name)}&key=${c.key}&at=${c.at}&match=${r.id}`, 0, { bucketMs: 864e5 * 365 })], at: r.start, who: [SQUAD_DISCORD_IDS[id]].filter(Boolean) };
 }
-async function runMilestonePosts(env, ctx) {
-  const kv = env.DEADLOCK_KV || env.KV, hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL;
-  if (!kv || (!hook && !viaBotGhost(env)) || env.MILESTONE_POSTS === "off") return { skipped: true };
-  const since = Date.now() / 1000 - 2 * 86400, found = [];
-  // stored lists (with the scanned games merged in): a live list for all five every 10 minutes would use up
-  // deadlock-api's hourly limit and leave nothing for people opening a "last game"
-  for (const id of squadIds) { const h = await hxRowsFor(id, env, ctx, false).catch(() => null); if (h) for (const c of msCrossings(h.rows, since)) found.push({ id, ...c, hero: h.heroes[c.r.hero] || [] }); }
-  const keyOf = x => `${x.id}:${x.key}:${x.at}`;
-  let state = null; try { state = JSON.parse((await kv.get(MS_POST_KEY)) || "null"); } catch (e) {}
-  if (!state) { await kv.put(MS_POST_KEY, JSON.stringify({ done: found.map(keyOf) })); return { baseline: found.length }; } // first run: nothing old gets posted
-  // a milestone that was posted but isn't reached by today's count (SamaBv's "1,000 games", Dec 2026)
-  // comes off the done list, so it posts again on the day it really happens
-  const totals = {};
-  for (const id of squadIds) { const h = await hxRowsFor(id, env, ctx, false).catch(() => null); if (h) totals[id] = Object.fromEntries(Object.keys(MS_UNIT).map(k => [k, h.rows.reduce((t, r) => t + dcMsVal(k, r), 0)])); }
-  const before = state.done.length;
-  state.done = state.done.filter(k => { const [id, key, at] = k.split(":"); const tot = totals[id]?.[key]; return tot == null || tot >= Number(at); });
-  if (state.done.length !== before) await kv.put(MS_POST_KEY, JSON.stringify(state));
-  const fresh = found.filter(x => !state.done.includes(keyOf(x))).sort((a, b) => a.r.start - b.r.start);
-  if (!fresh.length) return { posted: 0 };
-  let posted = 0;
-  for (const x of fresh.slice(0, 2)) {
-    const name = SQUAD_MAP[x.id], unit = MS_UNIT[x.key], big = x.key === "souls" ? `${Math.round(x.at / 1e6)}M` : Math.round(x.at).toLocaleString("en-US");
-    const image = posterImageUrl(PUBLIC_ORIGIN, `type=milestone_svg&player=${encodeURIComponent(name)}&key=${x.key}&at=${x.at}&match=${x.r.id}`, 0, { bucketMs: 864e5 * 365 });
-    const ok = await sendGamePost(env, "milestone", hook, { content: "", allowed_mentions: { parse: [] }, embeds: [{ title: `🎉 ${name} hit ${big} ${unit}`, url: `${SITE_ORIGIN}/match/${x.r.id}/${name.toLowerCase()}`,
-      description: `In a ${x.r.won ? "win" : "loss"} as **${x.hero[0] || "?"}** · ${x.r.k}/${x.r.d}/${x.r.a}${x.r.rating != null ? ` · ${x.r.rating.toFixed(1)}%` : ""}`, color: 0xD4A62A, image: { url: image },
-      footer: { text: "Milestones · Fairfax" }, timestamp: new Date(x.r.start * 1000).toISOString() }] });
-    if (!ok) break;
-    posted++; state.done.push(keyOf(x));
+// The lists as they're stored: live ones for all five every ten minutes would use up deadlock-api's hourly limit and leave nothing for people
+// opening a "last game". A milestone can be told once more after two weeks: should today's count turn out to have been short of it
+// (SamaBv's "1,000 games", December 2026), it's still news on the day it really happens
+async function newsMilestones(env, ctx) {
+  const on = newsSince(await siteBook(env), "milestone"), since = Math.max(on, Date.now() / 1000 - 2 * 86400), found = []; if (!on) return;
+  for (const id of squadIds) { const h = await hxRowsFor(id, env, ctx, false).catch(() => null); if (h) for (const c of msCrossings(h.rows, since - 7200)) if (c.r.start + num(c.r.dur) > since) found.push({ id, c, h, key: `ms:${id}:${c.key}:${c.at}` }); }
+  found.sort((a, b) => a.c.r.start - b.c.r.start); if (!found.length) return; const { keys = [] } = await wireAsk(env, { a: "fresh", keys: found.map(x => x.key), again: 14 * 864e5 });
+  for (const x of found.filter(x => keys.includes(x.key)).slice(0, 2)) { const r = await wireAsk(env, { a: "send", kind: "milestone", key: x.key, again: 14 * 864e5, x: wireMilestone(x.id, x.c, x.h.heroes) }); if (r.error) { log("NEWS", `${x.key}: ${r.error}`); break; } }
+}
+const wireYearbook = (A, origin = PUBLIC_ORIGIN, stamp = 0) => ({ v: { year: String(A.year), games: fmtNum(A.squad.games), won: fmtNum(A.squad.wins), lost: fmtNum(A.squad.losses), hours: fmtNum(Math.round(A.squad.hours)), awards: (A.awards || []).slice(0, 6).map(a => { const d = wireWords(a.detail); return `**${a.title}**: ${joinNames(a.who)}, ${String(a.big).replace(/ (W|L|MVP)$/, "")}${d ? `${/^[a-z]/.test(d) ? " " : ", "}${d}` : ""}`; }).join("\n") },
+  url: `${SITE_ORIGIN}/yearbook${A.year === almanacYear() ? "" : `/${A.year}`}`, pic: [posterImageUrl(origin, `type=almanac_svg&year=${A.year}`, stamp, { bucketMs: 3600000 })] });
+// the book of last year, in the week after it was closed
+async function newsYearbook(env, ctx) {
+  const on = newsSince(await siteBook(env), "yearbook"), now = Date.now() / 1000, year = new Date(Date.now() + LOCAL_TZ_OFFSET_S * 1000 - 8 * 864e5).getUTCFullYear(), shut = closesAt(year); if (!on || on > shut || now < shut || now > shut + 7 * 86400) return;
+  const key = `book:${year}`; if (!(await wireAsk(env, { a: "fresh", keys: [key] })).keys?.length) return; const r = await wireAsk(env, { a: "send", kind: "yearbook", key, x: { ...wireYearbook(await buildAlmanac(year, env, ctx)), at: shut } }); if (r.error) log("NEWS", `${key}: ${r.error}`);
+}
+// a memory: its cover (or the picture itself), who's in it, and the way to it
+function wireMemory(p, origin = PUBLIC_ORIGIN) {
+  const others = (p.with || []).filter(n => n !== p.by), idOf = n => Object.keys(SQUAD_MAP).find(id => SQUAD_MAP[id] === n), file = `${origin}/?type=memory_file&id=${p.id}`, own = p.kind === "image" && num(p.size) < 7e6 && (p.type === "image/gif" || !p.poster);
+  return { v: { player: p.by || "Somebody", memory: p.title ? `“${wirePlain(p.title)}”` : p.kind === "video" ? "a new clip" : "a new picture", with: others.length ? `With ${joinNames(others)}.` : "", day: p.when ? `From ${wireDay(p.when)}.` : "" },
+    url: `${SITE_ORIGIN}/memories/${p.id}`, pic: own ? [file] : p.poster ? [`${file}&part=poster`] : [], at: p.at, who: [...new Set([p.by, ...(p.with || [])])].map(n => SQUAD_DISCORD_IDS[idOf(n)]).filter(Boolean) };
+}
+async function newsMemory(env, p) { const on = newsSince(await siteBook(env), "memory"); if (!on || p.at < on) return; const r = await wireAsk(env, { a: "send", kind: "memory", key: `mem:${p.id}`, x: wireMemory(p) }); if (r.error) log("NEWS", `memory ${p.id}: ${r.error}`); }
+// (told as soon as its cover is in. When no cover ever came, the cron does it a few minutes later)
+async function newsMemories(env) {
+  const on = newsSince(await siteBook(env), "memory"), now = Date.now() / 1000; if (!on || !env.MEMORIES) return; const { idx } = await memReadIndex(env.MEMORIES), L = idx.posts.filter(p => p.at >= Math.max(on, now - NEWS_OLD) && p.at < now - 300); if (!L.length) return;
+  const { keys = [] } = await wireAsk(env, { a: "fresh", keys: L.map(p => `mem:${p.id}`) }); for (const p of L.filter(p => keys.includes(`mem:${p.id}`)).slice(0, 3)) await newsMemory(env, p);
+}
+// somebody sat down at a party game
+const TABLE_ART = { codename: "Wraith_Gloat", imposter: "Mina_Gloat", wavelength: "Sinclair_Gloat" }, TABLE_NAME = { codename: "Code Name", imposter: "Imposter", wavelength: "Wavelength", whose: "Whose game?" };
+const TABLE_LINE = { codename: "Two teams, 25 cards, one assassin. It takes four.", imposter: "Everybody knows the secret hero but one. Find the one who's faking it.", wavelength: "One of you knows the spot. Turn your needle to where you think they mean." };
+const wireTable = (game, code, who, home) => ({ v: { player: who, game: TABLE_NAME[game], line: TABLE_LINE[game], table: code }, url: `${home}/${game}/${encodeURIComponent(code)}`, thumb: `${home}${ART}${TABLE_ART[game]}.webp`, at: Math.floor(Date.now() / 1000) });
+// what one of the five sends from a page
+const wireShare = (c, who) => ({ v: { title: wireWords(c.title), text: wireWords(c.description), player: who }, url: c.url, pic: [c.image, c.image_2].filter(Boolean), c: c.color != null ? `#${Number(c.color).toString(16).padStart(6, "0")}` : "", at: Math.floor(Date.now() / 1000) });
+// who a message comes from: Fairfax and the site's own little picture, or what teacup gave it
+const wireSender = (f, home) => ({ n: f?.n || WIRE_FROM, pic: f?.pic ? `${home}/site/file/${f.pic.slice(4)}` : `${home}${ART}icon-512.png` });
+// the pictures go along with a message (server/post.mjs): from the image service, or straight out of the gallery
+async function wirePicture(env, address) {
+  const u = new URL(address), id = u.searchParams.get("id") || "";
+  if (u.searchParams.get("type") === "memory_file" && env.MEMORIES) { const p = (await memReadIndex(env.MEMORIES)).idx.posts.find(x => x.id === id), part = u.searchParams.get("part") === "poster", o = p && await env.MEMORIES.get(part ? `m/${p.id}/poster.jpg` : p.key); return o ? { b: await o.arrayBuffer(), type: part ? "image/jpeg" : p.type } : null; }
+  const r = await siteTimeout(fetch(address, { cf: { cacheTtl: 3600 } }), 30000, null); return r?.ok ? { b: await r.arrayBuffer(), type: String(r.headers.get("Content-Type") || "").split(";")[0] } : null;
+}
+// The office shows every message filled in with something that really happened: the last time there was news like that. { x, of: what it is }
+async function wireSample(kind, env, ctx, origin) {
+  const idx = await medalIndex(env, ctx), recent = [...(idx?.recent || [])].filter(e => e.start && !e.off).sort((a, b) => b.match_id - a.match_id), said = e => `${squadTogether(e).short}, ${wireDay(e.start)}`, hist = () => Promise.all(squadIds.map(id => hxRowsFor(id, env, ctx, false).catch(() => null)));
+  if (NEWS_GAMES.includes(kind)) {
+    let e = recent.find(e => gameNews(e).includes(kind) && (kind !== "game" || gameNews(e).length === 1)) || (kind === "game" ? recent[0] : null);
+    if (!e) {   // longer ago than the last games: put together again from everybody's own history
+      const H = await hist(), entry = mid => { const rows = squadIds.map((id, i) => { const r = H[i]?.rows.find(r => r.id === String(mid)); return r && { id, hero_id: r.hero, k: r.k, d: r.d, a: r.a, rating: r.rating, won: r.won ? 1 : 0, ns: r.ns ? 1 : 0, start: r.start, dur: r.dur, new: BADGES_V2.filter(b => String(idx?.firsts?.[id]?.[b.id]?.[0]) === String(mid)).map(b => b.id) }; }).filter(Boolean); return rows.length ? { match_id: num(mid), start: rows[0].start, dur_s: rows[0].dur, rows } : null; };
+      const L = kind === "legendary" || kind === "rare" ? squadIds.flatMap(id => BADGES_V2.filter(b => b.tier === kind && idx?.firsts?.[id]?.[b.id]).map(b => idx.firsts[id][b.id])).sort((a, b) => num(b[2]) - num(a[2])).map(f => f[0]) : H.flatMap(h => (h?.rows || []).filter(r => (r.mode === 0 || r.mode === 1) && !r.ns && !r.off && r.rating != null && (kind === "great" ? r.rating >= houseRule("s_tier") : r.rating <= houseRule("low_tier")))).sort((a, b) => b.start - a.start).map(r => r.id);
+      for (const mid of L.slice(0, 5)) if ((e = entry(mid))) break;
+    }
+    return e ? { x: wireGame(e, idx, kind, origin), of: said(e) } : null;
   }
-  state.done = state.done.slice(-300);
-  if (posted) await kv.put(MS_POST_KEY, JSON.stringify(state));
-  return { posted };
+  if (kind === "rank") {
+    const kv = env.DEADLOCK_KV || env.KV, all = []; for (const id of squadIds) { let h = []; try { h = JSON.parse((await kv.get(`rank_history:${id}`)) || "[]").filter(realRankSnap); } catch (e) {} for (let i = 1; i < h.length; i++) if (rankMoved(h[i - 1], h[i])) all.push([id, h[i - 1], h[i]]); }
+    const last = all.sort((a, b) => b[2].ts - a[2].ts)[0]; return last ? { x: wireRank(...last, idx, origin), of: `${wkName(last[0])}, ${wireDay(last[2].ts / 1000)}` } : null;
+  }
+  if (kind === "milestone") { const H = await hist(), last = H.flatMap((h, i) => h ? msCrossings(h.rows, Date.now() / 1000 - 200 * 86400).map(c => ({ id: squadIds[i], c, h })) : []).sort((a, b) => b.c.r.start - a.c.r.start)[0]; return last ? { x: wireMilestone(last.id, last.c, last.h.heroes, origin), of: `${wkName(last.id)}, ${wireDay(last.c.r.start)}` } : null; }
+  if (kind === "weekly") { const rep = await buildWeeklyReport(env, ctx, "last"); return { x: wireWeekly(rep, origin, getLastFridayCheckpointSeconds()), of: "Last week's paper" }; }
+  if (kind === "yearbook") { const A = await buildAlmanac(almanacYear(), env, ctx); return { x: { ...wireYearbook(A, origin, picStamp(idx)), at: Math.floor(Date.now() / 1000) }, of: Date.now() / 1000 < closesAt(A.year) ? `The book of ${A.year} so far` : `The book of ${A.year}` }; }
+  if (kind === "memory") { const p = env.MEMORIES ? (await memReadIndex(env.MEMORIES)).idx.posts.sort((a, b) => b.at - a.at)[0] : null; return p ? { x: wireMemory(p, origin), of: `The newest one, by ${p.by || "somebody"}` } : null; }
+  if (kind === "table") return { x: wireTable("imposter", "SQUAD", SQUAD_MAP[ADMIN_ACCOUNT], origin), of: "An example" };
+  if (kind === "share") { const c = await discordCard("player", new URLSearchParams({ player: SQUAD_MAP[ADMIN_ACCOUNT] }), env, ctx, origin); return c.error ? null : { x: wireShare(c, SQUAD_MAP[ADMIN_ACCOUNT]), of: "“Post teacup's card” on teacup's page" }; }
+  return null;
 }
 // One message for any part of the site: the same fields whether the site posts it or a BotGhost command asks for it.
 // ============================================================
@@ -12682,11 +12449,17 @@ async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
       week: [`type=week_svg&player=${p.q}${cur ? "&week=current" : ""}`, `📅 ${p.name}'s week${cur ? " so far" : ""}`, `/p/${p.name.toLowerCase()}/week`],
       medals: [`type=badge_svg&player=${p.q}&page=1`, `🎖️ ${p.name}'s medal case`, `/p/${p.name.toLowerCase()}/album`],
       history: [`type=history_svg&player=${p.q}&page=1`, `📜 ${p.name}'s last games`, `/p/${p.name.toLowerCase()}`] }[card];
-    return out({ title: m[1], description: "", image: card === "history" ? posterImageUrl(origin, m[0], stamp, { bucketMs: 3600000, q: 82 }) : img(m[0]), url: SITE_ORIGIN + m[2], footer: "Fairfax squad ledger" });
+    const words = async () => {
+      if (card === "week") { const w = (await buildWeeklyReport(env, ctx, cur ? "current" : "last")).players[p.id]; return w?.games ? `**${w.games}** games, **${w.wins}** won and **${w.games - w.wins}** lost, **${w.avg.toFixed(1)}%** on average.` : "No games this week."; }
+      if (card === "medals") { const f = idx?.firsts?.[p.id] || {}, own = BADGES_V2.filter(b => f[b.id]), n = t => own.filter(b => b.tier === t).length; return `**${own.length}** of ${BADGES_V2.length} medals: **${n("legendary")}** legendary, **${n("rare")}** rare, **${n("uncommon")}** uncommon and **${n("common")}** common.`; }
+      const rows = (await hxRowsFor(p.id, env, ctx, false)).rows, some = card === "history" ? rows.slice().sort((a, b) => b.start - a.start).filter(r => (r.mode === 0 || r.mode === 1) && !r.off).slice(0, 20) : rows, S = dcSummary(some), pct = `${Math.round(S.wr * 100)}%`; if (!S.games) return "No games yet.";
+      return card === "history" ? `The last **${S.games}** games: **${pct}** won, **${S.rating.toFixed(1)}%** on average, **${S.k.toFixed(1)}** kills a game.` : `**${fmtNum(S.games)}** games, **${pct}** won, **${S.rating.toFixed(1)}%** on average. Best game **${S.best.toFixed(1)}%**, longest run **${S.streak}** wins in a row.`;
+    };
+    return out({ title: m[1], description: await siteTimeout(words(), 6000, "") || `Everything about ${p.name} on one card.`, image: card === "history" ? posterImageUrl(origin, m[0], stamp, { bucketMs: 3600000, q: 82 }) : img(m[0]), url: SITE_ORIGIN + m[2], footer: "Fairfax squad ledger" });
   }
   if (card === "board") {
     const b = String(q.get("board") || "squad").toLowerCase(); if (!POSTER_BOARDS[b] || b.startsWith("weekly_report") || b === "weekly_funny") return { error: "Unknown board." };
-    return out({ title: `📊 ${POSTER_BOARDS[b]}`, description: SITE_BOARD_SUB[b] || "", image: img(`type=leaderboard_svg&board=${b}`), url: `${SITE_ORIGIN}/boards/${b}`, footer: "Fairfax squad ledger" });
+    return out({ title: `📊 ${POSTER_BOARDS[b]}`, description: SITE_BOARD_SUB[b] || "How the five of us stand.", image: img(`type=leaderboard_svg&board=${b}`), url: `${SITE_ORIGIN}/boards/${b}`, footer: "Fairfax squad ledger" });
   }
   if (card === "weekly") {
     const which = q.get("week") === "current" ? "current" : "last", rep = await buildWeeklyReport(env, ctx, which), pl = buildWeeklyPost(rep, origin, which === "last" ? getLastFridayCheckpointSeconds() : stamp);
@@ -12745,7 +12518,8 @@ async function discordCard(card, q, env, ctx, origin = PUBLIC_ORIGIN) {
   }
   return { error: `Unknown card "${card}". Cards: match, player, week, medals, history, board, weekly, vs, pulse, records, whose, build, yearbook (or almanac).` };
 }
-const dcFields = c => ({ ...c, color: String(c.color ?? ""), color_int: c.color ?? null, color_hex: c.color != null ? "#" + Number(c.color).toString(16).padStart(6, "0").toUpperCase() : "" });
+// (a message with an empty text, small print or picture is refused by Discord as a whole, so a card always has all of them)
+const dcFields = c => ({ ...c, title: c.title || "Fairfax", description: c.description || "fairfaxstats.com", footer: c.footer || "Fairfax squad ledger", url: c.url || SITE_ORIGIN, image: c.image || `${SITE_ORIGIN}${ART}icon-512.png`, color: String(c.color ?? ""), color_int: c.color ?? null, color_hex: c.color != null ? "#" + Number(c.color).toString(16).padStart(6, "0").toUpperCase() : "" });
 async function handleDiscordCard(url, env, ctx, headers) {
   const c = await discordCard(String(url.searchParams.get("card") || "").toLowerCase(), url.searchParams, env, ctx, url.origin);
   if (c.error) return new Response(JSON.stringify(c), { status: 400, headers });
@@ -12754,27 +12528,14 @@ async function handleDiscordCard(url, env, ctx, headers) {
 async function handleDiscordPost(request, env, ctx, headers) {
   const bad = (status, error) => new Response(JSON.stringify({ error }), { status, headers: { ...headers, "Cache-Control": "no-store" } });
   if (request.method !== "POST") return bad(405, "Use POST.");
-  const u = await sessionUser(request, env);
-  if (!u) return bad(401, "Sign in with Discord to post to the squad's channel.");
-  const B = await siteBook(env); if (B.posts.share?.off) return bad(409, "Posting from the site is switched off for now."); if (!mayDo(B, "discord", u)) return bad(403, NOT_YOURS);
-  const hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL || env.NEW_GAME_WEBHOOK_URL;
-  if (!viaBotGhost(env) && !hook) return bad(400, "The bot's webhook isn't set up yet.");
-  const last = memoryCache.get(`dcpost:${u.id}`);
-  if (last && Date.now() - last < ruleOf(B, "share_wait") * 1000) return bad(429, `Easy - one post every ${ruleOf(B, "share_wait")} seconds.`);
-  const kv = env.DEADLOCK_KV || env.KV, dayKey = `dcpost:${new Date().toISOString().slice(0, 10)}`;
-  let today = 0; try { today = num(kv && await kv.get(dayKey)); } catch (e) {}
-  if (today >= ruleOf(B, "share_day")) return bad(429, `That's ${today} posts today - the bot is taking a break until tomorrow.`);
-  const body = await request.json().catch(() => ({}));
-  const q = new URLSearchParams(Object.entries(body || {}).filter(([, v]) => v != null && typeof v !== "object").map(([k, v]) => [k, String(v)]));
-  const c = await discordCard(String(body?.card || "").toLowerCase(), q, env, ctx, PUBLIC_ORIGIN);
-  if (c.error) return bad(400, c.error);
-  memoryCache.set(`dcpost:${u.id}`, Date.now());
-  const payload = { content: "", allowed_mentions: { parse: [] },
-    embeds: [{ title: c.title, url: c.url, description: c.description || undefined, color: c.color, image: { url: c.image }, footer: { text: `Posted by ${u.name} from fairfaxstats.com` }, timestamp: new Date().toISOString() },
-      ...(c.image_2 ? [{ color: c.color, image: { url: c.image_2 } }] : [])] };
-  const ok = await sendGamePost(env, c.kind === "weekly" ? "weekly" : "share", hook, payload, "share");
-  if (ok && kv) { try { await kv.put(dayKey, String(today + 1), { expirationTtl: 2 * 86400 }); } catch (e) {} }
-  return ok ? new Response(JSON.stringify({ posted: true, title: c.title }), { headers: { ...headers, "Cache-Control": "no-store" } }) : bad(502, "The bot didn't take it. Try again in a minute.");
+  const u = await sessionUser(request, env); if (!u) return bad(401, "Sign in with Discord to post to the squad's channel.");
+  const B = await siteBook(env), hook = isTestSite(env) ? readCookie(request, HOOK_COOKIE) : undefined; if (!mayDo(B, "discord", u)) return bad(403, NOT_YOURS);
+  if (!newsSince(B, "share")) return bad(409, "Posting from the site is switched off for now."); if (isTestSite(env) && !hook) return bad(409, "On the test site this only works in the browser the webhook was pasted in.");
+  const last = memoryCache.get(`dcpost:${u.id}`); if (last && Date.now() - last < ruleOf(B, "share_wait") * 1000) return bad(429, `Easy. One post every ${ruleOf(B, "share_wait")} seconds.`);
+  const body = await request.json().catch(() => ({})), q = new URLSearchParams(Object.entries(body || {}).filter(([, v]) => v != null && typeof v !== "object").map(([k, v]) => [k, String(v)]));
+  const c = await discordCard(String(body?.card || "").toLowerCase(), q, env, ctx, isTestSite(env) ? new URL(request.url).origin : PUBLIC_ORIGIN); if (c.error) return bad(400, c.error);
+  memoryCache.set(`dcpost:${u.id}`, Date.now()); const r = await wireAsk(env, { a: "send", kind: "share", key: `hand:${Date.now().toString(36)}:${u.name.toLowerCase()}`, x: wireShare(c, u.name), most: ruleOf(B, "share_day"), hook });
+  if (r.skip || r.error) memoryCache.delete(`dcpost:${u.id}`); return r.ok ? new Response(JSON.stringify({ posted: true, title: wireWords(c.title) }), { headers: { ...headers, "Cache-Control": "no-store" } }) : bad(r.status || 502, r.skip ? "Posting from the site is switched off for now." : r.error || "Discord didn't take it. Try again in a minute.");
 }
 
 // ============================================================
@@ -12786,6 +12547,7 @@ async function handleDiscordPost(request, env, ctx, headers) {
 // Needs: DISCORD_CLIENT_ID (wrangler.jsonc vars), secrets DISCORD_CLIENT_SECRET and SESSION_SECRET.
 // Until those exist, the site keeps working the old way (upload password).
 const SESSION_COOKIE = "ffx_s", SESSION_DAYS = 90, ADMIN_ACCOUNT = "1226015871"; // teacup
+const HOOK_COOKIE = "ffx_wh";   // the test site only: the webhook stays in the browser it was pasted in (see server/post.mjs)
 const authConfigured = env => !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET && env.SESSION_SECRET);
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const b64uText = s => b64u(new TextEncoder().encode(s));
@@ -12849,6 +12611,7 @@ async function handleAuth(request, url, env) {
   const back = (to, cookies = []) => { const h = new Headers({ Location: to, "Cache-Control": "no-store" }); cookies.forEach(c => h.append("Set-Cookie", c)); return new Response(null, { status: 302, headers: h }); };
   if (url.pathname === "/auth/me") {
     const u = await sessionUser(request, env), open = !!ruleOf(await siteBook(env), "guests"), g = u || !open ? null : await guestOf(request);
+    if (g && env.WAVE && Date.now() - num(memoryCache.get(`guest:${g.id}`)) > 36e5) { memoryCache.set(`guest:${g.id}`, Date.now()); env.CTX?.waitUntil(visitorsAsk(env, { a: "guest", who: g }).catch(() => {})); }   // somebody with a pass is back
     return new Response(JSON.stringify({ configured: authConfigured(env), user: u, guest: g, guests: open, test: isTestSite(env) ? Object.values(SQUAD_MAP) : undefined }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
   }
   const answer = (body, status = 200, cookies = []) => { const h = new Headers({ "Content-Type": "application/json", "Cache-Control": "no-store" }); cookies.forEach(c => h.append("Set-Cookie", c)); return new Response(JSON.stringify(body), { status, headers: h }); };
@@ -12861,7 +12624,8 @@ async function handleAuth(request, url, env) {
     let key = null; try { key = JSON.parse(unb64uText(readCookie(request, GUEST_COOKIE) || "")).k; } catch (e) {}
     if (!/^[\w-]{16,64}$/.test(key || "")) key = b64u(crypto.getRandomValues(new Uint8Array(18)));
     const cookie = `${GUEST_COOKIE}=${b64uText(JSON.stringify({ k: key, n: ok.name, h: hero, a: art }))}`;
-    return answer({ ok: true, guest: await guestOf(new Request("https://x/", { headers: { Cookie: cookie } })) }, 200, [`${cookie}; ${cookieAttrs(SESSION_DAYS * 86400)}`]);
+    const g = await guestOf(new Request("https://x/", { headers: { Cookie: cookie } })); if (g && env.WAVE) { memoryCache.set(`guest:${g.id}`, Date.now()); env.CTX?.waitUntil(visitorsAsk(env, { a: "guest", who: g, made: true }).catch(() => {})); }   // into the guest book
+    return answer({ ok: true, guest: g }, 200, [`${cookie}; ${cookieAttrs(SESSION_DAYS * 86400)}`]);
   }
   if (url.pathname === "/auth/test" && isTestSite(env)) {   // the test site's stand-in for Discord
     const b = await request.json().catch(() => ({})), nm = Object.values(SQUAD_MAP).find(n => n === b.as); if (!nm) return answer({ error: "Who?" }, 400);
@@ -13029,24 +12793,45 @@ async function handleOffice(request, env, ctx) {
     if (num(request.headers.get("Content-Length")) > 1.9e6) return out({ error: "That file is too heavy: 1.8 MB at most." }, 413);
     const r = await lobby.fetch(`https://wave/sitefile?name=${encodeURIComponent(url.searchParams.get("file").slice(0, 120))}`, { method: "POST", body: await request.arrayBuffer() }); return out(await r.json(), r.status);
   }
-  const b = request.method === "POST" ? await request.json().catch(() => ({})) : { a: "all" }, hook = env.GAME_POST_WEBHOOK_URL || env.RANK_ALERT_WEBHOOK_URL || env.NEW_GAME_WEBHOOK_URL, posting = viaBotGhost(env) || !!hook;
+  const b = request.method === "POST" ? await request.json().catch(() => ({})) : { a: "all" };
   if (b.a === "icon") { await ensureOfficialHeroArt(env, ctx); const r = await setPlayerIcon(env, { name: b.name, hero_id: b.hero_id, art: b.art }); memoryCache.delete("site_data:memo"); return out(r.body, r.status); }
-  if (b.a === "say") {   // teacup's own words in the squad's channel, said by the bot
-    const cut = (v, n) => String(v || "").trim().slice(0, n), title = cut(b.title, 250), text = cut(b.text, 3900), pic = /^own:[a-z0-9]+$/.test(b.image || "") ? `${SITE_ORIGIN}/site/file/${b.image.slice(4)}` : /^https:\/\/\S+$/.test(b.image || "") ? b.image : "";
-    if (!title && !text) return out({ error: "Write something first." }, 400); if (!posting) return out({ error: isTestSite(env) ? "The test site has no way to reach Discord. On the real site this goes to your channel." : "The bot's webhook isn't set up yet." }, 409);
-    const last = memoryCache.get("office:say"); if (last && Date.now() - last < 15000) return out({ error: "One every 15 seconds." }, 429); memoryCache.set("office:say", Date.now());
-    const all = b.ping === "everyone", ok = await sendGamePost(env, "share", hook, { content: all ? "@everyone" : "", allowed_mentions: { parse: all ? ["everyone"] : [] }, embeds: [{ title: title || "Fairfax", url: /^https:\/\/\S+$/.test(b.link || "") ? b.link : SITE_ORIGIN, description: text || undefined, color: /^#[0-9a-f]{6}$/i.test(b.color || "") ? parseInt(b.color.slice(1), 16) : 0xD4A62A, ...(pic ? { image: { url: pic } } : {}), footer: { text: cut(b.footer, 120) || "Fairfax" }, timestamp: new Date().toISOString() }] }, "own");
-    return ok ? out({ ok: true }) : out({ error: "The bot didn't take it. Try again in a minute." }, 502);
+  // the guest book: who made a pass, and who played what with whom. The faces are added here
+  if (b.a === "visitors") {
+    await ensureOfficialHeroArt(env, ctx); const v = await visitorsAsk(env, { a: "read", before: /^[a-z0-9]{8,16}$/.test(b.before || "") ? b.before : "" }), H = {}; for (const h of [...(v.guests || []), ...(v.tables || []).flatMap(x => x.who.filter(p => p.g))].map(p => num(p.h))) if (h && !H[h]) { const o = OFFICIAL_HERO_ART?.[h] || {}; H[h] = { n: heroName(h), card: o.card || null, gloat: o.gloat || null, critical: o.critical || null }; }
+    return out({ ...v, heroes: H });
+  }
+  if (b.a === "visitors-drop") return out(await visitorsAsk(env, { a: "drop", k: String(b.k || ""), id: String(b.id || ""), all: b.all === true }));
+  // Discord: the webhook (what the page gets to see of it is its name and its last letters), the messages with a real example each, a test, a message
+  // taken down, and teacup's own words
+  if (/^wire(-|$)|^say$/.test(b.a || "")) {
+    const test = isTestSite(env), home = test ? url.origin : SITE_ORIGIN, origin = test ? url.origin : PUBLIC_ORIGIN, mine = test ? readCookie(request, HOOK_COOKIE) || undefined : undefined, ask = (what, more = {}) => wireAsk(env, { a: what, hook: mine, home, ...more });
+    const done = async (r, cookies = []) => { const { pack, ...body } = r; if (["wire-hook", "wire-unhook"].includes(b.a) && r.ok) { const f = await lobby.fetch("https://wave/book").then(x => x.json()).catch(() => null); if (f) { await edgePut(`office:${test ? "test" : "site"}`, bookTake(f)); body.book = f; } } const h = new Headers({ "Content-Type": "application/json", "Cache-Control": "no-store" }); for (const c of cookies) h.append("Set-Cookie", c); return new Response(JSON.stringify(body), { status: r.ok || !r.error ? 200 : r.status || 400, headers: h }); };
+    const x = async kind => { const k = `wire:x:${kind}`, hit = memoryCache.get(k); if (hit && Date.now() - hit.t < 120000) return hit.v; await Promise.all([ensureOfficialHeroArt(env, ctx), applyMedalItems(env)]); const v = await siteTimeout(wireSample(kind, env, ctx, origin), 25000, null); if (v) memoryCache.set(k, { t: Date.now(), v }); return v; };
+    if (b.a === "wire") { const r = await ask("state"); return done({ ok: true, ...r, hook: test && !mine ? null : r.hook }); }
+    if (b.a === "wire-x") return WIRE[b.kind] ? done({ ok: true, kind: b.kind, ...(await x(b.kind) || { x: null }) }) : out({ error: "There's no such message." }, 400);
+    if (b.a === "wire-hook") { const r = await ask("connect", { url: String(b.url || "").slice(0, 400) }); return done(r, r.pack ? [`${HOOK_COOKIE}=${r.pack}; ${cookieAttrs(30 * 86400).replace("Lax", "Strict")}`] : []); }
+    if (b.a === "wire-unhook") return done(await ask("forget"), test ? [`${HOOK_COOKIE}=; ${cookieAttrs(0).replace("Lax", "Strict")}`] : []);
+    if (b.a === "wire-drop") return done(await ask("drop", { key: String(b.key || "") }));
+    const last = memoryCache.get("office:say"); if (last && Date.now() - last < 2500) return out({ error: "One at a time. Try again in a moment." }, 429); memoryCache.set("office:say", Date.now());
+    if (b.a === "wire-hello") return done(await ask("say", { payload: { embeds: [{ title: "The line is open", url: home, description: "This is where Fairfax will write. teacup decides what about.", color: 0xD4A62A, footer: { text: "Fairfax" }, timestamp: new Date().toISOString() }] } }));
+    if (b.a === "wire-test") { const v = WIRE[b.kind] && await x(b.kind); if (!v) return out({ error: "There's no example of that yet." }, 404); const c = cleanPosts({ [b.kind]: { ...b.mine, on: true }, from: b.from }); return done(await ask("test", { kind: b.kind, x: v.x, mine: c[b.kind], from: c.from || {} })); }
+    if (b.a === "say") {                       // teacup's own words in the squad's channel
+      const cut = (v, n) => String(v || "").trim().slice(0, n), title = cut(b.title, 250), text = cut(b.text, 3900), pic = /^own:[a-z0-9]+$/.test(b.image || "") ? `${home}/site/file/${b.image.slice(4)}` : /^https:\/\/\S+$/.test(b.image || "") ? b.image : "", link = /^https:\/\/\S+$/.test(b.link || "") ? b.link : "", all = b.ping === "everyone"; if (!title && !text) return out({ error: "Write something first." }, 400);
+      return done(await ask("say", { payload: { content: all ? "@everyone" : "", allowed_mentions: { parse: all ? ["everyone"] : [] }, embeds: [{ title: title || text.split("\n")[0].slice(0, 200), url: link || home, description: title ? text || (link ? link : "fairfaxstats.com") : text.split("\n").slice(1).join("\n") || "fairfaxstats.com", color: /^#[0-9a-f]{6}$/i.test(b.color || "") ? parseInt(b.color.slice(1), 16) : 0xD4A62A, ...(pic ? { image: { url: pic } } : {}), footer: { text: cut(b.footer, 120) || "Fairfax" }, timestamp: new Date().toISOString() }] } }));
+    }
+    return out({ error: "Unknown request." }, 400);
   }
   const r = await lobby.fetch("https://wave/admin", { method: "POST", body: JSON.stringify({ ...b, who: u.name }) }), j = await r.json();
   if (j.book) { await edgePut(`office:${isTestSite(env) ? "test" : "site"}`, bookTake(j.book)); await applyMedalItems(env); memoryCache.delete("site_data:memo"); }
   if (j.book) j.css = ownCss(j.book);
-  if (b.a === "all") Object.assign(j, { build: SITE_BUILD, office: OFFICE, test: isTestSite(env), posting, squad: Object.values(SQUAD_MAP), colors: Object.fromEntries(Object.entries(SQUAD_MAP).map(([id, nm]) => [nm, ALMANAC_COLORS[id] || "#9C8763"])), medals: BADGES_V2.map(x => ({ id: x.id, tier: x.tier, name: { ...MEDAL_ITEM_DEFAULT, ...memoryCache.get(MEDAL_ITEMS_KEY)?.map }[x.id] || x.orig_name, was: x.orig_name, how: BADGE_SHORT[x.id] || x.orig_desc })),
-    keys: Object.fromEntries(["BOTGHOST_WEBHOOK_URL", "BOTGHOST_API_KEY", "BOTGHOST_WEEKLY_WEBHOOK_URL", "DEADLOCK_API_KEY", "STEAM_API_KEY", "CF_API_TOKEN", "DISCORD_CLIENT_SECRET", "SESSION_SECRET"].map(k => [k, !!env[k]])) });
+  if (b.a === "all") Object.assign(j, { build: SITE_BUILD, office: OFFICE, test: isTestSite(env), squad: Object.values(SQUAD_MAP), colors: Object.fromEntries(Object.entries(SQUAD_MAP).map(([id, nm]) => [nm, ALMANAC_COLORS[id] || "#9C8763"])), medals: BADGES_V2.map(x => ({ id: x.id, tier: x.tier, name: { ...MEDAL_ITEM_DEFAULT, ...memoryCache.get(MEDAL_ITEMS_KEY)?.map }[x.id] || x.orig_name, was: x.orig_name, how: BADGE_SHORT[x.id] || x.orig_desc })),
+    keys: Object.fromEntries(["DEADLOCK_API_KEY", "STEAM_API_KEY", "CF_API_TOKEN", "DISCORD_CLIENT_SECRET", "SESSION_SECRET"].map(k => [k, !!env[k]])) });
   return out(j, r.status);
 }
 // Every room tells the lobby who's in it, so the Wavelength page can list live games to join.
-async function waveReport(env, info) { try { await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/report", { method: "POST", body: JSON.stringify(info) }); } catch (e) {} }
+async function waveReport(env, info) { try { return (await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/report", { method: "POST", body: JSON.stringify(info) })).ok; } catch (e) { return false; } }
+// the guest book (server/visitors.mjs)
+const visitorsAsk = async (env, body) => { const r = await env.WAVE.get(env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/visitors", { method: "POST", body: JSON.stringify(body) }); return r.json().catch(() => ({})); };
 // what the ledger object (server/ledger.mjs) needs from in here. It reads KV, it never writes there
 function ledgerHelp(env0) {
   const env = isTestSite(env0) ? testSiteEnv(env0) : env0, kv = env0.DEADLOCK_KV, read = async k => JSON.parse((await kv.get(k)) || "null");
@@ -13091,11 +12876,16 @@ export class WaveRoom {
       players: s.players.map(p => ({ id: p.id, name: p.name, pic: p.pic, guest: p.guest, on: on.has(p.id), pts: p.pts || 0, rounds: p.rounds || 0 })), log: s.log.slice(-10), last: s.last };
   }
   broadcast() { for (const ws of this.sockets()) { const id = ws.deserializeAttachment()?.id; if (!id) continue; try { ws.send(JSON.stringify(this.view(id))); } catch (e) {} } }
+  // The lobby hears who sits here: it lists the tables for the party page, and writes the office's guest book. What was finished goes along until
+  // the lobby says it has it
   report() {
     const on = this.online(), s = this.s;
     if (!s.code) return;
-    this.ctx.waitUntil(waveReport(this.env, { code: s.code, game: s.game || "wavelength", phase: s.phase, round: s.round, players: s.players.filter(p => on.has(p.id)).map(p => p.name), at: Date.now() }));
+    const who = s.players.filter(p => on.has(p.id)), did = s.did || [];
+    this.ctx.waitUntil(waveReport(this.env, { code: s.code, game: s.game || "wavelength", phase: s.phase, round: s.round, players: who.map(p => p.name), at: Date.now(), who: who.map(p => ({ id: p.id, name: p.name, hero: p.hero, art: p.art })), did })
+      .then(ok => { if (!ok || !did.length) return; s.did = (s.did || []).filter(d => !did.includes(d)); return this.save(); }));
   }
+  note(d) { this.s.did = [...(this.s.did || []), { k: `${Date.now().toString(36)}${this.s.round || 0}`, ...d }].slice(-20); }
   async drawCard() {
     const s = this.s;
     if (!Array.isArray(s.deck) || !s.deck.length || typeof s.deck[0] === "number") {
@@ -13128,6 +12918,7 @@ export class WaveRoom {
     const psyPts = results.length ? Math.round(results.reduce((a, r) => a + r.pts, 0) / results.length) : 0;
     if (psy) { psy.pts = (psy.pts || 0) + psyPts; psy.rounds = (psy.rounds || 0) + 1; }
     results.sort((a, b) => a.off - b.off);
+    this.note({ l: s.card?.[0], r: s.card?.[1], c: s.clue, p: s.psychic, v: Object.fromEntries([...results.map(r => [r.id, r.pts]), ...(psy ? [[psy.id, psyPts]] : [])]) });
     s.last = { target: s.target, results, psychic: psy?.name || "", psyPts };
     s.phase = "reveal";
     s.log.push({ round: s.round, card: s.card, clue: s.clue, psychic: psy?.name || "", psyPts, best: results[0] ? { name: results[0].name, pts: results[0].pts } : null });
@@ -13156,6 +12947,7 @@ export class WaveRoom {
     const imp = s.players.find(p => p.id === I.imposter);
     if (result === "imposter") { if (imp) imp.pts = (imp.pts || 0) + 3; }
     else for (const p of s.players) if (I.order.includes(p.id) && p.id !== I.imposter) p.pts = (p.pts || 0) + 1;
+    this.note({ s: I.secret, i: I.imposter, r: result, y: I.why, o: I.order });
     s.log = s.log || []; s.log.push({ round: s.round, secret: I.secret, imposter: imp?.name || "", result });
     if (s.log.length > 40) s.log = s.log.slice(-40);
   }
@@ -13229,9 +13021,31 @@ export class WaveRoom {
     if (!done.snow && !isTestSite(this.env)) await st.put({ snow: { hits: {}, since: Date.now() }, snowguard: {} });
     if (!done.santa || (!done.snow && !isTestSite(this.env))) await st.put("swept", { santa: Date.now(), snow: isTestSite(this.env) ? 0 : done.snow || Date.now() });
   }
+  // the post room (server/post.mjs): the squad's Discord channel, and what was sent there
+  async postRoom() { return (this.wire ||= new Wire(this.ctx.storage, { picture: async u => { const own = /\/site\/file\/([a-z0-9]{6,16})$/.exec(u)?.[1], f = own && await this.office?.file(own); return f ? { b: f.b, type: f.type } : own ? null : wirePicture(this.env, u); } })).load(); }
+  async wireFetch(b) {
+    const O = await (this.office ||= new Office(this.ctx.storage)).load(), W = await this.postRoom(), home = isTestSite(this.env) ? b.home || SITE_ORIGIN : SITE_ORIGIN, P = O.b.posts || {}, hook = b.hook ? unpackHook(b.hook) : null, from = wireSender(b.from || P.from, home);
+    const turn = async () => { O.b.rev = Math.max(O.b.rev + 1, Math.floor(Date.now() / 1000)); await this.ctx.storage.put("site:rev", O.b.rev); };       // the pages are told: the buttons for Discord come and go with it
+    if (b.a === "state") return W.state(hook);
+    if (b.a === "fresh") return { keys: W.open() ? (b.keys || []).filter(k => !W.taken(k, num(b.again), Date.now())) : [] };
+    if (b.a === "connect") { const r = await W.connect(b.url, { keep: !isTestSite(this.env) }); if (r.ok) await turn(); return r.ok ? { ok: true, hook: Wire.show(r.hook), ...(isTestSite(this.env) ? { pack: packHook(r.hook) } : {}) } : r; }
+    if (b.a === "forget") { await W.forget(); await turn(); return { ok: true, hook: null }; }
+    if (b.a === "drop") return W.drop(b.key, { hook });
+    if (b.a === "say") return W.say(b.payload, { hook, from });
+    if (b.a === "test") return W.send({ kind: b.kind, x: b.x, mine: b.mine, from, hook, test: true });
+    if (b.a === "send") { if (b.kind === "share" && b.most && W.handed() >= b.most) return { error: `That's ${b.most} today. Discord gets a rest until tomorrow.`, status: 429 }; return W.send({ kind: b.kind, key: String(b.key), x: b.x, mine: P[b.kind], from, again: num(b.again), hook }); }
+    return { error: "Unknown request.", status: 400 };
+  }
+  // one of the five opened a table: the others hear of it, when they're still there three quarters of a minute later
+  async tableNews(r, p) {
+    const O = await (this.office ||= new Office(this.ctx.storage)).load(), W = await this.postRoom(); if (!O.b.posts?.table?.on || !W.open() || !TABLE_ART[r.game] || shutGames(O.b.games).includes(r.game) || O.b.games?.off?.includes(r.game)) return;
+    await new Promise(ok => setTimeout(ok, 45000)); const now = Object.values((await this.ctx.storage.get("rooms")) || {}).find(x => x.code === r.code && (x.game || "wavelength") === r.game); if (!now?.players?.includes(p.n)) return;
+    await W.send({ kind: "table", key: `table:${r.game}`, again: 2 * 36e5, x: wireTable(r.game, r.code, p.n, SITE_ORIGIN), mine: O.b.posts.table, from: wireSender(O.b.posts.from, SITE_ORIGIN) });
+  }
   async officeFetch(request, url) {
     const st = this.ctx.storage, out = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }), O = await (this.office ||= new Office(st)).load();
-    if (url.pathname === "/book") { await this.sweep(); return out(O.b); }
+    const W = await this.postRoom(), book = () => ({ ...O.b, hooked: isTestSite(this.env) || W.open() });
+    if (url.pathname === "/book") { await this.sweep(); return out(book()); }
     if (url.pathname === "/sitefile") {
       if (request.method === "POST") { const r = await O.addFile(url.searchParams.get("name"), await request.arrayBuffer()); return out(r, r.status || 200); }
       const f = await O.file(url.searchParams.get("id") || ""); return f ? new Response(f.b, { headers: { "Content-Type": f.type } }) : new Response("", { status: 404 });
@@ -13250,7 +13064,7 @@ export class WaveRoom {
     BOOK_CLOSES.set(O.b.book.closes, O.b.nums?.note_max);
     const state = async () => { const s = (await st.get("snow")) || { hits: {}, since: now }, g = (await st.get("snowguard")) || {}, y = new Date(now + 108e5).getUTCFullYear(), notes = {}; for (const k of [y - 1, y]) { const x = await notesOf(st, k); if (Object.keys(x.notes).length || k === y) notes[k] = x; }
       return { snow: { ...s, bans: Object.entries(g).filter(([, x]) => x.until > now).map(([name, x]) => ({ name, until: x.until, why: x.why })) }, notes, rooms: Object.values((await st.get("rooms")) || {}), files: O.files, held: O.files.reduce((a, f) => a + f.size, 0) }; };
-    return out({ ...r, book: O.b, log: (await O.log()).map(({ before, ...e }) => ({ ...e, undo: before !== undefined })), ...(/^(set|put|save)$/.test(b.a) ? {} : { state: await state() }) });
+    return out({ ...r, book: book(), log: (await O.log()).map(({ before, ...e }) => ({ ...e, undo: before !== undefined })), ...(/^(set|put|save)$/.test(b.a) ? {} : { state: await state() }) });
   }
   async fetch(request) {
     const url = new URL(request.url);
@@ -13341,15 +13155,22 @@ export class WaveRoom {
       }
       return out({ hats: W.hats });
     }
+    // the guest book and the post room. Who's asking was checked in worker.js; nobody else gets here
+    if (url.pathname === "/visitors") {
+      const V = this.visitors ||= new Visitors(this.ctx.storage), b = await request.json().catch(() => ({})), r = b.a === "guest" ? { ok: !!await V.guest(b.who, { made: b.made === true }) } : b.a === "quiz" ? { ok: await V.quiz(b.who, b.run, b.d || {}) } : b.a === "drop" ? { ok: await V.drop(b) } : await V.read(b);
+      return new Response(JSON.stringify(r), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+    }
+    if (url.pathname === "/wire") { const r = await this.wireFetch(await request.json().catch(() => ({}))); return new Response(JSON.stringify(r), { status: r.status || 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }); }
     // the lobby object: a small list of rooms with people in them
     if (url.pathname === "/report" || url.pathname === "/rooms") {
       const rooms = (await this.ctx.storage.get("rooms")) || {};
       if (request.method === "POST") {
         const r = await request.json().catch(() => null);
         const rk = r ? `${r.game || "wavelength"}:${r.code}` : null;
-        if (r?.code) { if (r.players?.length) rooms[rk] = r; else delete rooms[rk]; delete rooms[r.code]; }
+        if (r?.code) { const { who, did, ...seen } = r; if (r.players?.length) rooms[rk] = seen; else delete rooms[rk]; delete rooms[r.code]; }
         for (const [k, v] of Object.entries(rooms)) if (Date.now() - v.at > 6 * 3600e3) delete rooms[k];
         await this.ctx.storage.put("rooms", rooms);
+        const x = await (this.visitors ||= new Visitors(this.ctx.storage)).report(r); if (x.fresh && x.who?.id.startsWith("squad:")) this.ctx.waitUntil(this.tableNews(r, x.who).catch(e => log("NEWS ERR", e.message)));
         return new Response("ok");
       }
       return new Response(JSON.stringify({ rooms: Object.values(rooms).filter(r => Date.now() - r.at < 6 * 3600e3).sort((a, b) => b.players.length - a.players.length || b.at - a.at) }), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -13386,7 +13207,7 @@ export class WaveRoom {
       const id = w.id, taken = nm => s.players.some(x => x.id !== id && x.name === nm); let name = w.name;
       for (let i = 2; taken(name); i++) name = `${w.name} ${i}`;   // two guests with the same name
       ws.serializeAttachment({ id, who: w });
-      const p = s.players.find(x => x.id === id), look = { name, pic: w.pic || undefined, guest: w.guest || undefined };
+      const p = s.players.find(x => x.id === id), look = { name, pic: w.pic || undefined, guest: w.guest || undefined, hero: w.hero, art: w.art };
       if (p) Object.assign(p, look); else s.players.push({ id, ...look, pts: 0, rounds: 0 });
       if (s.players.length > 24) s.players = s.players.slice(-24);
       await this.save(); this.broadcast(); this.report(); return;
@@ -13394,7 +13215,7 @@ export class WaveRoom {
     if (!me.id) return;
     if (s.game === "imposter") { if (await this.impMessage(m, me, ws)) { await this.save(); this.broadcast(); this.report(); } return; }
     if (s.game === "codename") {
-      const r = cnMessage(s, this.online(), me.id, m), no = text => { try { ws.send(JSON.stringify({ t: "err", text })); } catch (e) {} }; if (!r) return;
+      const was = s.cw?.phase, r = cnMessage(s, this.online(), me.id, m), no = text => { try { ws.send(JSON.stringify({ t: "err", text })); } catch (e) {} }; if (!r) return;
       if (r.err) return no(r.err);
       if (r.deal) {
         let cards = null; try { cards = await (await this.env.WAVE.get(this.env.WAVE.idFromName(WAVE_LOBBY)).fetch("https://wave/codename-cards", { method: "POST", body: "{}" })).json(); } catch (e) {}
@@ -13402,6 +13223,7 @@ export class WaveRoom {
         const why = cnMissing(s, this.online(), cards); if (why) return no(why);
         cnDeal(s, cards);
       }
+      if (was === "play" && s.cw.phase === "over") this.note(cnResult(s));
       await this.cwAfter(); return;
     }
     const isPsy = s.psychic === me.id;

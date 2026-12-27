@@ -5,7 +5,8 @@
 // last changes so any of them can be taken back, and "sitefile:<id>" for a picture or sound that was uploaded. The page gets the public
 // half of it in its head (worker.js, siteBook), the bot and the server read the rest. An empty record means: as it was built.
 // Who may write is decided in worker.js, from the cookie. What a change may contain is decided here.
-import { TABS, PARTY, POSTS, LOOKS, HIDE, VARS, FACES, PAGES, RULES, MAY, PAINT, partsOf, publicBook, ownCss, noticeOn } from "./house.mjs";
+import { TABS, PARTY, LOOKS, HIDE, VARS, FACES, PAGES, RULES, MAY, PAINT, partsOf, publicBook, ownCss, noticeOn } from "./house.mjs";
+import { WIRE } from "./wire.mjs";
 const clean = (v, max) => String(v ?? "").replace(/[\u0000-\u0009\u000B-\u001F\u007F\u200B\u2028-\u202E\u2060-\u206F]/g, " ").slice(0, max);
 const line = (v, max) => clean(v, max).replace(/\s+/g, " ").trim();
 const num = (v, a, z, d) => { const n = Number(v); return v !== "" && v != null && Number.isFinite(n) ? Math.max(a, Math.min(z, n)) : d; };
@@ -47,10 +48,15 @@ const WHOLE = {
   volume: v => ({ v: num(v?.v, 0, 1.5, 1) }),
   games: v => { const art = {}, rules = {}; for (const g of PARTY) { if (/^[A-Z][\w-]{1,50}$/.test(v?.art?.[g] || "")) art[g] = v.art[g]; const r = v?.rules?.[g]; if (r) { const o = g === "imposter" ? tight({ min: num(r.min, 3, 10, undefined), rounds: num(r.rounds, 1, 3, undefined) }) : g === "codename" ? tight({ easy: num(r.easy, 0, 600, undefined), hard: num(r.hard, 0, 600, undefined) }) : {}; if (Object.keys(o).length) rules[g] = o; } } return tight({ order: list(v?.order, PARTY), off: list(v?.off, PARTY), only: list(v?.only, PARTY), open: list(v?.open, PARTY), art, rules }); },
   snow: v => tight({ off: v?.off === true || undefined, free: v?.free === true || undefined }),
-  // (a post keeps what it was given word for word: {title}, {text} and {footer} are filled in later)
-  posts: v => { const o = {}; for (const k of POSTS) { const p = v?.[k]; if (p) { const x = tight({ off: p.off === true || undefined, t: line(p.t, 200), d: clean(p.d, 1200).trim(), f: line(p.f, 120), c: /^#[0-9a-f]{6}$/i.test(p.c || "") ? p.c : "" }); if (Object.keys(x).length) o[k] = x; } } return o; },
+  // Discord's messages (wire.mjs): a kind is off until it has `on`, the moment it was switched on. The rest is what teacup changed about it, {words} and all
+  posts: v => cleanPosts(v),
   book: v => { const closes = {}; for (const [y, ts] of Object.entries(v?.closes || {})) if (/^20\d\d$/.test(y) && num(ts, 1.7e9, 4e9, 0)) closes[y] = Math.round(Number(ts)); return tight({ closes }); }
 };
+export function cleanPosts(v) {
+  const now = Math.floor(Date.now() / 1000), since = on => on === true ? now : typeof on === "number" && on > 1.7e9 ? Math.min(now, Math.round(on)) : undefined;      // anything else means off
+  const o = {}; for (const k of Object.keys(WIRE)) { const p = v?.[k]; if (!p || typeof p !== "object") continue; const x = tight({ on: since(p.on), a: line(p.a, 300), t: line(p.t, 240), d: clean(p.d, 1500).trim(), f: line(p.f, 240), b: line(p.b, 60), c: hex(p.c), p: ["them", "all"].includes(p.p) ? p.p : "", i: p.i === "off" ? "off" : "", nb: p.nb === true || undefined }); if (Object.keys(x).length) o[k] = x; }
+  const from = tight({ n: line(v?.from?.n, 60), pic: own(v?.from?.pic) }); if (Object.keys(from).length) o.from = from; return o;
+}
 export const PARTS = [...Object.keys(ENTRY), ...Object.keys(WHOLE)], EMPTY = Object.freeze(Object.fromEntries([["rev", 0], ...PARTS.map(p => [p, {}])]));
 const LOG_MOST = 120, FILE_MAX = 1.8e6, FILES_MAX = 60e6, HOLD = 120000;   // one record holds this much of a "before"
 
@@ -144,9 +150,3 @@ export function dressPage(html, b, { path = "/", seen = "", dyed = {} } = {}) {
 }
 // the name and the picture of the site when somebody puts it on their phone's home screen
 export const dressManifest = (m, b) => { const w = s => b.words?.[s] || s, pic = b.look?.icon; return { ...m, name: w(m.name), short_name: w(m.short_name), ...(pic ? { icons: [{ src: `/site/file/${pic.slice(4)}`, sizes: "any", purpose: "any" }] } : {}) }; };
-// a post for Discord in teacup's words: {title}, {text} and {footer} stand for what the site would have written
-export function dressPost(p, payload) {
-  const e = payload.embeds?.[0]; if (!p || !e) return payload; const f = (s, was) => s ? s.replace(/\{title\}/g, was.title || "").replace(/\{text\}/g, was.description || "").replace(/\{footer\}/g, was.footer?.text || "") : undefined;
-  const o = { ...e }; if (p.t) o.title = f(p.t, e).slice(0, 250); if (p.d) o.description = f(p.d, e).slice(0, 3900); if (p.f) o.footer = { ...e.footer, text: f(p.f, e).slice(0, 2000) }; if (p.c) o.color = parseInt(p.c.slice(1), 16);
-  return { ...payload, embeds: [o, ...payload.embeds.slice(1)] };
-}

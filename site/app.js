@@ -2163,18 +2163,19 @@ function toast(text) { const el = document.createElement("div"); el.className = 
 // ---------- Post to Discord: the bot posts this page's picture in the squad's channel ----------
 // Signed-in squad members only (checked by the worker). One tap, no copying links.
 const DC_ICON = `<svg class="dc-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.3 4.4A19.7 19.7 0 0 0 15.4 3l-.6 1.3a18.3 18.3 0 0 0-5.5 0L8.7 3a19.6 19.6 0 0 0-4.9 1.5C.7 9.1-.2 13.6.3 18a19.8 19.8 0 0 0 6 3l1.3-2a12.8 12.8 0 0 1-2-1l.5-.4a14.1 14.1 0 0 0 12 0l.5.4c-.6.4-1.3.7-2 1l1.3 2a19.7 19.7 0 0 0 6-3c.5-5.1-.8-9.6-3.6-13.6ZM8.1 15.3c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Zm7.8 0c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Z"/></svg>`;
-const dcBtn = (card, params = {}, label = "Post to Discord", cls = "") => `<button type="button" class="btn dc-btn ${cls}" data-share="${esc(JSON.stringify({ card, ...Object.fromEntries(Object.entries(params).filter(([, v]) => v != null && v !== "")) }))}">${DC_ICON}<span>${esc(t(label))}</span></button>`;
+// (only there while teacup lets the five post from the site: the office, Discord)
+const dcBtn = (card, params = {}, label = "Post to Discord", cls = "") => !SITE.dc ? "" : `<button type="button" class="btn dc-btn ${cls}" data-share="${esc(JSON.stringify({ card, ...Object.fromEntries(Object.entries(params).filter(([, v]) => v != null && v !== "")) }))}">${DC_ICON}<span>${esc(t(label))}</span></button>`;
 async function dcShare(btn) {
   if (btn.disabled) return;
   await authReady;
-  if (!AUTH.user && !await needSquad(t("The bot posts in our channel, so it only listens to the five of us."))) return; if (!mayI("discord")) return toast(notYours());
+  if (!AUTH.user && !await needSquad(t("Posting in our channel is for the five of us."))) return; if (!mayI("discord")) return toast(notYours());
   const label = btn.querySelector("span"), old = label.textContent;
   btn.disabled = true; btn.classList.add("busy"); label.textContent = t("Posting…");
   try {
     const r = await fetch("/?type=discord_post", { method: "POST", headers: { "Content-Type": "application/json" }, body: btn.dataset.share });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.error) throw new Error(j.error || noAnswer(r));
-    btn.classList.add("done"); play("ok"); label.textContent = t("Posted"); toast(t("The bot posted it: {x}", { x: j.title || "" }));
+    btn.classList.add("done"); play("ok"); label.textContent = t("Posted"); toast(t("It's in the channel: {x}", { x: j.title || "" }));
   } catch (e) { label.textContent = old; btn.classList.remove("busy"); btn.disabled = false; play("error"); toast(e.message); return; }
   setTimeout(() => { btn.classList.remove("busy", "done"); label.textContent = old; btn.disabled = false; }, 15000);
 }
@@ -2264,7 +2265,7 @@ function memForm(d, m) {
     <div class="mem-go"><button class="btn solid" type="submit" id="mem-send">${esc(t("Post it"))}</button><span class="mem-progress" id="mem-progress" hidden><i></i></span><span class="mem-msg" id="mem-msg" role="status"></span></div>
   </form>`;
 }
-async function viewMemories(soft) {
+async function viewMemories(soft, one = "") {   // /memories/<id>: the page, with that one open
   const mine = token;
   const intro = `<div class="head"><div><h1>${esc(t("Memories"))}</h1><p class="lede">${esc(t("The squad's clips and screenshots: the plays, the throws and the nights worth keeping."))}</p></div>`;
   if (!soft) waitWith(intro + `</div>` + skeleton(3, 160));
@@ -2352,6 +2353,8 @@ async function viewMemories(soft) {
     });
   };
   draw();
+  const p = one && !soft && m.posts?.find(x => x.id === one); if (one && !soft) try { history.replaceState(history.state, "", "/memories"); } catch (e) {}
+  if (p) { const L = memList(m.posts); memOpen(p, refresh, L.some(x => x.id === p.id) ? L : [p]); }
 }
 // ---------- test bench: every rank, slip and medal state in one place ----------
 const RANK_REPO = new Set(["Obscurus", "Seeker", "Acolyte", "Sentinel", "Mystic", "Ritualist", "Emissary", "Oracle", "Phantom", "Ascendant", "Eternus"]);
@@ -3077,6 +3080,13 @@ async function viewTest() {
 // blind guess): 3 items from the build 53% · 6 items 66% · the whole build with K/D/A and souls 75% ·
 // when and with whom 81% · the hero 84%. The hero alone is 72%, the strongest single clue, so it's last.
 // The first items are the cheapest of their final build: they give the least away. Guess early for more points.
+// for the office's guest book: after the first answer, now and then, at the end, and when somebody leaves in the middle of it
+function wgTell(leaving) {
+  const q = WG.log.length; if (!WG.run || !q || WG.told === q) return; WG.told = q; const b = JSON.stringify({ run: WG.run, q, ok: WG.right, pts: WG.score });
+  try { if (!leaving || !navigator.sendBeacon?.("/play/log", b)) fetch("/play/log", { method: "POST", headers: { "Content-Type": "application/json" }, body: b, keepalive: true }).catch(() => {}); } catch (e) {}
+}
+// @part party
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") wgTell(true); });
 const WG = { rounds: 10, round: 0, score: 0, right: 0, streak: 0, cur: null, next: null, done: false, log: [] }, WG_BEST = "ffx-whose-best";
 const WG_CLUES = ["Three items from their build", "Three more items", "The whole build, K/D/A and souls", "When, and with whom", "The hero"];
 const wgSteps = () => WG_CLUES.length;
@@ -3165,7 +3175,7 @@ async function viewWhose() {
     const c = await (WG.next || wgNext(pool)); WG.next = wgNext(pool);
     busy = false; WG.cur = c; return c;
   };
-  const start = async () => { Object.assign(WG, { round: 1, score: 0, right: 0, streak: 0, done: false, log: [], cur: null }); $("#wg").innerHTML = skeleton(2, 220); await deal(); wgDraw(d); };
+  const start = async () => { Object.assign(WG, { round: 1, score: 0, right: 0, streak: 0, done: false, log: [], cur: null, told: 0, run: Math.random().toString(36).slice(2, 12).padEnd(8, "0") }); $("#wg").innerHTML = skeleton(2, 220); await deal(); wgDraw(d); };
   await start();
   $("#wg-page").onclick = async e => {
     if (busy) return;
@@ -3173,7 +3183,7 @@ async function viewWhose() {
     if (f && WG.cur && !WG.cur.answer) {
       const c = WG.cur, ok = f.dataset.who === c.who.name; c.answer = f.dataset.who; c.got = ok ? wgWorth(c) : 0; WG.log.push(c.got);
       if (ok) { WG.score += c.got; WG.right++; WG.streak++; if (WG.streak > (Number(store.get(WG_BEST)) || 0)) store.set(WG_BEST, String(WG.streak)); } else WG.streak = 0;
-      play(ok ? "right" : "wrong");
+      play(ok ? "right" : "wrong"); if ([1, 3, 6, WG.rounds].includes(WG.log.length)) wgTell();
       if (WG.round >= WG.rounds && WG.score > (Number(store.get(wgBestKey())) || 0)) store.set(wgBestKey(), String(WG.score));
       wgDraw(d); return;
     }
@@ -3587,7 +3597,7 @@ async function route(restoreY) {
     else if (top === "codename" && parts[1]) await viewCodeName(parts[1]);
     else if (top === "edit") await viewCards();
     else if (top === "yearbook") { const y = /^20\d\d$/.test(parts[1] || "") ? Number(parts[1]) : 0, x = parts[y ? 2 : 1]; await (x === "book" ? viewBook(y) : viewAlmanac(soft, x, y)); }
-    else if (top === "memories") await viewMemories(soft);
+    else if (top === "memories") await viewMemories(soft, parts[1]);
     else if (top === "play" && parts[1] === "questions") await viewQuestions();
     else if (top === "play" && parts[1] === "whose") await viewWhose();
     else if (top === "play" || (["wavelength", "codename", "imposter"].includes(top) && !parts[1])) await viewPlay();

@@ -10,7 +10,7 @@
   "compatibility_date": "2026-06-08",
 
   // Keep any plain-text variables set in the dashboard. Secrets
-  // (BOTGHOST_API_KEY, BOTGHOST_WEBHOOK_URL, ...) are never touched by deploys.
+  // (DISCORD_CLIENT_SECRET, SESSION_SECRET, ...) are never touched by deploys.
   "keep_vars": true,
 
   // Plain (non-secret) settings. CF_ACCOUNT_ID lets ?type=health read real usage numbers
@@ -53,7 +53,7 @@
   // THE TEST SITE. Pushing the "test" branch builds a separate copy at
   // https://test-deadlock-api-proxy.omardhaher33.workers.dev - the live site doesn't change.
   // It reads the live KV and gallery, but the code keeps every write in memory (TEST_SITE, see testSiteEnv).
-  // No secrets and no cron here on purpose: it can't post to Discord. Party rooms get their own storage.
+  // No secrets and no cron here on purpose: it sends nothing to Discord by itself. Party rooms get their own storage.
   "previews": {
     "vars": { "TEST_SITE": "1" },
     "kv_namespaces": [{ "binding": "DEADLOCK_KV", "id": "8236e98365f1488489cc0d93c7d8c38c" }],

@@ -79,7 +79,8 @@ for (const [c, h] of GAME_NAMES.split(" ").map(x => x.split(":"))) for (const [k
 }
 
 // ---------- the script ----------
-const src = wz(read("app.js")).replace("/*@MORE@*/", () => [wz(read("more.js")), `const SND_MAP = ${read("snd/sounds.js").trim()};`, ...["sound", "door", "legend", "builds", "party", "codename", "cards", "yearbook", "office", "office-find", "office-page"].map(f => read(`${f}.js`)), read("../server/house.mjs").replace(/^export /gm, "").replace(/; export const/g, "; const")].join("\n"))
+const shared = f => read(`../server/${f}.mjs`).replace(/^export /gm, "").replace(/; export const/g, "; const");   // what the server and the page both use
+const src = wz(read("app.js")).replace("/*@MORE@*/", () => [wz(read("more.js")), `const SND_MAP = ${read("snd/sounds.js").trim()};`, ...["sound", "door", "legend", "builds", "party", "codename", "cards", "yearbook"].map(f => read(`${f}.js`)), shared("wire"), ...["office-guests", "office-wire", "office", "office-find", "office-page"].map(f => read(`${f}.js`)), shared("house")].join("\n"))
   .replaceAll("__VERSION__", VERSION).replaceAll("__ART__", ART).replace("__SAME_ART__", SAME.join(" ")).replace('"__FILES__"', JSON.stringify(FILES));
 const ast = acorn.parse(src, { ecmaVersion: "latest", ranges: true, locations: true });
 const outer = ast.body[0].expression?.callee, after = src.slice(ast.body[0].range[1]);          // (() => { everything })();  and the pointer-follow after it

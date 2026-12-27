@@ -99,6 +99,11 @@ function finish(s, winner, why) {
   const cw = s.cw; cw.phase = "over"; cw.winner = winner; cw.why = why; cw.ends = 0; wipe(cw); cw.wins ||= [0, 0]; cw.wins[winner]++;
   for (const p of s.players) if (seatOf(s, p.id)?.t === winner) p.pts = (p.pts || 0) + 1;
 }
+// how a finished game is written down in the guest book: who sat on which side (p: the two spymasters), who won, and how many cards were left
+export function cnResult(s) {
+  const cw = s.cw, side = t => s.players.filter(p => cw.seats[p.id]?.t === t).map(p => p.id), spy = t => s.players.find(p => cw.seats[p.id]?.t === t && cw.seats[p.id].r === "spy")?.id || "";
+  return { m: cw.mode, w: cw.winner, y: cw.why, t: [side(0), side(1)], p: [spy(0), spy(1)], l: [cnLeft(cw, 0), cnLeft(cw, 1)], ...(s.rules?.solo ? { solo: 1 } : {}) };
+}
 function nextTurn(s, now) { const cw = s.cw; wipe(cw); cw.turn = 1 - cw.turn; cw.step = "clue"; cw.clue = null; cw.picks = 0; setClock(cw, now); }
 // why this table can't start yet, or null
 export function cnMissing(s, on, lists) {

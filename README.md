@@ -2,14 +2,14 @@
 
 Cloudflare Worker behind https://api.fairfaxstats.com and https://fairfaxstats.com.
 
-- Code: `worker.js` (API, bot, images, cron) and `server/*.mjs` (builds, Code Name, the yearbook's notes, the office, the rows behind the medals)
+- Code: `worker.js` (API, bot, images, cron) and `server/*.mjs` (builds, Code Name, the yearbook's notes, the office, the guest book, Discord, the rows behind the medals)
 - Website: `site/` - turned into small files by `tools/build.mjs`, which Cloudflare runs before every deploy (see
   "Website files"), served at https://fairfaxstats.com
 - Config: `wrangler.jsonc` (KV binding, 10-minute cron, custom domains)
 - Deploys: every push to `main` is built and deployed by Cloudflare Workers Builds.
-  Secrets (BOTGHOST_API_KEY, BOTGHOST_WEBHOOK_URL, ...) live in the Cloudflare dashboard, not here.
+  Secrets (DISCORD_CLIENT_SECRET, SESSION_SECRET, ...) live in the Cloudflare dashboard, not here.
 - **Test first:** push to the `test` branch and Cloudflare builds a separate copy at
-  https://test-deadlock-api-proxy.omardhaher33.workers.dev (reads live data, changes nothing, can't post to Discord).
+  https://test-deadlock-api-proxy.omardhaher33.workers.dev (reads live data, changes nothing, sends nothing to Discord by itself).
   Only push to `main` after Teacup has tested it and said yes.
 - The hero/rank PNGs in this repo are loaded by the Worker via raw.githubusercontent.com, so keep their names and paths.
 
@@ -58,6 +58,21 @@ saved builds. The test site has its own, so nothing made there reaches the live 
     its own (`__ledger__`). It fills itself: from the last medal recount, the week log, and what's still missing from deadlock-api. The
     ten-minute run keeps it complete. `?type=off_games` lists the games, with the medals that had come from them.
   - A yearbook that has been printed for good (`yearbook:final:<year>`) doesn't change any more.
+- **Discord** (`/admin/discord`): the site writes to one channel by itself, through a webhook teacup pastes there. No bot, no BotGhost, no secret.
+  - `server/wire.mjs` is every message it can send (`WIRE`: when, title, text, small print, button, and the words the site fills in) and how one is
+    put together (`wirePost`). The page uses the same file, so what the office shows is what arrives. `wireFit` keeps every message inside
+    Discord's limits and never leaves a required field empty. A new message: a line in `WIRE`, and something in "NEWS FOR DISCORD" in `worker.js`
+    that notices it (`newsGames`, `newsRank`, `newsMilestones`, `newsMemories`, `newsWeekly`, `newsYearbook`, `tableNews`) and shows an example (`wireSample`).
+  - What teacup changed, and what's switched on, is `posts` in the office's book. Everything is off until he switches it on, and `on` is the moment he
+    did: only what happened after that is told. A game gets one message at most.
+  - `server/post.mjs` (the lobby object) keeps the webhook (`wire:hook`, never given out again) and what was sent (`wire:sent`). A message has a key of its own, kept
+    before it goes out, so nothing is ever sent twice. Pictures go along as files. When Discord refuses one, it goes again without the button, then without
+    the picture. A webhook that was deleted is marked as dead in the office.
+  - The test site has no ten-minute run and keeps the webhook in teacup's own browser only (`HOOK_COOKIE`), so there it sends only what he presses.
+  - The "Post to Discord" buttons on the pages are there while that message is switched on.
+- **The guest book** (`server/visitors.mjs`, `/admin/visitors`, teacup only): every guest pass (name, face, when) and every evening at the party games: who
+  sat there, from when to when, what was finished and how. The tables tell the lobby (`WaveRoom.report`), "Whose game?" tells it from the page
+  (`/play/log`). Kept half a year. No addresses, no devices. The door tells guests about it.
 - **The office** (`/admin`, teacup only): everything on the site is changed from here. `POST /site/admin` answers nobody else; what a change
   may contain is decided in `server/admin.mjs`, never in the page. What can be changed, and what that does to a page, is written once for
   both sides in `server/house.mjs`: the sections of every page (`PAGES`), the house rules (`RULES`, read with `ruleOf`, on the page with
@@ -132,6 +147,6 @@ saved builds. The test site has its own, so nothing made there reaches the live 
 - https://api.fairfaxstats.com/?type=medal_recount&status=1 - whether medals match the current rules
 
 ## Secrets (Cloudflare dashboard > Worker > Settings > Variables and secrets)
-- `BOTGHOST_API_KEY`, `BOTGHOST_WEBHOOK_URL` - Discord posts via BotGhost
+- `BOTGHOST_API_KEY`, `BOTGHOST_WEBHOOK_URL`, `BOTGHOST_WEEKLY_WEBHOOK_URL` - not used any more, can be deleted (see Discord above)
 - `DEADLOCK_API_KEY` - deadlock-api key (much higher limits for new games / match history)
 - `CF_API_TOKEN` - Cloudflare API token with "Account Analytics: Read", for the usage numbers in ?type=health

@@ -1,0 +1,68 @@
+// ============================================================
+// THE GUEST BOOK (/admin/visitors): who made a pass, with which face, what everybody played and with whom
+// ============================================================
+// Written by the server (server/visitors.mjs) as it happens; only teacup can read it. On top the passes, under them the book itself, day by day.
+// A press on a face shows only what that person did.
+const GB = { v: null, who: "", g: "", q: "", all: false, open: new Set(), t: 0 };
+const GB_GAMES = { codename: ["Code Name", "spade"], imposter: ["Imposter", "venetian-mask"], wavelength: ["Wavelength", "gauge"], whose: ["Whose game?", "fingerprint"] }, GB_ART = { card: "normal", gloat: "gloating", critical: "critical" };
+const gbAsk = before => ofPost("/site/admin", { a: "visitors", before: before || "" }), gbLoad = async () => { try { const v = await gbAsk(); if (GB.v && v.tables.length) { const old = GB.v.tables.filter(x => x.k < v.tables.at(-1).k); v.tables = [...v.tables, ...old]; v.more = old.length ? GB.v.more : v.more; Object.assign(GB.v.heroes, v.heroes); v.heroes = GB.v.heroes; } GB.v = v; GB.bad = ""; } catch (e) { GB.bad = e.message; } };
+const gbHero = p => GB.v.heroes[p.h], gbPic = (p, s = 120) => { const h = p.g || p.id?.startsWith("g:") ? gbHero(p) : null, u = h ? h[p.a] || h.card : p.id?.startsWith("squad:") ? photoOf(p.n) : ""; return u ? img(thumb(u, s, s), "") : `<span class="gb-no" aria-hidden="true">?</span>`; };
+const gbNight = ts => Math.floor((ts + 10800) / 86400), gbDay = ts => { const d = gbNight(ts), now = gbNight(Date.now() / 1000); return d === now ? "Today" : d === now - 1 ? "Yesterday" : new Date(ts * 1000).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Riyadh" }); };
+const gbClock = ts => new Date(ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }), gbLong = s => s < 60 ? "a moment" : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} hours`, gbN = (n0, one, many = `${one}s`) => `${n0} ${n0 === 1 ? one : many}`;
+const gbJoin = L => L.length < 2 ? L[0] || "" : `${L.slice(0, -1).join(", ")} and ${L.at(-1)}`;
+// a person at a table: the five with their picture, a guest with the face they picked and their name as they'd sign it
+const gbWho = (p, big) => `<button type="button" class="gb-p ${p.g ? "g" : ""} ${GB.who === p.id ? "on" : ""}" data-act="gbwho" data-v="${esc(p.id)}" ${p.id === "nobody" ? "disabled" : ""} title="${esc(p.g ? `${p.n}, a guest, as ${gbHero(p)?.n || "?"}` : p.n)}">${gbPic(p, big ? 160 : 112)}<b data-own>${esc(p.n)}</b></button>`;
+const gbName = (x, id) => x.who.find(p => p.id === id)?.n || GB.v.guests.find(g => g.id === id)?.n || (id.startsWith("squad:") ? OF.d.squad.find(n0 => `squad:${n0.toLowerCase()}` === id) : "") || "somebody";
+
+// what was played at a table, in a few words, and game by game
+function gbSaid(x) {
+  const D = x.did, c = f => D.filter(f).length; if (x.g === "whose") { const d = D[0]; return d.q < d.of ? `Stopped after ${gbN(d.q, "game")}, ${d.ok} right` : `${d.ok} of ${d.of} right, ${n(d.pts)} points`; }
+  if (!x.n) return `<span class="muted">${x.who.length < 2 ? "Nobody else came" : "Nothing was finished"}</span>`; const more = x.n > D.length ? ` (the last ${D.length})` : "";
+  if (x.g === "codename") return `${[0, 1].map(t0 => `<span class="gb-side s${t0}">${t0 ? "Archmother" : "Hidden King"} <b>${c(d => d.w === t0)}</b></span>`).join("")}${more}`;
+  if (x.g === "imposter") { const a = c(d => d.r === "imposter"); return `${gbN(x.n, "round")}${more}. The imposter ${a === D.length ? `won ${D.length === 1 ? "it" : "all of them"}` : a ? `won ${a}` : "never won"}`; }
+  const pts = {}; for (const d of D) for (const [id, v] of Object.entries(d.v)) pts[id] = (pts[id] || 0) + v; return `${gbN(x.n, "round")}${more}. ${Object.entries(pts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, v]) => `<span data-own>${esc(gbName(x, id))}</span> <b>${v}</b>`).join(", ")}`;
+}
+function gbDid(x) {
+  const nm = id => `<b data-own>${esc(gbName(x, id))}</b>`; return x.did.slice().reverse().map(d => { const at = `<time>${gbClock(d.at)}</time>`;
+    if (x.g === "codename") return `<li>${at}<span>${d.solo ? "teacup played it through alone, both sides. " : ""}<em class="s${d.w}">${d.w ? "The Archmother" : "The Hidden King"} won</em>${d.y === "assassin" ? `: the other side picked the assassin` : `, with ${gbN(d.l[1 - d.w], "card")} of the other side left`}. ${d.solo ? "" : [0, 1].map(t0 => `<i class="s${t0}">${t0 ? "Archmother" : "Hidden King"}</i> ${gbJoin(d.t[t0].map(id => `${nm(id)}${d.p[t0] === id ? " (spymaster)" : ""}`)) || "nobody"}`).join(" &nbsp; ")}${d.m === "hard" ? " &nbsp; Hard cards." : ""}</span></li>`;
+    if (x.g === "imposter") return `<li>${at}<span>The word was <b>${esc(d.s)}</b>. ${d.i ? nm(d.i) : "Somebody"} was the imposter and ${d.r === "imposter" ? `<em class="w">${d.y === "guessed" ? "guessed the word" : d.y === "tie" ? "got away in a tie" : "got away with it"}</em>` : `<em class="l">${d.y === "noguess" ? "was caught" : "was caught, and didn't know the word"}</em>`}.</span></li>`;
+    const V = Object.entries(d.v).filter(([id]) => id !== d.p).sort((a, b) => b[1] - a[1]); return `<li>${at}<span>${d.p ? nm(d.p) : "Somebody"} said “<b data-own>${esc(d.c)}</b>” between <i>${esc(d.l)}</i> and <i>${esc(d.r)}</i>. ${V.length ? V.map(([id, v]) => `${nm(id)} ${v}`).join(", ") : "Nobody guessed"}.</span></li>`; }).join("");
+}
+const gbTable = x => { const here = x.on?.length > 0 && Date.now() / 1000 - x.z < 6 * 3600, G = GB_GAMES[x.g], open = GB.open.has(x.k), list = x.g !== "whose" && x.did.length > 0, dull = !x.n && x.who.length < 2 && x.z - x.a < 180 && !here;
+  return `<article class="gb-row ${dull ? "dull" : ""} ${here ? "here" : ""}" data-k="${esc(x.k)}"><p class="gb-t"><time>${gbClock(x.a)}</time><small>${here ? "still there" : gbLong(x.z - x.a)}</small></p><p class="gb-g">${ofI(G[1])}<b>${esc(G[0])}</b>${x.g === "whose" ? "" : `<small>Table ${esc(x.c)}</small>`}</p><div class="gb-ps">${x.who.map(p => gbWho(p)).join("")}</div>
+    <div class="gb-s"><p>${gbSaid(x)}</p>${list ? `<button type="button" class="btn link" data-act="gbopen" data-v="${esc(x.k)}" aria-expanded="${open}">${open ? "Close" : x.did.length === 1 ? "How it went" : "Game by game"}</button>` : ""}${ofBtn(`gbdrop:k:${x.k}`, "Tear out", "link gb-x", 'data-sure="Sure?"')}</div>${list && open ? `<ol class="gb-did">${gbDid(x)}</ol>` : ""}</article>`; };
+const gbSigned = g => `<article class="gb-row signed"><p class="gb-t"><time>${gbClock(g.at)}</time></p><p class="gb-g">${ofI("pen-line")}<b>${g.old ? "Came back" : "New guest"}</b></p><div class="gb-ps">${gbWho({ ...g, g: 1 })}</div><div class="gb-s"><p>${g.old ? "with a pass from before this book, " : ""}as <b>${esc(gbHero(g)?.n || "nobody in particular")}</b>, ${GB_ART[g.a]}</p></div></article>`;
+
+// the pass of one guest, and what's known about them
+function gbCard() {
+  const g = GB.v.guests.find(x => x.id === GB.who); if (!g) { const nm = OF.d.squad.find(x => `squad:${x.toLowerCase()}` === GB.who); return nm ? `<div class="gb-one"><span class="gb-face">${img(thumb(photoOf(nm), 240, 300), nm)}</span><div><h3 data-own>${esc(nm)}</h3><p>One of the five. Under this is everything ${esc(nm)} sat down for.</p>${ofBtn("gbwho", "Show everybody again", "", 'data-v=""')}</div></div>` : ""; }
+  const h = gbHero(g), mates = Object.entries(g.with).sort((a, b) => b[1] - a[1]).map(([id]) => gbName({ who: [] }, id)), did = Object.entries(g.games).filter(([, v]) => v).sort((a, b) => b[1] - a[1]).map(([k0, v]) => `${GB_GAMES[k0][0]} ${v === 1 ? "once" : v === 2 ? "twice" : `${v} times`}`);
+  return `<div class="gb-one g"><span class="gb-face">${h ? img(thumb(h[g.a] || h.card, 240, 300), h.n) : ""}</span><div><small class="gb-no1">Pass No. ${passNo(g.id)}</small><h3 class="gb-sig" data-own>${esc(g.n)}</h3><p>As <b>${esc(h?.n || "?")}</b>, ${GB_ART[g.a]}. ${g.old ? "In the book since" : "Made the pass on"} ${esc(ofWhen(g.at))}, last here ${esc(ago(g.seen))}.</p>
+    <p>${did.length ? `Played ${gbJoin(did)}${mates.length ? `, with <span data-own>${esc(gbJoin(mates))}</span>` : ""}.` : "Hasn't finished a game yet."}</p>${g.was?.length ? `<p class="muted">Used to be called ${g.was.map(w => `“<span data-own>${esc(w.n)}</span>”`).join(", ")}.</p>` : ""}<div class="of-row">${ofBtn("gbwho", "Show everybody again", "", 'data-v=""')}${ofBtn(`gbdrop:id:${g.id}`, "Strike this pass out", "warn", 'data-sure="Sure?"')}</div></div></div>`;
+}
+const gbPass = g => { const n0 = Object.values(g.games).reduce((a, v) => a + v, 0); return `<button type="button" class="gb-pass" data-act="gbwho" data-v="${esc(g.id)}" aria-pressed="${GB.who === g.id}">${gbPic({ ...g, g: 1 }, 160)}<b data-own ${g.n.length > 11 ? 'class="long"' : ""}>${esc(g.n)}</b><small>${esc(gbHero(g)?.n || "?")}</small><em>${n0 ? gbN(n0, "game") : g.times ? "no game yet" : "looked around"}</em></button>`; };
+
+// ---- drawing it ----
+function gbList() {
+  const V = GB.v, q = ofPlain(GB.q), day0 = new Map(), hit = p => ofPlain(p.n).includes(q), rows = [...V.tables.filter(x => (!GB.who || x.who.some(p => p.id === GB.who)) && (!GB.g || (GB.g === "guests" ? x.who.some(p => p.g) : x.g === GB.g)) && (!q || x.who.some(hit) || ofPlain(x.c) === q)).map(x => [x.a, gbTable(x)]),
+    ...(!GB.g || GB.g === "guests" ? V.guests.filter(g => (!GB.who || g.id === GB.who) && (!q || hit(g)) && (!V.more || g.at >= (V.tables.at(-1)?.a || 0))).map(g => [g.at, gbSigned(g)]) : [])].sort((a, b) => b[0] - a[0]);
+  for (const [ts, html] of rows) { const d = gbDay(ts); day0.set(d, (day0.get(d) || "") + html); }
+  return `${[...day0].map(([d, html]) => `<section class="gb-day"><h4><span>${esc(d)}</span></h4>${html}</section>`).join("") || `<p class="gb-none">${V.tables.length || V.guests.length ? "Nothing like that in the book." : "The book is still empty. The first guest pass, or the first of you at a party game, opens it."}</p>`}${V.more && !q ? `<p class="of-act">${ofBtn("gbmore", "Older pages")}</p>` : ""}`;
+}
+function gbDraw() {
+  const el = $("#gb"); if (!el) return; if (!GB.v) { el.innerHTML = GB.bad ? `<div class="note">${esc(GB.bad)}</div>` : skeleton(3, 110); return; }
+  const V = GB.v, week = Date.now() / 1000 - 7 * 86400, G = V.guests.filter(g => !GB.q || ofPlain(g.n).includes(ofPlain(GB.q))), some = GB.all ? G : G.slice(0, innerWidth < 640 ? 6 : 12), games = Object.entries(V.games).filter(([, v]) => v).sort((a, b) => b[1] - a[1]), busy = V.tables.filter(x => x.on?.length && Date.now() / 1000 - x.z < 6 * 3600).length;
+  if (!$("#gb-list")) el.innerHTML = `<div class="of-nums" id="gb-nums"></div><div class="of-find gb-find"><input type="search" data-gbq placeholder="Find a name or a table" aria-label="Find a name or a table" value="${esc(GB.q)}"></div><div id="gb-chips"></div><div id="gb-passes"></div><div class="gb" id="gb-list"></div><div class="of-act gb-end">${ofBtn("gbdrop:all", "Empty the whole book", "warn", 'data-sure="Everything? Press again"')}</div>`;
+  $("#gb-nums").innerHTML = `<div><b>${n(V.guests.length)}</b><small>${V.guests.length === 1 ? "guest" : "guests"}, ${V.guests.filter(g => g.at > week).length} new this week</small></div><div><b>${n(games.reduce((a, [, v]) => a + v, 0))}</b><small>games finished${games[0] ? `, ${esc(GB_GAMES[games[0][0]][0])} the most` : ""}</small></div><div><b>${n(busy)}</b><small>${busy === 1 ? "table with people at it now" : "tables with people at them now"}</small></div>`;
+  $("#gb-chips").innerHTML = ofChips("gbgame", GB.g, [["", "Everything"], ["guests", "With guests"], ...Object.entries(GB_GAMES).map(([k0, x]) => [k0, x[0]])]);
+  $("#gb-passes").innerHTML = GB.who ? gbCard() : G.length ? `<div class="gb-passes">${some.map(gbPass).join("")}</div>${G.length > some.length ? `<p class="of-act">${ofBtn("gball", `All ${G.length} passes`)}</p>` : ""}` : "";
+  $("#gb-list").innerHTML = gbList();
+}
+// it writes itself on while it's open
+function gbWatch() { clearTimeout(GB.t); GB.t = setTimeout(async () => { if (OF.room !== "visitors" || !$("#gb") || OF.q.trim()) return; if (!document.hidden && !$("#gb").querySelector(".sure")) { const was = JSON.stringify(GB.v); await gbLoad(); if ($("#gb") && JSON.stringify(GB.v) !== was) gbDraw(); } gbWatch(); }, 20000); }
+const gbActs = {
+  gbwho: (b, a, v) => { GB.who = GB.who === v ? "" : v || ""; play("tap"); gbDraw(); const el = $("#gb-passes"); if (GB.who && el.getBoundingClientRect().top < 110) scrollBy({ top: el.getBoundingClientRect().top - 190, behavior: calm() ? "auto" : "smooth" }); },
+  gbgame: (b, a, v) => { GB.g = v; play("tap"); gbDraw(); }, gball: () => { GB.all = true; gbDraw(); }, gbopen: (b, a, v) => { GB.open.has(v) ? GB.open.delete(v) : GB.open.add(v); play("page"); const row = b.closest(".gb-row"), x = GB.v.tables.find(y => y.k === v); row.outerHTML = gbTable(x); $("#gb-list").querySelector(`[data-act="gbopen"][data-v="${v}"]`)?.focus({ preventScroll: true }); },
+  gbmore: b => ofRun(b, async () => { const v = await gbAsk(GB.v.tables.at(-1)?.k); GB.v.tables.push(...v.tables); Object.assign(GB.v.heroes, v.heroes); GB.v.more = v.more; gbDraw(); }),
+  gbdrop: (b, [what, ...id]) => ofRun(b, async () => { const v = id.join(":"); await ofPost("/site/admin", what === "all" ? { a: "visitors-drop", all: true } : { a: "visitors-drop", [what]: v }); if (what === "all") GB.v = null; else if (what === "k") GB.v.tables = GB.v.tables.filter(x => x.k !== v); else GB.v.guests = GB.v.guests.filter(g => g.id !== v); if (what !== "k") GB.who = ""; play("remove"); await gbLoad(); gbDraw(); })
+};
